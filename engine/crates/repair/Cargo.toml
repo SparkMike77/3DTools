@@ -1,0 +1,14 @@
+[package]
+name = "repair"
+description = "Mesh repair: welding, duplicates, non-manifold geometry, winding, holes, shell orientation, debris, needles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixedhash = { path = "../fixedhash" }
+spatial = { path = "../spatial" }
+robust.workspace = true
+check = { path = "../check" }
+arrange = { path = "../arrange" }

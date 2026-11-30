@@ -1,0 +1,12 @@
+[package]
+name = "inspect"
+description = "Measuring meshes and pictures: primitive fits, deviation, wall thickness, sections, photo tracing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixedhash = { path = "../fixedhash" }
+check = { path = "../check" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

@@ -1,0 +1,12 @@
+[package]
+name = "fonts"
+description = "Text as outlines and solids, from the system's TrueType / OpenType fonts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixedhash = { path = "../fixedhash" }
+forms = { path = "../forms" }
+ttf-parser = "0.25"

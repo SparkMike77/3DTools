@@ -1,0 +1,12 @@
+[package]
+name = "check"
+description = "Exact mesh diagnosis: is it a valid solid, and if not what is wrong"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixedhash = { path = "../fixedhash" }
+exact = { path = "../exact" }
+robust.workspace = true

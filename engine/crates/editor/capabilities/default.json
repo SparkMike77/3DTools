@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The editor's window: events, drag and drop; its own commands are allowed as app commands",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,13 @@
+[package]
+name = "simplify"
+description = "Triangle reduction by quadric error edge collapse"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixedhash = { path = "../fixedhash" }
+
+[dev-dependencies]
+check = { path = "../check" }

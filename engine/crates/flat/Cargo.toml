@@ -1,0 +1,13 @@
+[package]
+name = "flat"
+description = "2D shapes: booleans, offsets and triangulation on a 1 nm grid (i_overlay, earcut)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixedhash = { path = "../fixedhash" }
+i_overlay = "9.2"
+earcut = "0.4"
+robust.workspace = true

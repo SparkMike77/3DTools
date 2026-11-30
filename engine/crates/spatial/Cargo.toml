@@ -1,0 +1,11 @@
+[package]
+name = "spatial"
+description = "Point search (k-d tree), graphs, convex hulls and the harmonic solve: written for the engine (it once took them from SciPy)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixedhash = { path = "../fixedhash" }
+robust.workspace = true

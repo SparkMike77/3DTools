@@ -1,0 +1,13 @@
+[package]
+name = "exact"
+description = "Exact geometric predicates for the 3DTools mesh engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+num-bigint.workspace = true
+num-traits.workspace = true
+num-integer.workspace = true
+robust.workspace = true

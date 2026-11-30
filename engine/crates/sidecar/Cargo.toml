@@ -1,0 +1,37 @@
+[package]
+name = "sidecar"
+description = "The editor's engine process: JSON lines on stdin and stdout, the meshes it works on held here"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "tools3d-sidecar"
+path = "src/main.rs"
+
+[dependencies]
+arrange = { path = "../arrange" }
+check = { path = "../check" }
+inspect = { path = "../inspect" }
+spatial = { path = "../spatial" }
+meshio = { path = "../meshio" }
+repair = { path = "../repair" }
+planecut = { path = "../planecut" }
+simplify = { path = "../simplify" }
+texture = { path = "../texture" }
+headscan = { path = "../headscan" }
+forms = { path = "../forms" }
+makers = { path = "../makers" }
+fonts = { path = "../fonts" }
+pictures = { path = "../pictures" }
+svgfile = { path = "../svgfile" }
+serde_json = { version = "1", features = ["float_roundtrip"] }  # exact: the app hands back the numbers it was given
+
+[dev-dependencies]
+flat = { path = "../flat" }
+png = "0.18"
+zip = { version = "9.7", default-features = false }

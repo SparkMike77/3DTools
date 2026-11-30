@@ -1,0 +1,30 @@
+# Third-party notices
+
+3DTools is free software under the MIT licence (see LICENSE). It includes the work of others,
+each under its own licence, reproduced below. All are permissive except five small libraries
+that Tauri (the window) depends on, under the Mozilla Public License 2.0: cssparser,
+cssparser-macros, dtoa-short, selectors and option-ext. They are included unmodified, and their
+source is available from crates.io.
+
+## three.js (the editor's 3D view)
+
+Copyright 2010-2026 Three.js Authors. MIT licence (the text is under "MIT License" below).
+
+## Rust libraries built into 3DTools.exe
+
+{{#each overview}}
+- {{{name}}}: {{count}} libraries
+{{/each}}
+
+## Licence texts
+
+{{#each licenses}}
+### {{{name}}}
+
+Used by: {{#each used_by}}{{{crate.name}}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+
+```
+{{{text}}}
+```
+
+{{/each}}

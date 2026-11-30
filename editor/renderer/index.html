@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost">
+  <title>3DTools Editor</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.js",
+                   "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body>
+  <header id="toolbar">
+    <div class="group">
+      <button data-action="open" class="icon-btn" title="Open: add STL / 3MF / OBJ models, or open a 3DTools project (Ctrl+O)"><svg viewBox="0 0 16 16"><path d="M1.5 12.5V3.5a1 1 0 0 1 1-1h3.3l1.5 1.5h5.2a1 1 0 0 1 1 1V6"/><path d="M1.5 12.5 3.4 7a1 1 0 0 1 .95-.7H14.6a.6.6 0 0 1 .57.8l-1.7 5a1 1 0 0 1-.95.7H2.5a1 1 0 0 1-1-1"/></svg></button>
+      <div class="menu-wrap">
+        <button data-action="file-menu" id="save-btn" class="icon-btn" title="Save and export"><svg viewBox="0 0 16 16"><path d="M2 2.5A.5.5 0 0 1 2.5 2h9.3L14 4.2v9.3a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5z"/><path d="M5 2v3.5h5.5V2"/><path d="M8.5 3v1.5"/><rect x="4.5" y="8.5" width="7" height="5.5"/></svg><span class="caret">▾</span></button>
+        <div class="menu" id="file-menu" hidden>
+          <button data-action="save" title="Save the project (Ctrl+S); Ctrl+N starts a new one">Save<kbd>Ctrl+S</kbd></button>
+          <button data-action="save-as" title="Save the project under a new name and keep working on that copy">Save As…<kbd>Ctrl+Shift+S</kbd></button>
+          <button data-action="export-selection" id="export-sel" title="Export the selected objects to STL or 3MF">Export selection…<kbd>Ctrl+E</kbd></button>
+          <button data-action="export-all" id="export-all" title="Export every object that is shown to STL or 3MF">Export all…</button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button data-action="add-menu" class="icon-btn" title="Add a shape: cube, cylinder, sphere…, gears, bolts"><svg viewBox="0 0 16 16"><path d="M3.5 0.8v5.4M0.8 3.5h5.4"/><ellipse cx="10.3" cy="5" rx="4.2" ry="1.7"/><path d="M6.1000000000000005 5V13A4.2 1.7 0 0 0 14.5 13V5"/></svg><span class="caret">▾</span></button>
+        <div class="menu" id="shape-menu" hidden>
+          <button data-shape="box">Cube</button>
+          <button data-shape="cylinder">Cylinder</button>
+          <button data-shape="cone">Cone</button>
+          <button data-shape="sphere">Sphere</button>
+          <button data-shape="torus">Torus</button>
+          <button data-shape="rounded_box" title="A box with rounded edges; change its size and radius afterwards">Rounded box</button>
+          <button data-shape="tube" title="A round tube; change its diameter, wall and height afterwards">Tube</button>
+          <button data-gen="gear" title="Involute spur and helical gears, racks, worms and worm wheels">Gear…</button>
+          <button data-gen="thread" title="ISO metric bolts, socket head cap screws, nuts and threaded rods, with a fit clearance for printing">Bolt / nut / thread…</button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button data-action="sketch-menu" class="icon-btn" title="Add a flat 2D shape on the plate (to merge with others and extrude or revolve), a picture or an SVG"><svg viewBox="0 0 16 16"><path d="M3.5 0.8v5.4M0.8 3.5h5.4"/><rect x="5.5" y="5.5" width="9" height="9" stroke-dasharray="1.6 1.3"/></svg><span class="caret">▾</span></button>
+        <div class="menu" id="sketch-menu" hidden>
+          <button data-sketch="circle">Circle</button>
+          <button data-sketch="square">Square</button>
+          <button data-sketch="right-triangle">Right triangle</button>
+          <button data-sketch="isosceles-triangle">Isosceles triangle</button>
+          <button data-sketch="equilateral-triangle">Equilateral triangle</button>
+          <button data-sketch="hexagon">Hexagon</button>
+          <button data-sketch="octagon">Octagon</button>
+          <button data-action="draw" title="Click points on the plate to draw your own outline (P)">Draw outline…</button>
+          <div class="menu-group">From a file</div>
+          <button data-action="image" title="Bring in a picture (shown on a plate, outline, height map, lithophane, or traced to scale from a scan or photo) or an SVG">Picture / SVG…</button>
+          <button data-action="trace-dialog" title="Trace a part's outline at its real size from a flatbed scan or a photo of it on a sheet of paper">Trace a photo to scale…</button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button data-action="maker-menu" title="Ready-made parts with settings: boxes, Gridfinity bins, brackets, pulleys, cookie cutters, vases…">Makers ▾</button>
+        <div class="menu" id="maker-menu" hidden><div class="menu-group">Loading…</div></div>
+      </div>
+      <div class="menu-wrap">
+        <button data-action="module-menu" title="Electronics to design an enclosure around: boards with their ports, display and buttons, plus cut-outs and standoffs for the case">Modules ▾</button>
+        <div class="menu" id="module-menu" hidden><div class="menu-group">Loading…</div></div>
+      </div>
+      <div class="menu-wrap">
+        <button data-action="structural-menu" title="Framing to build with: aluminium extrusions and the like, cut to length">Structural ▾</button>
+        <div class="menu" id="structural-menu" hidden><div class="menu-group">Loading…</div></div>
+      </div>
+      <div class="menu-wrap">
+        <button data-action="machine-menu" title="Gears and drives: involute, helical and herringbone gears and gear pairs, capstan and cycloidal drives, kept printable for your nozzle">Machines ▾</button>
+        <div class="menu" id="machine-menu" hidden><div class="menu-group">Loading…</div></div>
+      </div>
+      <button data-action="text" title="Add 3D text (T)">Text</button>
+    </div>
+    <div class="group">
+      <button data-action="undo" id="undo-btn" class="icon-btn" title="Undo (Ctrl+Z)"><svg viewBox="0 0 16 16"><path d="M2.5 8A5.5 5.5 0 1 0 5 3.4"/><path d="M4.6 0.8 5 3.4 2.4 3.9"/><path d="M8 5.5V8l2 1.3"/></svg></button>
+      <button data-action="redo" id="redo-btn" class="icon-btn" title="Redo (Ctrl+Y)"><svg viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11 3.4"/><path d="M11.4 0.8 11 3.4 13.6 3.9"/><path d="M8 5.5V8l-2 1.3"/></svg></button>
+    </div>
+    <div class="group">
+      <button data-action="duplicate" data-needs="1" class="icon-btn" title="Duplicate (Ctrl+D)"><svg class="wide" viewBox="0 0 30 16"><ellipse cx="4.6" cy="4" rx="3.6" ry="1.7"/><path d="M0.9999999999999996 4V12.5A3.6 1.7 0 0 0 8.2 12.5V4"/><path d="M10.5 8.5h5.5M14 6.5l2 2-2 2"/><ellipse cx="21.6" cy="4" rx="2.9" ry="1.4"/><path d="M18.700000000000003 4V12.5A2.9 1.4 0 0 0 24.5 12.5V4"/><ellipse cx="27.2" cy="4" rx="2.9" ry="1.4"/><path d="M24.3 4V12.5A2.9 1.4 0 0 0 30.099999999999998 12.5V4"/></svg></button>
+      <button data-action="delete" data-needs="1" class="icon-btn" title="Delete (Del)"><svg viewBox="0 0 16 16"><ellipse cx="7" cy="3.5" rx="4.6" ry="1.7"/><path d="M2.4000000000000004 3.5V12.5A4.6 1.7 0 0 0 11.6 12.5V3.5"/><path class="red" d="M9.3 7.8l5.4 5.4M14.7 7.8l-5.4 5.4"/></svg></button>
+    </div>
+    <div class="group segmented" id="mode-group">
+      <button data-mode="translate" class="on icon-btn" title="Move handles (W). You can also drag objects directly."><svg viewBox="0 0 16 16"><path d="M8 1v14M1 8h14M8 1l-2 2M8 1l2 2M8 15l-2-2M8 15l2-2M1 8l2-2M1 8l2 2M15 8l-2-2M15 8l-2 2"/></svg></button>
+      <button data-mode="rotate" class="icon-btn" title="Rotate handles (E)"><svg viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11 3.4"/><path d="M11.5 0.8 11 3.4 13.6 4"/></svg></button>
+      <button data-mode="scale" class="icon-btn" title="Scale handles (R)"><svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M5 11l6-6M7 5h4v4"/></svg></button>
+    </div>
+    <div class="group">
+      <button data-action="snap" id="snap-btn" class="on" title="Snap to 1 mm, 15° and 5% steps (G)">Snap</button>
+      <button data-action="measure" id="measure-btn" title="Measure between two points: corners snap, empty space measures on the plate (M)">Measure</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="group">
+      <button data-action="repair-bad" id="repair-all-btn" hidden title="Repair every object that has mesh problems">Repair all</button>
+    </div>
+    <div id="version" class="version" title="Version">…</div>
+    <button id="help-btn" class="help-btn" title="How to… (F1)">?</button>
+  </header>
+
+  <div id="jobbar" hidden>
+    <div id="jobbar-fill"></div>
+    <span id="jobbar-label"></span>
+    <span id="jobbar-detail"></span>
+    <span id="jobbar-pct"></span>
+    <button id="jobbar-cancel" title="Stop this operation">Cancel</button>
+  </div>
+
+  <main>
+    <div id="viewport">
+      <div id="empty-hint">
+        <p><strong>Open a model</strong> (Ctrl+O), drop STL / 3MF / OBJ files here, or add a shape.</p>
+        <p>Drag objects to move them. Left-drag empty space to orbit, right-drag to pan, wheel to zoom.</p>
+      </div>
+      <div id="banner" hidden></div>
+      <div id="pick-hint" hidden></div>
+
+      <div id="head-dialog" class="dialog" hidden>
+        <div class="dialog-head"><h2>Head scan</h2><button id="head-close" title="Close (Esc)">✕</button></div>
+        <p class="small" id="hd-target"></p>
+      <p class="muted small">For a head standing upright, face towards −Y (as HeadFit saves it). Each step makes a new version you can undo.</p>
+      <h3>1. Closed surface</h3>
+      <div class="xyz two">
+        <label title="Spacing of the new surface (mm): smaller is finer and heavier">Detail <input id="hd-res" type="number" min="0.5" max="10" step="0.5" value="2"></label>
+        <label title="Smoothing passes over the new surface (0 for none)">Smooth <input id="hd-smooth" type="number" min="0" max="20" step="1" value="2"></label>
+      </div>
+      <label class="check" title="A scan cut off at the neck is closed with a flat base; otherwise it is rounded off"><input id="hd-flat" type="checkbox" checked> Close an open bottom flat</label>
+      <div class="row"><button data-action="head-rebuild" data-needs="1" title="Rebuild the outer skin as one closed surface: holes (the top of the head too) are filled smoothly, loose pieces inside are dropped">Rebuild closed</button></div>
+      <h3>2. Symmetry</h3>
+      <div class="row"><button data-action="head-middle" id="hd-middle" data-needs="1" title="Find the plane the head is most nearly mirror-symmetric about">Find the middle…</button></div>
+      <div id="hd-mirror-controls" hidden>
+        <div class="segmented row" id="hd-keep">
+          <button data-hdkeep="1" class="on" title="For a head facing −Y this is the wearer's left">Keep +X side</button>
+          <button data-hdkeep="-1" title="For a head facing −Y this is the wearer's right">Keep −X side</button>
+        </div>
+        <p class="muted small" id="hd-mid-info"></p>
+        <div class="row"><button data-action="head-mirror" class="primary" title="Keep the side the arrow points to and mirror it across the plane">Mirror</button><button data-action="head-mirror-cancel">Cancel</button></div>
+      </div>
+      <h3>3. Front and side profiles</h3>
+      <div class="row"><button data-action="head-profiles" id="hd-profiles" data-needs="1" title="Drag the outlines seen from the front and the side to reshape the head">Edit profiles…</button></div>
+      <div id="hd-profile-controls" hidden>
+        <div class="muted small">Front (width)</div>
+        <div id="hd-front"></div>
+        <div class="muted small">Side (depth), face on the left</div>
+        <div id="hd-side"></div>
+        <div class="xyz two">
+          <label title="Widest, side to side (mm)">Breadth <input id="hd-breadth" type="number" min="50" step="1"></label>
+          <label title="Longest, front to back (mm)">Length <input id="hd-length" type="number" min="50" step="1"></label>
+          <label title="Height, as a percentage of now">Height% <input id="hd-height" type="number" min="50" max="200" step="1" value="100"></label>
+        </div>
+        <p class="muted small" id="hd-measure"></p>
+        <div class="row"><button data-action="head-reshape" class="primary" title="Reshape the head to these profiles">Apply</button><button data-action="head-profiles-reset">Reset</button><button data-action="head-profiles-cancel">Cancel</button></div>
+      </div>
+      <h3>4. Measure round</h3>
+      <div class="row">
+        <label class="field" title="Height above the lowest point of the head (mm)">At height <input id="hd-round-at" type="number" min="0" step="5" value="150"></label>
+        <button data-action="head-round" data-needs="1" title="Circumference, width and length of the head at that height">Measure</button>
+      </div>
+      <p class="muted small" id="hd-round"></p>
+      </div>
+
+      <div id="repair-dialog" class="dialog" hidden>
+        <div class="dialog-head"><h2>Repair settings</h2><button id="repair-close" title="Close (Esc)">✕</button></div>
+        <p class="muted small">Used by Repair, and by Boolean and Cut when they repair first. An empty box uses the automatic value. Kept for next time.</p>
+        <div class="row">
+          <button data-rs-preset="default" title="The standard settings">Defaults</button>
+          <button data-rs-preset="precise" title="Refuse any repair that moves the surface more than 0.01 mm">Precise</button>
+          <button data-rs-preset="work" title="Try much harder (welds up to 0.05 mm, layers flattened up to 0.1 mm in 3 passes), wherever the surface ends up">Make it work</button>
+        </div>
+        <label class="field" title="Points closer than this become one. Automatic: a millionth of the object's size">Weld points closer than <input id="rs-weld" type="number" min="0" step="0.0001" placeholder="auto"> mm</label>
+        <label class="field" title="A repair that would move the surface further than this is refused and nothing is changed; its retries are tried in turn first. Empty: no limit">Move the surface at most <input id="rs-max_deviation" type="number" min="0" step="0.005" placeholder="no limit"> mm</label>
+        <h3>When merging overlaps fails</h3>
+        <label class="check" title="Weld nearby points together harder and try again: slivers a hair thick, left by earlier booleans, get welded shut"><input id="rs-coarse_weld" type="checkbox"> Retry with coarser welds</label>
+        <div class="xyz two" data-rs-for="coarse_weld">
+          <label title="The coarsest weld tried (mm). Automatic: a ten-thousandth of the object's size">Up to <input id="rs-coarse_weld_max" type="number" min="0" step="0.001" placeholder="auto"></label>
+          <label title="How many welds are tried, growing evenly from the weld above to this">Steps <input id="rs-coarse_weld_steps" type="number" min="1" max="20" step="1"></label>
+        </div>
+        <label class="check" title="Where two skins lie on each other a hair apart (a doubled floor, say), lay them onto one plane and try again: the merge then makes them one layer"><input id="rs-flatten" type="checkbox"> Retry with close layers flattened</label>
+        <div class="xyz two" data-rs-for="flatten">
+          <label title="Faces this close to a plane are laid onto it (mm). Automatic: 0.02 mm, less on small objects">Up to <input id="rs-flatten_max" type="number" min="0" step="0.005" placeholder="auto"></label>
+          <label title="With more than one pass, the first flattens only the closest layers, and each further pass reaches further, up to the value on the left">Passes <input id="rs-flatten_passes" type="number" min="1" max="10" step="1"></label>
+          <label title="The first pass's reach (mm), with more than one pass. Automatic: a tenth of the furthest">Start at <input id="rs-flatten_start" type="number" min="0" step="0.001" placeholder="auto"></label>
+          <label title="Welds tried after each pass, from the weld above up to the coarsest weld">Welds <input id="rs-flatten_weld_steps" type="number" min="1" max="20" step="1"></label>
+        </div>
+        <h3>Automatic repair</h3>
+        <label class="check" title="When an object is not a clean solid, Boolean repairs it first with these settings"><input id="rs-before_boolean" type="checkbox"> Repair before a Boolean when needed</label>
+        <p class="warn-text small" data-rs-warn="before_boolean" hidden>Off: a Boolean with an object that is not a clean solid stops with an error instead. Repair such objects yourself first.</p>
+        <label class="check" title="When the cut outline will not close, Cut repairs the object first with these settings"><input id="rs-before_cut" type="checkbox"> Repair before a Cut when needed</label>
+        <p class="warn-text small" data-rs-warn="before_cut" hidden>Off: a Cut through an object that is not a clean solid stops with an error instead. Repair such objects yourself first.</p>
+      </div>
+
+      <div id="help-dialog" class="dialog" hidden>
+        <div class="dialog-head"><h2>How to…</h2><button id="help-close" title="Close (Esc)">✕</button></div>
+        <div id="help-list"></div>
+      </div>
+
+      <div id="trace-dialog" class="dialog" hidden>
+        <div class="dialog-head"><h2>Trace a photo</h2><button id="trace-close" title="Close (Esc)">✕</button></div>
+        <div class="row"><button data-action="trace-choose">Choose picture…</button><span class="muted small" id="tr-name"></span></div>
+        <canvas id="tr-canvas" class="tr-canvas"></canvas>
+        <h3>Scale from</h3>
+        <div class="segmented row" id="tr-mode">
+          <button data-trmode="dpi" class="on" title="A flatbed scan: the resolution it was scanned at">Scanner DPI</button>
+          <button data-trmode="points" title="Two points on the picture a known distance apart (a ruler, a coin)">Two points</button>
+          <button data-trmode="sheet" title="A photo of the part on a sheet of paper: click its four corners; the photo is squared up, so it can be taken at an angle">Sheet corners</button>
+        </div>
+        <div data-trfor="dpi"><label class="field">DPI <input id="tr-dpi" type="number" min="50" step="1" placeholder="e.g. 600"></label></div>
+        <div data-trfor="points" hidden><label class="field">Distance (mm) <input id="tr-dist" type="number" min="0" step="0.5"></label></div>
+        <div data-trfor="sheet" hidden class="xyz">
+          <label>Sheet <select id="tr-sheet"><option value="a4">A4</option><option value="letter">Letter</option><option value="a5">A5</option><option value="custom">Other</option></select></label>
+          <label>W <input id="tr-sheet-w" type="number" min="1" step="0.1" value="210"></label>
+          <label>H <input id="tr-sheet-h" type="number" min="1" step="0.1" value="297"></label>
+        </div>
+        <p class="muted small" id="tr-hint"></p>
+        <h3>The part is</h3>
+        <div class="segmented row" id="tr-dark">
+          <button data-trdark="auto" class="on" title="Whichever the picture's edges are not">Auto</button>
+          <button data-trdark="dark" title="Darker than the background">Darker</button>
+          <button data-trdark="light" title="Lighter than the background">Lighter</button>
+        </div>
+        <div class="row slider">
+          <input id="tr-threshold" type="range" min="1" max="99" value="50">
+          <span id="tr-threshold-label">auto</span>
+          <label class="check"><input id="tr-auto" type="checkbox" checked> Auto</label>
+        </div>
+        <div class="xyz">
+          <label title="Smoothing before tracing (pixels)">Smooth <input id="tr-blur" type="number" min="0" step="0.5" value="1"></label>
+          <label title="How closely the outline is read as straight lines and arcs (mm)">Tolerance <input id="tr-tol" type="number" min="0.01" step="0.05" value="0.1"></label>
+          <label title="Specks smaller than this across are ignored (mm)">Ignore &lt; <input id="tr-min" type="number" min="0" step="0.5" value="2"></label>
+        </div>
+        <label class="check" title="Shadows and the scanner lid's edge usually touch the border of the picture"><input id="tr-edge" type="checkbox" checked> Ignore outlines touching the picture's edge</label>
+        <label class="check" id="tr-keep-row" hidden title="Otherwise the traced shape takes the picture's place"><input id="tr-keep" type="checkbox"> Keep the picture as well</label>
+        <div class="row">
+          <button data-action="trace-run" class="primary" title="Trace (Enter)">Trace</button>
+          <button data-action="trace-add" id="tr-add" disabled title="Add the traced outline as a 2D shape on the plate">Add as 2D shape</button>
+        </div>
+        <p class="small" id="tr-result"></p>
+      </div>
+
+      <div id="gen-dialog" class="dialog" hidden>
+        <div class="dialog-head"><h2 id="gen-title">Text</h2><button id="gen-close" title="Close (Esc)">✕</button></div>
+
+        <div class="gen-body" data-kind="text">
+          <textarea id="t-text" rows="2" spellcheck="false">Text</textarea>
+          <label class="field">Font <select id="t-family"><option>Arial</option></select></label>
+          <label class="field">Style <select id="t-style"><option>Bold</option></select></label>
+          <div class="xyz">
+            <label title="Height of capital letters">Size <input id="t-size" type="number" min="0.5" step="0.5" value="10"></label>
+            <label title="How far the letters stand out (or cut in)">Depth <input id="t-depth" type="number" min="0.1" step="0.1" value="2"></label>
+            <label title="Extra space between letters">Gap <input id="t-spacing" type="number" step="0.1" value="0"></label>
+          </div>
+          <div class="segmented row" id="t-align">
+            <button data-align="left">Left</button><button data-align="center" class="on">Centre</button><button data-align="right">Right</button>
+          </div>
+        </div>
+
+        <div class="gen-body" data-kind="image">
+          <div class="muted file" id="i-file"></div>
+          <div class="segmented row" id="i-mode">
+            <button data-imode="plate" class="on" title="A flat plate showing the picture">Picture</button>
+            <button data-imode="outline" title="Dark areas become a flat solid">Outline</button>
+            <button data-imode="relief" title="Bright areas are high">Height map</button>
+            <button data-imode="lithophane" title="A thin plate that shows the picture when lit from behind">Lithophane</button>
+            <button data-imode="trace" title="Trace the outline of a part at its real size, from a flatbed scan or a photo of it on a sheet of paper">Trace to scale…</button>
+          </div>
+          <label class="field">Width (mm) <input id="i-width" type="number" min="1" step="1" value="50"></label>
+          <div data-for="plate">
+            <label class="field">Thickness (mm) <input id="i-thick" type="number" min="0.1" step="0.1" value="1"></label>
+            <p class="muted small">Turn it into a height map or lithophane later from the Selection panel.</p>
+          </div>
+          <div data-for="outline">
+            <label class="field">Depth (mm) <input id="i-depth" type="number" min="0.1" step="0.1" value="2"></label>
+            <label class="field">Threshold <input id="i-threshold" type="range" min="5" max="95" value="50"><span id="i-threshold-label">50%</span></label>
+            <label class="field">Smoothing <input id="i-smoothing" type="number" min="0" max="5" step="0.5" value="1"></label>
+            <label class="check"><input id="i-invert" type="checkbox"> Use the light areas instead</label>
+          </div>
+          <div data-for="relief lithophane">
+            <label class="field" title="Thinnest part">Base (mm) <input id="i-base" type="number" min="0.2" step="0.1" value="0.8"></label>
+            <label class="field" title="Added on top of the base at the brightest (height map) or darkest (lithophane) point">Relief (mm) <input id="i-height" type="number" min="0.1" step="0.1" value="2.2"></label>
+            <label class="field" title="Distance between samples; smaller is finer and heavier">Detail (mm) <input id="i-resolution" type="number" min="0.05" step="0.05" value="0.25"></label>
+          </div>
+        </div>
+
+        <div class="gen-body" data-kind="svg">
+          <div class="muted file" id="s-file"></div>
+          <div class="segmented row" id="s-mode">
+            <button data-smode="solid" class="on" title="Extruded straight away to the depth below">Solid</button>
+            <button data-smode="flat" title="A flat 2D shape on the plate: then Extrude or Revolve it, or combine it with other 2D shapes">2D shape</button>
+          </div>
+          <label class="field" title="Leave empty to keep the drawing's own size">Width (mm) <input id="s-width" type="number" min="1" step="1" placeholder="as drawn"></label>
+          <label class="field" id="s-depth-row">Depth (mm) <input id="s-depth" type="number" min="0.1" step="0.1" value="2"></label>
+          <p class="muted small">Filled shapes are used; lines drawn only as strokes are skipped.</p>
+        </div>
+
+        <div class="gen-body" data-kind="shape">
+          <div data-shape-fields="rounded_box">
+            <div class="xyz">
+              <label>X <input id="sh-x" type="number" min="0.1" step="1" value="20"></label>
+              <label>Y <input id="sh-y" type="number" min="0.1" step="1" value="20"></label>
+              <label>Z <input id="sh-z" type="number" min="0.1" step="1" value="20"></label>
+            </div>
+            <label class="field" title="Radius of every edge and corner; at most half the smallest side">Radius (mm) <input id="sh-radius" type="number" min="0" step="0.5" value="3"></label>
+          </div>
+          <div data-shape-fields="tube">
+            <label class="field">Outer diameter (mm) <input id="sh-diameter" type="number" min="0.1" step="1" value="20"></label>
+            <label class="field">Wall (mm) <input id="sh-wall" type="number" min="0.1" step="0.5" value="2"></label>
+            <label class="field">Height (mm) <input id="sh-height" type="number" min="0.1" step="1" value="20"></label>
+          </div>
+        </div>
+
+        <div class="gen-body" data-kind="gear">
+          <div class="segmented row" id="gr-type">
+            <button data-gear-type="spur" class="on" title="A round gear; a helix angle makes it helical">Spur</button>
+            <button data-gear-type="rack" title="A straight toothed bar for a spur gear (pinion) of the same module">Rack</button>
+            <button data-gear-type="worm" title="A screw-like gear that drives a worm wheel">Worm</button>
+            <button data-gear-type="worm_wheel" title="The gear a worm drives">Worm wheel</button>
+          </div>
+          <div class="xyz two">
+            <label title="Tooth size: gears mesh only with the same module">Module <input id="gr-module" type="number" min="0.2" step="0.25" value="2"></label>
+            <label data-gear="spur rack worm_wheel">Teeth <input id="gr-teeth" type="number" min="4" step="1" value="20"></label>
+            <label data-gear="spur rack worm_wheel" title="How thick the gear (or rack) is">Thick <input id="gr-thickness" type="number" min="0.5" step="1" value="8"></label>
+            <label data-gear="spur worm worm_wheel" title="Hole through the middle, 0 for none">Bore <input id="gr-bore" type="number" min="0" step="0.5" value="5"></label>
+            <label data-gear="spur" title="Leaning teeth (0 for straight); a mating helical gear needs the opposite angle">Helix° <input id="gr-helix" type="number" step="5" value="0"></label>
+            <label data-gear="rack" title="Solid bar below the teeth">Base <input id="gr-base" type="number" min="0.5" step="0.5" value="5"></label>
+            <label data-gear="worm worm_wheel" title="The worm's pitch diameter">Worm ⌀ <input id="gr-wormd" type="number" min="2" step="1" value="20"></label>
+            <label data-gear="worm" title="How long the worm is">Length <input id="gr-length" type="number" min="1" step="1" value="30"></label>
+            <label data-gear="worm worm_wheel" title="Number of threads on the worm: the wheel turns this many teeth per worm turn">Starts <input id="gr-starts" type="number" min="1" max="8" step="1" value="1"></label>
+          </div>
+          <p class="muted small" id="gr-info"></p>
+        </div>
+
+        <div class="gen-body" data-kind="thread">
+          <div class="segmented row" id="th-type">
+            <button data-thread-type="bolt" class="on" title="A threaded shaft with a hex head">Bolt</button>
+            <button data-thread-type="socket" title="A socket head cap screw: round head, hex socket for an Allen key (ISO 4762)">Cap screw</button>
+            <button data-thread-type="nut" title="A hex nut">Nut</button>
+            <button data-thread-type="rod" title="A threaded shaft without a head">Rod</button>
+          </div>
+          <div class="xyz two">
+            <label title="Nominal diameter: M8 is 8">Size M <input id="th-d" type="number" min="1" step="1" value="8"></label>
+            <label title="Distance between threads (ISO coarse filled in)">Pitch <input id="th-pitch" type="number" min="0.1" step="0.05" value="1.25"></label>
+            <label data-thread="bolt socket rod" title="Threaded length, under the head (M3 x 16 is 16)">Length <input id="th-length" type="number" min="1" step="1" value="20"></label>
+            <label data-thread="nut" title="Empty for the usual 0.8 x size">Height <input id="th-height" type="number" min="0.5" step="0.5" placeholder="auto"></label>
+            <label data-thread="bolt nut" title="Wrench size; empty for the ISO size">Hex <input id="th-flats" type="number" min="1" step="0.5" placeholder="auto"></label>
+            <label data-thread="socket" title="Head diameter; empty for the ISO 4762 size">Head Ø <input id="th-headd" type="number" min="1" step="0.5" placeholder="auto"></label>
+            <label data-thread="socket" title="Allen key size across the socket's flats; empty for the ISO size">Key <input id="th-key" type="number" min="0.5" step="0.5" placeholder="auto"></label>
+            <label title="Extra room for printing: the bolt comes out this much thinner and the nut this much wider, split between them">Fit <input id="th-clearance" type="number" min="0" step="0.05" value="0.2"></label>
+          </div>
+          <p class="muted small">Prints best standing up (a cap screw on its head). Fit 0.2 mm suits most FDM printers; raise it if a printed nut won't turn.</p>
+        </div>
+
+        <div class="gen-body" data-kind="maker">
+          <p class="muted small" id="mk-help"></p>
+          <div id="mk-fields"></div>
+        </div>
+
+        <div class="row"><button id="gen-apply" class="primary">Add</button></div>
+      </div>
+      <div id="views">
+        <button data-view="home" title="Home view (Home)">Home</button>
+        <button data-view="top" title="Top">Top</button>
+        <button data-view="front" title="Front">Front</button>
+        <button data-view="right" title="Right">Right</button>
+        <button data-view="fit" title="Zoom to the selection, or everything (F)">Fit</button>
+      </div>
+      <!-- Floating transform bar: mode, X/Y/Z for that mode, units, and one mode-dependent button. -->
+      <div id="tbar" hidden>
+        <div class="tb-modes">
+          <button data-tbmode="translate" title="Move (W): X / Y / Z are the position">
+            <svg viewBox="0 0 16 16"><path d="M8 1v14M1 8h14M8 1l-2 2M8 1l2 2M8 15l-2-2M8 15l2-2M1 8l2-2M1 8l2 2M15 8l-2-2M15 8l-2 2"/></svg></button>
+          <button data-tbmode="rotate" title="Rotate (E): X / Y / Z are the angles about each axis">
+            <svg viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11 3.4"/><path d="M11.5 0.8 11 3.4 13.6 4"/></svg></button>
+          <button data-tbmode="scale" title="Scale (R): X / Y / Z are the size">
+            <svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M5 11l6-6M7 5h4v4"/></svg></button>
+        </div>
+        <label><span>X</span><input id="tb-x" type="number"></label>
+        <label><span>Y</span><input id="tb-y" type="number"></label>
+        <label><span>Z</span><input id="tb-z" type="number"></label>
+        <select id="tb-unit" title="Units"></select>
+        <span id="tb-deg" hidden>°</span>
+        <button id="tb-action" class="tb-action"></button>
+      </div>
+    </div>
+
+    <aside id="panel">
+      <section>
+        <h2 class="with-action">Objects <button id="show-all" data-action="show-all" hidden title="Show every hidden object (Shift+H)">Show all</button></h2>
+        <ul id="object-list"></ul>
+      </section>
+
+      <section id="sel-section" class="needs-selection">
+        <h2 id="sel-title">Selection</h2>
+        <div id="sel-info" class="muted"></div>
+        <div class="row"><button id="edit-recipe" hidden>Edit text</button></div>
+        <div id="picture-actions" hidden>
+          <h3>Turn the picture into</h3>
+          <div class="grid2">
+            <button data-convert="relief" title="Bright areas stand higher">Height map</button>
+            <button data-convert="lithophane" title="Thicker where dark: shows the photo when lit from behind">Lithophane</button>
+            <button data-convert="outline" title="Only the dark areas, as a flat solid at the plate's size">Outline</button>
+            <button data-convert="trace" title="Trace the part in the picture at its real size (scanner DPI, two points, or a sheet's corners) as a 2D shape, in the picture's place">Trace to scale…</button>
+          </div>
+        </div>
+
+        <h3>Size (mm)</h3>
+        <div class="xyz">
+          <label>X <input id="size-x" type="number" step="0.1"></label>
+          <label>Y <input id="size-y" type="number" step="0.1"></label>
+          <label>Z <input id="size-z" type="number" step="0.1"></label>
+        </div>
+        <label class="check"><input id="uniform" type="checkbox" checked> Keep proportions</label>
+
+        <h3>Scale (% of current size)</h3>
+        <div class="row">
+          <button data-action="scale-lock" id="scale-lock"></button>
+          <div class="xyz" id="scale-fields">
+            <label>X <input id="scale-x" type="number" min="0.01" step="5" value="100"></label>
+            <label>Y <input id="scale-y" type="number" min="0.01" step="5" value="100"></label>
+            <label>Z <input id="scale-z" type="number" min="0.01" step="5" value="100"></label>
+          </div>
+        </div>
+        <div class="row"><button data-action="scale" data-needs="1" title="Scale the selection as one unit about its bottom centre, so it stays on the plate (Enter in a field)">Scale</button></div>
+
+        <h3>Position (mm)</h3>
+        <div class="xyz">
+          <label>X <input id="pos-x" type="number" step="0.5"></label>
+          <label>Y <input id="pos-y" type="number" step="0.5"></label>
+          <label title="Height of the lowest point">Z <input id="pos-z" type="number" step="0.5"></label>
+        </div>
+        <div class="row">
+          <button data-action="drop" title="Lower each object onto the plate (D)">Drop to plate</button>
+          <button data-action="center" title="Centre the selection on the plate">Centre</button>
+        </div>
+        <div class="grid4">
+          <button data-action="group" data-needs="2" title="Group the selected objects: a click on one selects them all (Ctrl+G)">Group</button>
+          <button data-action="ungroup" id="ungroup-btn" title="Split the selected groups back into single objects (Ctrl+Shift+G)">Ungroup</button>
+          <button data-action="hide" data-needs="1" title="Hide the selected objects (H); the eye in the list brings them back">Hide</button>
+          <button data-action="lock" data-needs="1" title="Lock the selected objects: they stay in view but can't be selected or moved; the padlock in the list unlocks them">Lock</button>
+        </div>
+        <div class="row"><button data-action="lay-flat" title="Then click a face: the object turns so that face lies on the plate (L)">Lay on a face…</button></div>
+
+        <h3>Rotate 90° / mirror</h3>
+        <div class="grid3">
+          <button data-rotate="x">↻ X</button><button data-rotate="y">↻ Y</button><button data-rotate="z">↻ Z</button>
+          <button data-mirror="x">⇋ X</button><button data-mirror="y">⇋ Y</button><button data-mirror="z">⇋ Z</button>
+        </div>
+      </section>
+
+      <section class="needs-selection collapsible" id="align-section">
+        <h2>Align</h2>
+        <div class="align-grid">
+          <span>X</span><button data-align-to="x:min" data-needs="2" title="Line up the left sides">Left</button><button data-align-to="x:mid" data-needs="2" title="Line up the centres">Centre</button><button data-align-to="x:max" data-needs="2" title="Line up the right sides">Right</button>
+          <span>Y</span><button data-align-to="y:min" data-needs="2" title="Line up the front sides">Front</button><button data-align-to="y:mid" data-needs="2" title="Line up the centres">Centre</button><button data-align-to="y:max" data-needs="2" title="Line up the back sides">Back</button>
+          <span>Z</span><button data-align-to="z:min" data-needs="2" title="Line up the bottoms">Bottom</button><button data-align-to="z:mid" data-needs="2" title="Line up the middles">Middle</button><button data-align-to="z:max" data-needs="2" title="Line up the tops">Top</button>
+          <span title="Equal gaps between three or more objects">Spread</span><button data-spread="x" data-needs="3" title="Equal gaps along X">X</button><button data-spread="y" data-needs="3" title="Equal gaps along Y">Y</button><button data-spread="z" data-needs="3" title="Equal gaps along Z">Z</button>
+        </div>
+        <p class="muted small">Lines the selected objects up with the edge or centre of the whole selection.</p>
+      </section>
+
+      <section class="needs-selection collapsible" id="pattern-section">
+        <h2>Pattern</h2>
+        <div class="segmented row" id="pat-kind">
+          <button data-pat="linear" class="on" title="Copies in a row, each one step further">In a row</button>
+          <button data-pat="circular" title="Copies around a centre point, turned with the circle">In a circle</button>
+        </div>
+        <div class="xyz two">
+          <label title="How many there will be, the original included">Count <input id="pat-count" type="number" min="2" max="500" step="1" value="4"></label>
+          <label id="pat-angle-row" title="360 spreads them evenly around a full circle">Angle° <input id="pat-angle" type="number" min="1" max="360" step="15" value="360"></label>
+        </div>
+        <div id="pat-linear">
+          <h3>Step (mm)</h3>
+          <div class="xyz">
+            <label>X <input id="pat-dx" type="number" step="1"></label>
+            <label>Y <input id="pat-dy" type="number" step="1" value="0"></label>
+            <label>Z <input id="pat-dz" type="number" step="1" value="0"></label>
+          </div>
+        </div>
+        <div id="pat-circular">
+          <h3>Centre of the circle (mm)</h3>
+          <div class="xyz two">
+            <label>X <input id="pat-cx" type="number" step="1"></label>
+            <label>Y <input id="pat-cy" type="number" step="1"></label>
+          </div>
+        </div>
+        <div class="row"><button data-action="pattern" class="primary" title="Add the copies">Make copies</button></div>
+        <p class="muted small">Or duplicate (Ctrl+D), move or turn the copy, and press Ctrl+D again: each new copy takes the same step.</p>
+      </section>
+
+      <section class="needs-selection collapsible" id="sketch-section" hidden>
+        <h2>2D shape → solid</h2>
+        <h3>Extrude</h3>
+        <div class="row slider">
+          <label class="field">Height (mm) <input id="ext-height" type="number" min="0.1" step="0.5" value="10"></label>
+          <button data-action="extrude" class="primary" title="Raise the selected shapes straight up into a solid">Extrude</button>
+        </div>
+        <div class="xyz two">
+          <label title="Turn the shape this far on its way up (0 for straight)">Twist° <input id="ext-twist" type="number" step="15" value="0"></label>
+          <label title="Size at the top, as a percentage of the bottom (100 for straight sides)">Top % <input id="ext-scale" type="number" min="1" step="10" value="100"></label>
+        </div>
+        <h3>Loft / sweep (two shapes)</h3>
+        <div class="row">
+          <label class="field" title="How far above the first shape the second one goes">Height (mm) <input id="loft-height" type="number" min="0.1" step="1" value="20"></label>
+          <button data-action="loft" data-needs="2" title="A solid from the first shape you selected (bottom) to the second one (top), straight sides between them">Loft</button>
+        </div>
+        <div class="row"><button data-action="sweep" data-needs="2" title="Carry the first shape you selected (the profile) around the outline of the second (the path), standing upright">Sweep around the second shape</button></div>
+        <h3>Edges</h3>
+        <div class="row">
+          <label class="field" title="How far the outline moves out (Grow) or in (Shrink)">By (mm) <input id="off-delta" type="number" min="0.01" step="0.5" value="1"></label>
+          <button data-action="grow2d" title="Move the outline outward; corners come out round">Grow</button>
+          <button data-action="shrink2d" title="Move the outline inward; thin parts may disappear">Shrink</button>
+        </div>
+        <div class="row">
+          <label class="field" title="Radius for every corner, outward and inward">Radius (mm) <input id="round-r" type="number" min="0.01" step="0.5" value="2"></label>
+          <button data-action="round2d" title="Round every corner of the selected shapes">Round corners</button>
+        </div>
+        <h3>Revolve</h3>
+        <div class="segmented row" id="rev-axis">
+          <button data-raxis="y" class="on" title="Spin around a line running front to back (the shape's top ends up on top)">Around Y</button>
+          <button data-raxis="x" title="Spin around a line running left to right">Around X</button>
+        </div>
+        <div class="row">
+          <label class="field" title="Where the dashed axis line is on the plate (mm)"><span id="rev-pos-label">Axis at X</span> <input id="rev-pos" type="number" step="0.5"></label>
+          <button data-action="rev-edge" title="Put the axis on the shapes' left (or bottom) edge">Edge</button>
+        </div>
+        <div class="xyz two">
+          <label title="360 for a full turn">Angle° <input id="rev-angle" type="number" min="1" max="360" step="15" value="360"></label>
+          <label title="Steps per full turn: more is smoother">Steps <input id="rev-segments" type="number" min="8" max="512" step="8" value="64"></label>
+        </div>
+        <label class="check"><input id="rev-upright" type="checkbox" checked> Stand it upright on the plate</label>
+        <div class="row"><button data-action="revolve" class="primary" title="Spin the selected shapes around the dashed axis into a solid">Revolve</button></div>
+        <label class="check"><input id="keep-sketch" type="checkbox"> Keep the 2D shapes</label>
+        <p class="muted small">Loft and sweep use the order you selected in: Ctrl+click the second shape. Sweep stands the profile up (its Y becomes height) and runs it around the path, mitring the corners like a picture frame. Merge, Subtract and Intersect below combine 2D shapes into new ones.</p>
+      </section>
+
+      <section class="needs-selection collapsible" id="mesh-section">
+        <h2>Mesh</h2>
+        <div class="row">
+          <button data-action="repair" title="Fix holes, flipped faces, non-manifold geometry and self-overlaps">Repair</button>
+          <button data-action="separate" title="Split into one object per separate solid">Separate</button>
+          <button data-action="repair-settings" id="repair-settings-btn" title="Repair settings">Settings…</button>
+        </div>
+        <h3>Simplify</h3>
+        <div class="row slider">
+          <input id="simplify-ratio" type="range" min="1" max="95" value="50">
+          <span id="simplify-label">keep 50%</span>
+          <button data-action="simplify">Apply</button>
+        </div>
+        <h3>Clean to CAD shapes</h3>
+        <div class="row">
+          <label class="field" title="How far a point may be from a plane, cylinder, sphere or cone and still be snapped onto it (mm); empty to judge from the mesh's own roughness">Tolerance <input id="cad-tol" type="number" min="0" step="0.01" placeholder="auto"></label>
+          <button data-action="cad-clean" title="Find the planes, cylinders, spheres and cones the mesh is made of and snap it exactly onto them; flat faces are redrawn with the fewest triangles">Apply</button>
+        </div>
+        <label class="check"><input id="cad-reduce" type="checkbox" checked> Redraw flat faces with the fewest triangles</label>
+      </section>
+
+      <section class="needs-selection collapsible" id="inspect-section">
+        <h2>Inspect</h2>
+        <h3>Fit a surface</h3>
+        <div class="segmented row" id="fit-kind">
+          <button data-fit="auto" class="on" title="Whichever of plane, cylinder, sphere or cone covers the most of the surface">Auto</button>
+          <button data-fit="plane">Plane</button>
+          <button data-fit="cylinder">Cylinder</button>
+          <button data-fit="sphere">Sphere</button>
+          <button data-fit="cone">Cone</button>
+        </div>
+        <div class="row">
+          <button data-action="fit-start" id="fit-start" title="Click surfaces of an object: each is fitted with a plane, cylinder, sphere or cone (diameter, flatness, axis). Two in a row show what lies between them.">Click surfaces…</button>
+          <label class="field" title="How far points may stray from the shape and still belong to it (mm); empty to judge from the surface's own roughness">Tolerance <input id="fit-tol" type="number" min="0" step="0.01" placeholder="auto"></label>
+        </div>
+        <ul id="fit-list" class="fit-list"></ul>
+        <p class="muted small" id="fit-relation"></p>
+        <div class="row"><button data-action="fit-clear" id="fit-clear" hidden>Clear fits</button></div>
+        <h3>Colour maps</h3>
+        <div class="row">
+          <button data-action="deviation" id="deviation-btn" title="Select two objects: the first is coloured by how far it is from the second (a scan against its model, a result against the original)">Compare two</button>
+          <button data-action="thickness" id="thickness-btn" title="Colour the selected object by how thick its walls are">Wall thickness</button>
+        </div>
+        <label class="field" title="Walls thinner than this are shown red">Thin below (mm) <input id="thin-below" type="number" min="0.05" step="0.1" value="1.2"></label>
+        <div id="map-legend" class="map-legend" hidden>
+          <div id="map-bar" class="map-bar"></div>
+          <div class="map-labels"><span id="map-lo"></span><span id="map-mid"></span><span id="map-hi"></span></div>
+        </div>
+        <p class="muted small" id="map-report"></p>
+        <div class="row"><button data-action="map-clear" id="map-clear" hidden>Clear colours</button></div>
+      </section>
+
+      <section class="needs-selection collapsible" id="texture-section">
+        <h2>Texture</h2>
+        <div class="grid4" id="tx-pattern">
+          <button data-tx="knurl" class="on" title="Diamond knurling, for grip">Knurl</button>
+          <button data-tx="hex" title="Raised hexagons">Hex</button>
+          <button data-tx="bumps" title="Round domes">Bumps</button>
+          <button data-tx="ribs" title="Upright ribs">Ribs</button>
+          <button data-tx="stone" title="Flagstones">Stone</button>
+          <button data-tx="wood" title="Wood grain">Wood</button>
+          <button data-tx="image" id="tx-image-btn" title="Tile your own picture: white is raised, black stays flat">Picture…</button>
+        </div>
+        <div class="muted small file" id="tx-image-name" hidden></div>
+        <div class="xyz two">
+          <label title="Size of one tile of the pattern (mm)">Size <input id="tx-size" type="number" min="0.5" step="0.5" value="4"></label>
+          <label title="How far the raised parts stand out (mm)">Depth <input id="tx-depth" type="number" min="0.05" step="0.1" value="0.6"></label>
+          <label title="Turn the pattern on the surface">Turn° <input id="tx-rotate" type="number" step="15" value="0"></label>
+          <label title="Edge length of the fine mesh the texture is shaped from (mm); empty for size / 8. Smaller is crisper and heavier.">Detail <input id="tx-detail" type="number" min="0.05" step="0.05" placeholder="auto"></label>
+        </div>
+        <div class="segmented row" id="tx-mapping">
+          <button data-txmap="box" class="on" title="Projected from the six sides: works on any shape">From the sides</button>
+          <button data-txmap="cylinder" title="Wrapped around the vertical axis with no seam: knobs, handles, round boxes">Wrap around</button>
+        </div>
+        <label class="check"><input id="tx-bottom" type="checkbox" checked> Keep the flat bottom smooth</label>
+        <label class="check"><input id="tx-top" type="checkbox"> Keep the flat top smooth</label>
+        <label class="check" id="tx-invert-row" hidden><input id="tx-invert" type="checkbox"> Raise the dark parts instead</label>
+        <div class="row">
+          <button data-action="tx-pick" id="tx-pick" title="Click areas of the object to texture only those; edges sharper than 30° bound an area">Only areas I pick…</button>
+          <button data-action="tx-clear" id="tx-clear" hidden title="Texture the whole object again">Whole object</button>
+        </div>
+        <div class="row"><button data-action="texture" class="primary" title="Wrap the texture around the selected objects">Apply texture</button></div>
+        <p class="muted small" id="tx-hint">White (raised) to black (flat) for pictures. Thin walls: keep the depth under half the wall.</p>
+      </section>
+
+      <section class="needs-selection collapsible" id="cut-section">
+        <h2>Cut</h2>
+        <div class="row"><button data-action="cut-start" id="cut-start" data-needs="1" title="Show a cutting plane through the selection (C)">Cut with a plane…</button></div>
+        <div id="cut-controls" hidden>
+          <h3>Plane facing</h3>
+          <div class="grid3">
+            <button data-cut-axis="x" title="Plane across X">X</button><button data-cut-axis="y" title="Plane across Y">Y</button><button data-cut-axis="z" title="Horizontal plane">Z</button>
+          </div>
+          <div class="row">
+            <button data-action="cut-face" title="Then click a face: the plane lies on it">Align to a face…</button>
+            <button data-action="cut-flip" title="Turn the plane around (swaps above and below)">Flip</button>
+          </div>
+          <label class="field" title="Where the plane is, measured along its arrow">Position (mm) <input id="cut-offset" type="number" step="0.5"></label>
+          <h3>Tilt the plane (°)</h3>
+          <div class="xyz" title="Turns of the plane about the X, Y and Z axes, from the direction chosen above">
+            <label>X <input id="cut-tilt-x" type="number" step="5" value="0"></label>
+            <label>Y <input id="cut-tilt-y" type="number" step="5" value="0"></label>
+            <label>Z <input id="cut-tilt-z" type="number" step="5" value="0"></label>
+          </div>
+          <div class="segmented row" id="cut-gizmo">
+            <button data-cut-gizmo="translate" class="on" title="The arrow moves the plane along its facing (W)">Move handle</button>
+            <button data-cut-gizmo="rotate" title="Rings tilt the plane about X, Y and Z (E)">Tilt handles</button>
+          </div>
+          <div class="segmented row" id="cut-keep">
+            <button data-keep="both" class="on" title="Keep both halves as separate objects">Keep both</button>
+            <button data-keep="above" title="Keep the half the arrow points to">Above</button>
+            <button data-keep="below" title="Keep the half behind the arrow">Below</button>
+          </div>
+          <div class="row">
+            <button data-action="cut-apply" class="primary" title="Cut (Enter)">Cut</button>
+            <button data-action="cut-section" title="Add the outline where the plane cuts the objects as a 2D shape (straight edges and arcs read from it); nothing is cut">Section to 2D</button>
+            <button data-action="cut-cancel" title="Esc">Cancel</button>
+          </div>
+          <p class="muted small">Drag the arrow to move the plane, or the rings (Tilt handles) to tilt it; or type the position and tilt. The objects stay put. Both halves come out as closed solids.</p>
+        </div>
+      </section>
+
+      <section class="needs-selection collapsible" id="place-section">
+        <h2>Place on a surface</h2>
+        <div class="segmented row" id="place-mode">
+          <button data-place="emboss" class="on" title="Stands out from the surface">Raised</button>
+          <button data-place="engrave" title="Cut into the surface">Cut in</button>
+        </div>
+        <div class="row"><button data-action="place" data-needs="1" title="Then click the spot on another object">Place on a surface…</button></div>
+        <div class="row"><button data-action="apply-place" id="apply-place" class="primary" hidden></button></div>
+        <p class="muted small">Lays the selected object (text, a logo…) flat on the spot you click, facing out, ready to merge in or cut out.</p>
+      </section>
+
+      <section class="needs-selection collapsible" id="combine-section">
+        <h2>Combine</h2>
+        <div class="grid3">
+          <button data-action="union" data-needs="2" title="Merge the selected objects into one solid">Merge</button>
+          <button data-action="subtract" data-needs="2" id="subtract-btn" title="Cut the other selected objects out of the one chosen under Cut from (hover to see which is which)">Subtract</button>
+          <button data-action="intersect" data-needs="2" title="Keep only the volume all the selected objects share">Intersect</button>
+        </div>
+        <div class="row"><button data-action="hull" data-needs="1" title="Wrap the selected objects (or 2D shapes) in the smallest convex shape around them, like shrink-wrap">Hull</button></div>
+        <div class="row" id="sub-target-row" hidden>
+          <label for="sub-target">Cut from</label>
+          <select id="sub-target" title="The object that is kept; every other selected object is cut out of it"></select>
+          <button id="sub-swap" class="narrow" title="Cut from the next selected object instead">⇄</button>
+        </div>
+        <p class="muted small" id="sub-summary" hidden></p>
+        <label class="check"><input id="keep-tools" type="checkbox"> Subtract: keep the cutting objects</label>
+        <p class="muted small" id="combine-hint">Select two or more objects (Ctrl+click). Hover Subtract to see the cutters in red.</p>
+      </section>
+
+      <section class="settings collapsible" id="settings-section">
+        <h2>Build plate (mm)</h2>
+        <div class="xyz two">
+          <label>W <input id="plate-w" type="number" min="50" step="10"></label>
+          <label>D <input id="plate-d" type="number" min="50" step="10"></label>
+        </div>
+        <label class="check" title="On: opened files are set down on the plate at a free spot, and objects resting on the plate stay on it when rotated, scaled or edited. Off: files keep the coordinates they were saved with, and nothing is put back on the plate unless you ask (Drop to plate, D)."><input id="keep-on-plate" type="checkbox" checked> Keep objects on the plate</label>
+      </section>
+    </aside>
+  </main>
+
+  <nav id="timeline" title="History: click a step to go back to it (or forward again). Doing something new from an earlier step starts a branch; ⑂ switches between branches."></nav>
+  <div class="menu" id="branch-menu" hidden></div>
+
+  <footer id="status">
+    <span id="status-text">Ready</span>
+    <span id="busy" hidden>
+      <span id="busy-label"></span>
+      <progress id="busy-progress" max="1"></progress>
+      <button id="cancel-btn" title="Stop this operation">Cancel</button>
+    </span>
+    <span id="toast" hidden></span>
+  </footer>
+
+  <script type="module" src="host.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

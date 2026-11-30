@@ -1,0 +1,12 @@
+[package]
+name = "meshio"
+description = "Mesh files: STL (binary and ASCII), 3MF and OBJ"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixedhash = { path = "../fixedhash" }
+zip = { version = "9.7", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+roxmltree = "0.21"

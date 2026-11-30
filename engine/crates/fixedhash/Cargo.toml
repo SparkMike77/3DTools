@@ -1,0 +1,9 @@
+[package]
+name = "fixedhash"
+description = "HashMap and HashSet that iterate in the same order on every run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

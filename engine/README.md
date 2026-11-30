@@ -1,0 +1,56 @@
+# 3DTools engine (Rust)
+
+Everything 3DTools computes, and the editor program itself. The whole application is compiled:
+it began as a Python package and was ported crate by crate, each checked bit for bit against the
+Python output before that was removed.
+
+## Crates
+
+- **`exact`**: exact numbers and predicates: dyadic rationals, homogeneous constructed points
+  (edge x plane, three planes), adaptive / exact `orient3d`.
+- **`arrange`**: mesh arrangements, implemented from the published method (Zhou, Grinspun, Zorin,
+  Jacobson, "Mesh Arrangements for Solid Geometry", SIGGRAPH 2016): every intersection point
+  identified by what made it, a constrained triangulation per face, cells labelled by winding
+  number. One piece for booleans, merging overlaps and fixing self-crossing shells. Coplanar
+  overlaps: every face through a point counts in its winding numbers, and one face per overlap
+  gives the surface.
+- **`check`**: the exact health check (crossing vs touching, numerically flat slivers ignored).
+- **`repair`**: welding, duplicates, non-manifold edges and vertices, orientation, hole filling,
+  debris, needles, then the merge of overlapping shells on `arrange`.
+- **`simplify`**: quadric error metric edge collapse.
+- **`planecut`**: cutting a solid along a plane, both halves closed.
+- **`inspect`**: measuring: least-squares plane / sphere / cylinder / cone / circle fits with form
+  error, region growing from a picked face, whole-mesh segmentation and snapping onto the fitted
+  surfaces (meeting lines and corners solved exactly), flat regions re-triangulated from their
+  outlines, deviation between meshes (pseudo-normal signs), wall thickness, plane sections read as
+  lines / arcs / circles, mirror symmetry, and tracing pictures (DPI from PNG pHYs / JPEG JFIF /
+  EXIF, sheet squaring by a projective map, Otsu threshold, marching squares).
+- **`flat`**: 2D shapes on a 1 nm integer grid: fill rules, booleans and round offsets
+  (i_overlay's 64-bit engine, OGC-valid output so shapes touching at a point stay separate), and
+  face triangulation (earcutr).
+- **`forms`**: primitives, extrusions, lofts, sweeps, revolving, layer stacks, height fields,
+  gears and threads.
+- **`texture`**, **`headscan`**, **`makers`**, **`fonts`**, **`pictures`**, **`svgfile`**,
+  **`meshio`** (STL / 3MF / OBJ), **`spatial`** (k-d tree, graphs, convex hulls, the harmonic
+  fill), **`fixedhash`** (hash maps with a fixed seed, so every run gives the same result).
+- **`sidecar`**: the engine process: the editor's commands as JSON lines on stdin / stdout, the
+  meshes it works on held there, and a memory limit (a Windows job object). Its `tests/` drive it
+  the way the editor does. Also a program of its own, `tools3d-sidecar`.
+- **`editor`**: `3DTools.exe`, the Tauri window showing `../editor/renderer`, which runs itself
+  with `--engine` as its engine process.
+
+## Clean-room rule
+
+Implement from papers and our own reasoning only. Never read the source of libigl, CGAL,
+Manifold or ScanRuler (libigl's `copyleft.cgal`, CGAL and ScanRuler are GPL / AGPL). They may be
+used locally as black-box test oracles. Permissively licensed crates (MIT / Apache) are fine as
+dependencies.
+
+## Build
+
+```
+cargo build --release -p editor   # from engine/: target/release/3DTools.exe
+cargo test --release
+```
+
+Needs Rust (rustup, MSVC toolchain).

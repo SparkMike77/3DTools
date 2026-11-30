@@ -1,0 +1,23 @@
+[package]
+name = "makers"
+description = "Parametric makers: boxes, brackets, gears' kin, Gridfinity, openGrid, vases, pulleys, terrain, GoPro mounts and more"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixedhash = { path = "../fixedhash" }
+forms = { path = "../forms" }
+fonts = { path = "../fonts" }
+inspect = { path = "../inspect" }
+arrange = { path = "../arrange" }
+texture = { path = "../texture" }
+zip = { version = "9.7", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+serde_json = "1"
+regex = "1"
+pictures = { path = "../pictures" }
+ureq = { version = "3.5", default-features = false, features = ["native-tls-no-default"] }
+repair = { path = "../repair" }
+check = { path = "../check" }
+

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "3DTools",
+  "identifier": "com.sparkmike77.3dtools",
+  "build": {
+    "frontendDist": "../../../editor/renderer"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "publisher": "SparkMike77",
+    "copyright": "Copyright (c) 2026 SparkMike77. MIT licence.",
+    "license": "MIT",
+    "licenseFile": "../../../LICENSE",
+    "shortDescription": "A 3D-printing workbench",
+    "longDescription": "Open, repair, simplify, combine, cut, texture and measure STL, 3MF and OBJ models, make parts from settings, and export them for printing.",
+    "fileAssociations": [
+      { "ext": ["3dtools"], "name": "3DTools project", "description": "3DTools project", "role": "Editor" }
+    ],
+    "resources": { "../../../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md" },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser" }
+    }
+  }
+}
