@@ -186,6 +186,12 @@ window.host = {
   /** Files named on the command line (a project double-clicked in Explorer). */
   startupFiles: () => invoke('startup_files'),
   confirm: (message, detail, buttons) => confirm(message, detail, buttons),
+  /** Close for good, without asking (the caller has made sure nothing unsaved is lost). */
+  exit: () => invoke('exit_app'),
+  /** The agent's calls (agent.js) are being listened for. */
+  agentReady: () => invoke('agent_ready'),
+  /** The answer to agent call `call`: { result } or { error } (sent as JSON text: a picture can be large). */
+  agentReply: (call, reply) => invoke('agent_reply', text.encode(JSON.stringify(reply)), { headers: { 'x-call': String(call) } }),
   on: (event, fn) => listen(event, ({ payload }) => fn(payload)),
   /** fn(type, paths) for files dragged over the window: type is 'enter', 'over', 'drop' or 'leave'. */
   onFileDrop: (fn) => dropHandlers.push(fn),

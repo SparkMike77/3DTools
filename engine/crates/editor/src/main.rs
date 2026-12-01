@@ -7,7 +7,9 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent;
 mod engine;
+mod mcp;
 mod native;
 mod recovery;
 
@@ -217,6 +219,37 @@ fn recovery_discard(recovery: State<'_, Recovery>, file: String) -> Result<(), S
     recovery.discard(&file)
 }
 
+// --- the agent (agent.rs: 3DTools --mcp drives the window through the page) ---------------------
+
+/// The agent bridge, when it started (not in scripted runs, unless they set THREEDTOOLS_AGENT_DIR).
+struct Agent(Option<std::sync::Arc<agent::Bridge>>);
+
+impl Agent {
+    fn finish(&self) {
+        if let Some(b) = &self.0 {
+            b.finish();
+        }
+    }
+}
+
+/// The page is listening for the agent's calls.
+#[tauri::command]
+fn agent_ready(agent: State<'_, Agent>) {
+    if let Some(b) = &agent.0 {
+        b.set_ready();
+    }
+}
+
+/// The page's answer to an agent call ("x-call"): JSON text in the body.
+#[tauri::command]
+fn agent_reply(request: Request<'_>, agent: State<'_, Agent>) -> Result<(), String> {
+    let call = header(&request, "x-call")?.parse().map_err(|_| "bad x-call")?;
+    if let Some(b) = &agent.0 {
+        b.reply(call, &String::from_utf8_lossy(&body(&request)));
+    }
+    Ok(())
+}
+
 // --- the rest ---------------------------------------------------------------------------------
 
 /// Files named on the command line (a project double-clicked in Explorer, or models dropped on
@@ -237,8 +270,9 @@ fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
 
 /// Close the window for good (the page has asked about unsaved changes already).
 #[tauri::command]
-fn exit_app(app: tauri::AppHandle, engine: State<'_, Engine>, recovery: State<'_, Recovery>) {
+fn exit_app(app: tauri::AppHandle, engine: State<'_, Engine>, recovery: State<'_, Recovery>, agent: State<'_, Agent>) {
     recovery.finish();
+    agent.finish();
     engine.stop();
     app.exit(0);
 }
@@ -246,7 +280,7 @@ fn exit_app(app: tauri::AppHandle, engine: State<'_, Engine>, recovery: State<'_
 /// Development aid, end of a scripted run: print what the script returned, save a screenshot
 /// to THREEDTOOLS_EDITOR_SHOT if asked, and quit.
 #[tauri::command]
-fn dev_done(window: WebviewWindow, engine: State<'_, Engine>, recovery: State<'_, Recovery>, result: String) {
+fn dev_done(window: WebviewWindow, engine: State<'_, Engine>, recovery: State<'_, Recovery>, agent: State<'_, Agent>, result: String) {
     println!("[script] {result}");
     if let Ok(path) = std::env::var("THREEDTOOLS_EDITOR_SHOT") {
         std::thread::sleep(std::time::Duration::from_millis(400));
@@ -257,14 +291,16 @@ fn dev_done(window: WebviewWindow, engine: State<'_, Engine>, recovery: State<'_
         }
     }
     recovery.finish();
+    agent.finish();
     engine.stop();
     window.app_handle().exit(0);
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--engine") {
-        sidecar::run();
-        return;
+    match std::env::args().nth(1).as_deref() {
+        Some("--engine") => return sidecar::run(),
+        Some("--mcp") => return mcp::run(),
+        _ => {}
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -287,6 +323,8 @@ fn main() {
             recovery_discard,
             startup_files,
             open_url,
+            agent_ready,
+            agent_reply,
             exit_app,
             dev_done
         ])
@@ -295,6 +333,8 @@ fn main() {
             let data = app.path().app_local_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("3DTools"));
             app.manage(Recovery::new(data.join("recovery")));
             let script = std::env::var("THREEDTOOLS_EDITOR_SCRIPT").ok();
+            let bridge = if script.is_none() || std::env::var_os("THREEDTOOLS_AGENT_DIR").is_some() { agent::Bridge::start(app.handle().clone()) } else { None };
+            app.manage(Agent(bridge));
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("3DTools Editor")
                 .inner_size(1400.0, 900.0)

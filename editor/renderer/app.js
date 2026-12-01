@@ -6,6 +6,7 @@ import * as engine from './engine.js';
 import { setupHelp, showHelp, hideHelp, helpOpen } from './help.js';
 import { setupRepairSettings, repairSettings, showRepairSettings, hideRepairSettings, repairSettingsOpen } from './repairsettings.js';
 import { setupInspect, inspectActions, refreshInspect, inspectEscape, stopFitting, inspectState, showTrace } from './inspect.js';
+import { setupAgent } from './agent.js';
 
 const host = window.host;
 const $ = (sel) => document.querySelector(sel);
@@ -318,6 +319,7 @@ function toast(msg, { error = false, ms = 6000 } = {}) {
   el.title = msg;
   el.className = error ? 'error' : '';
   el.hidden = false;
+  window.dispatchEvent(new CustomEvent('editor-toast', { detail: { msg, error } }));   // for the agent (agent.js)
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, ms);
 }
@@ -1395,9 +1397,18 @@ async function applyMaker() {
     localStorage.setItem(`maker:${m.id}`, JSON.stringify(keep));
   } catch { /* not remembered */ }
   const old = gen.editing && sceneParts.includes(gen.editing) ? gen.editing : null;
+  const made = await runMaker(m, params, old, makers.shapes);
+  if (!made) return;
+  if (!old) $('#gen-apply').textContent = 'Update';
+  gen.editing = made[Math.min(old?.recipe.part ?? 0, made.length - 1)];
+}
+
+/** Make maker `m`'s parts with `params` (onto the plate), or with `old` (a part it made) remake
+ * that part's set, each new part where its predecessor was. The parts made; none on failure. */
+async function runMaker(m, params, old = null, newShapes = null) {
   const batch = old ? sceneParts.filter((p) => p.recipe?.batch && p.recipe.batch === old.recipe.batch) : [];
-  const shapes = old?.recipe?.shapes || makers.shapes || null;
-  await editOp(async () => {
+  const shapes = old?.recipe?.shapes || newShapes || null;
+  return editOp(async () => {
     const res = await engine.run(old ? `Updating ${old.name}` : `Making ${m.name.toLowerCase()}`, 'make', { maker: m.id, params, shapes });
     const id = old?.recipe.batch || `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const byIndex = new Map(batch.map((p) => [p.recipe.part, p]));
@@ -1423,12 +1434,11 @@ async function applyMaker() {
     } else {
       placeOnPlate(made);
       doCmd(replaceCmd(`Add ${m.name}`, [], made));
-      $('#gen-apply').textContent = 'Update';
     }
-    gen.editing = made[Math.min(old?.recipe.part ?? 0, made.length - 1)];
     checkHealth(made);
     const tris = made.reduce((n, p) => n + p.triangles, 0);
     toast(`${m.name}: ${made.length > 1 ? `${made.length} parts, ` : ''}${tris.toLocaleString()} triangles`);
+    return made;
   });
 }
 
@@ -1954,10 +1964,18 @@ function refreshCutFields() {
 
 async function applyCut() {
   if (!cut.active || !selection.length || editing) return;
-  const parts = [...selection];
   const { point, normal } = vp.getCutPlane();
-  const keep = cut.keep;
-  await editOp(async () => {
+  if (await cutParts([...selection], point, normal, cut.keep)) {
+    cut.active = false;
+    vp.hideCutPlane();
+    refresh();
+  }
+}
+
+/** Cut `parts` with the plane through `point` across `normal`, keeping 'both' sides, 'above' (the
+ * side the normal points to) or 'below'. True once done. */
+async function cutParts(parts, point, normal, keep) {
+  return editOp(async () => {
     const res = await engine.run(`Cutting ${parts.length === 1 ? parts[0].name : `${parts.length} objects`}`, 'cut', {
       items: parts.map((p) => p.item()), point: point.toArray(), normal: normal.toArray(), keep, repair: repairSettings(),
     });
@@ -1973,12 +1991,11 @@ async function applyCut() {
       })));
       if (r.repaired) notes.push(`${p.name} was repaired before cutting`);
     });
-    if (!removed.length) { toast(notes.join(' · '), { error: true }); return; }
-    cut.active = false;
-    vp.hideCutPlane();
+    if (!removed.length) { toast(notes.join(' · '), { error: true }); return false; }
     doCmd(replaceCmd(keep === 'both' ? 'Cut' : `Cut, keep ${keep}`, removed, added));
     checkHealth(added);
     toast([`Cut into ${added.length} object${added.length > 1 ? 's' : ''}`, ...notes].join(' · '));
+    return true;
   });
 }
 
@@ -3441,6 +3458,16 @@ async function showVersion() {
 // Debug / automation hook (DevTools console): window.editor.openFiles([...]), etc.
 window.editor = { inspect: inspectState, sweepEngine, keepRecovery, offerRecovery, get known() { return known; }, setCollapsed, showHeadDialog, hideHeadDialog, get keepOnPlate() { return keepOnPlate; }, setMode, resetRotation, applyTbar, refreshTbar, showSubtractPreview, setSubtractTarget, head, headRebuild, headMiddle, headMirror, headProfiles, headReshape, fitHead, makers, showMaker, applyMaker, loadMakers, applyTexture, tex, setTexturePattern, startTexturePick, clearTextureAreas, applyScale, startDrawing, drawPoint, finishDrawing, drawing, groupSelection, ungroupSelection, setFlag, showAll, offset2d, editRecipe, hull, project, openFiles, saveProject, openProject, newProject, projectData, alignSelection, spreadSelection, startLayFlat, toggleMeasure, measurePoint, makePattern, pattern, duplicate, addShape, addSketch, makeSolid, revolve, combine, startCut, setCutAxis, setCutOffset, flipCut, applyCut, cut, showGenerator, applyGenerator, placeOn, applyPlacement, importPicture, repair, simplify, separate, setSelection, get parts() { return sceneParts; }, get selection() { return selection; }, vp, history };
 
+// An AI agent's tools (agent.js, through 3DTools --mcp): the editor's own commands, so what it
+// does shows here and can be undone.
+setupAgent({
+  THREE, Part, engine, history, vp, project, makers, health, unsaved, loadMakers, runMaker, cutParts, ISO_PITCH,
+  get parts() { return sceneParts; }, get selection() { return selection; }, get editing() { return editing > 0; },
+  get keepOnPlate() { return keepOnPlate; },
+  setSelection, refresh, doCmd, replaceCmd, transformCmd, transformSelection, translation, about, selectionBox, settle,
+  placeOnPlate, checkHealth, copyPart, regroup, editOp, openFiles, combine, repair, simplify, separate, hull,
+  saveProject, loadProject, resetScene,
+});
 // Once the page is up: work a crashed editor left unsaved is offered back, then the files the
 // program was started with (a project double-clicked in Explorer) open.
 setTimeout(async () => {

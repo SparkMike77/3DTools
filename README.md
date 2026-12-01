@@ -32,7 +32,8 @@ messages the editor sends (exact volumes for booleans of boxes, analytic ones fo
 valid solids from every maker, and so on). `engine/README.md` describes the crates. GitHub runs
 the tests on every push and pull request (`.github/workflows/test.yml`). The editor's page has a smoke
 test that runs in the real program (add, merge, undo, cut, make a gear, export, reopen, save and
-reopen a project): `powershell -File editor/tests/run-smoke.ps1` after building.
+reopen a project): `powershell -File editor/tests/run-smoke.ps1` after building, and the MCP server
+has its own (`python editor/tests/mcp_test.py`, see AI agents below).
 
 **A release:** set the version in `engine/Cargo.toml` (the program and the installer both take
 it from there), then with the Tauri CLI (`cargo install tauri-cli`) and cargo-about
@@ -308,6 +309,43 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
 
 Mouse: left-drag on empty space orbits, right-drag pans, the wheel zooms towards the cursor.
 
+## AI agents (MCP)
+
+An AI agent (Claude Code, Claude Desktop, or any other MCP client) can work in the editor:
+`3DTools.exe --mcp` is an MCP server. Its tools do what the buttons do, in the editor's window,
+so you watch each change happen, and every one is an ordinary Undo step. If the editor isn't
+open, the agent's first tool call opens it. The tools:
+
+- **Look:** `get_scene` (every part: id, name, size and position in mm, health, selection,
+  unsaved changes), `screenshot` (the 3D view as a picture, from a chosen side)
+- **Make:** `add_shape`, `add_text`, `add_gear`, `add_thread`, `list_makers`, `describe_maker`
+  and `make` (any maker, with its settings; `make` with `update` remakes a part with new settings)
+- **Arrange:** `move` (by, or to a point), `rotate`, `scale` (by a factor or to a size),
+  `drop_to_plate`, `duplicate`, `rename`, `delete`, `select`
+- **Change:** `combine` (union, subtract, intersect), `cut`, `repair`, `simplify`, `separate`,
+  `hull`, `check`, `undo`, `redo`
+- **Files:** `open_files`, `export` (.3mf or .stl), `save_project`, `open_project`,
+  `new_project`, `close_editor`. The last three refuse while there are unsaved changes unless
+  the agent says to discard them, which it should only do when you say so.
+
+To connect Claude Code (an installed 3DTools is in `AppData\Local\3DTools` in your user folder):
+
+```
+claude mcp add 3dtools -- "C:\Users\<you>\AppData\Local\3DTools\3DTools.exe" --mcp
+```
+
+Claude Desktop and most other clients take it in their MCP settings JSON:
+
+```json
+{ "mcpServers": { "3dtools": { "command": "C:\\Users\\<you>\\AppData\\Local\\3DTools\\3DTools.exe", "args": ["--mcp"] } } }
+```
+
+How it works: the editor listens on a port only this computer can reach (127.0.0.1) and writes
+the port and a random token to `%LOCALAPPDATA%\com.sparkmike77.3dtools\agent.json`; the MCP
+server connects with that token and hands each tool call to the page (`editor/renderer/agent.js`),
+which does it with the editor's own commands. The tools are described for the agent in
+`engine/crates/editor/src/agent_tools.json`. `python editor/tests/mcp_test.py` goes through
+every tool against a fresh editor of its own (it never reaches one you have open).
 ## How the engine works
 
 ### Repair (`engine/crates/repair`)
@@ -413,8 +451,10 @@ the head carved on the phone into an STL with circumference, length, breadth and
 
 ## Layout
 
-- `editor/renderer/`: the editor's page (three.js, bundled under `vendor/`)
+- `editor/renderer/`: the editor's page (three.js, bundled under `vendor/`); `agent.js` is the AI agent's tools
+- `editor/tests/`: the smoke test and the MCP test, run against the real program
 - `engine/crates/editor/`: the editor program (Tauri), which also runs as its own engine process
+  (`--engine`) and as the MCP server for AI agents (`--mcp`)
 - `engine/crates/sidecar/`: the engine process (JSON lines over stdin/stdout) and its tests
 - `engine/crates/*`: the geometry engine, one crate per job (see `engine/README.md`)
 - `scanner/`: HeadFit, the Android head-scanning app

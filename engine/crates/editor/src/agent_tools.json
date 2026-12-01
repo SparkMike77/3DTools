@@ -1,0 +1,256 @@
+[
+  {
+    "name": "get_scene",
+    "description": "Everything in the editor now: each part (id, name, solid or 2D, triangle count, where it is: min/max/size/center in mm, health once checked, the maker that made it), the selection, the project file and whether it has unsaved changes, the build plate, and what Undo and Redo would do. Call this first, and again whenever you are unsure what is there: the person at the computer may change things too.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+  },
+  {
+    "name": "screenshot",
+    "description": "A picture of the 3D view (PNG). Optionally turns the camera first: 'home' (looking down at an angle from the front left), 'top', 'front', 'back', 'left' or 'right', framing the given parts (or everything). The camera stays where it was put, so the person watching sees what you see. Selected parts are highlighted blue.",
+    "inputSchema": {"type": "object", "properties": {
+      "view": {"type": "string", "enum": ["current", "home", "top", "front", "back", "left", "right"], "description": "Default 'current': as the view is now."},
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}, "description": "Parts to frame (ids or exact names); default everything."}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "open_files",
+    "description": "Open STL, 3MF or OBJ files (absolute paths) and add their objects to the scene. Each object becomes a part; with 'Keep objects on the plate' on (the default) they are set down on the plate side by side. Use open_project for .3dtools projects.",
+    "inputSchema": {"type": "object", "properties": {
+      "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+    }, "required": ["paths"], "additionalProperties": false}
+  },
+  {
+    "name": "add_shape",
+    "description": "Add a basic solid, set down on the plate. Settings (mm, all optional) and their defaults: box {x:20,y:20,z:20}; cylinder {radius:10,height:20,segments:64,top_radius (default = radius)}; cone {radius:10,height:20,segments:64}; sphere {radius:10,segments:64}; torus {radius:15,tube:5,segments:64,sides:32}; rounded_box {x:20,y:20,z:20,radius:3,segments:32}; tube {diameter:20,wall:2,height:20,segments:96}. Then move it with move.",
+    "inputSchema": {"type": "object", "properties": {
+      "kind": {"type": "string", "enum": ["box", "cylinder", "cone", "sphere", "torus", "rounded_box", "tube"]},
+      "settings": {"type": "object", "additionalProperties": {"type": "number"}},
+      "name": {"type": "string", "description": "A name for the new part."}
+    }, "required": ["kind"], "additionalProperties": false}
+  },
+  {
+    "name": "add_text",
+    "description": "Add raised 3D text, lying flat on the plate (read from above, along +X), set down on the plate. size is the letter height (mm), depth the thickness. To emboss or engrave it on a part, move it onto/into the part and combine (union or subtract).",
+    "inputSchema": {"type": "object", "properties": {
+      "text": {"type": "string", "minLength": 1, "description": "May have several lines."},
+      "font": {"type": "string", "description": "An installed font family; default Arial."},
+      "style": {"type": "string", "description": "e.g. Regular, Bold, Italic; default Bold."},
+      "size": {"type": "number", "description": "Default 10."},
+      "depth": {"type": "number", "description": "Default 2."},
+      "spacing": {"type": "number", "description": "Extra space between letters, mm; default 0."},
+      "align": {"type": "string", "enum": ["left", "center", "right"]}
+    }, "required": ["text"], "additionalProperties": false}
+  },
+  {
+    "name": "add_gear",
+    "description": "Add an involute gear, set down on the plate (axis upright). Settings (mm, degrees) and defaults: spur {module:2, teeth:20, thickness:8, bore:5, pressure_angle:20, helix_angle:0 (non-zero: helical), backlash:0.1}; rack {module:2, teeth:10, thickness:8, base:5, pressure_angle:20, backlash:0.1, clearance:0.25}; worm {module:2, pitch_diameter:20, length:30, starts:1, bore:5, pressure_angle:20, clearance:0.25}; worm_wheel {module:2, teeth:30, thickness:8, bore:5, worm_diameter:20, starts:1, pressure_angle:20}. Gears of the same module mesh with their centres (pitch diameter 1 + pitch diameter 2) / 2 apart, where pitch diameter = module x teeth. For bevel gears and drives see list_makers (group Machines).",
+    "inputSchema": {"type": "object", "properties": {
+      "type": {"type": "string", "enum": ["spur", "rack", "worm", "worm_wheel"]},
+      "settings": {"type": "object", "additionalProperties": {"type": "number"}}
+    }, "required": ["type"], "additionalProperties": false}
+  },
+  {
+    "name": "add_thread",
+    "description": "Add an ISO metric threaded part, set down on the plate: 'rod' (threaded rod), 'bolt' (hex head), 'socket' (socket head cap screw) or 'nut'. Settings (mm): diameter (default 8), pitch (default: the ISO coarse pitch for the diameter), length (rod/bolt/socket; default 20), clearance (printing allowance; default 0.2), and optionally head_height, across_flats (bolt, nut), head_diameter, key (socket), height (nut).",
+    "inputSchema": {"type": "object", "properties": {
+      "type": {"type": "string", "enum": ["rod", "bolt", "socket", "nut"]},
+      "settings": {"type": "object", "additionalProperties": {"type": "number"}}
+    }, "required": ["type"], "additionalProperties": false}
+  },
+  {
+    "name": "list_makers",
+    "description": "The makers: parametric parts made from settings (gears, enclosures, brackets, Gridfinity bins, threads, motor mounts, extrusions, …). Gives each maker's id, name, group and what it is for; describe_maker gives its settings, make makes it.",
+    "inputSchema": {"type": "object", "properties": {
+      "search": {"type": "string", "description": "Only makers whose id, name, group or description contain this (case ignored)."}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "describe_maker",
+    "description": "One maker's settings: for each, its key, label, kind (number, int, bool, choice, text, font, style, image, file, profile), default, min/max, unit, choices ([value, label] pairs) and help. 'show' means the setting only matters while other settings hold those values.",
+    "inputSchema": {"type": "object", "properties": {
+      "maker": {"type": "string", "description": "The maker id from list_makers."}
+    }, "required": ["maker"], "additionalProperties": false}
+  },
+  {
+    "name": "make",
+    "description": "Make a maker's part(s) with the given settings (any left out take their defaults) and set them down on the plate. With 'update', remakes an existing maker-made part (and the parts made with it) with changed settings, each new part where the old one was: its other settings stay as they were.",
+    "inputSchema": {"type": "object", "properties": {
+      "maker": {"type": "string", "description": "Maker id (list_makers). Not needed with 'update'."},
+      "settings": {"type": "object", "description": "Setting key -> value, as describe_maker lists them."},
+      "update": {"type": ["integer", "string"], "description": "A part made by a maker (id or exact name), to remake with these settings."}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "move",
+    "description": "Move parts together, as one group: 'by' [dx,dy,dz] mm, or 'to' a point [x,y,z] that the group's anchor goes to ('center': the middle of its bounding box; 'bottom': the middle of its underside, so to [x,y,0] stands it on the plate there). The plate's centre is [0,0,0], Z is up.",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}, "description": "Ids or exact names; default the selection."},
+      "by": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+      "to": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+      "anchor": {"type": "string", "enum": ["center", "bottom"], "description": "Default 'bottom'."}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "rotate",
+    "description": "Turn parts together about an axis through the middle of their bounding box (or 'about' a point), by degrees (right hand rule: positive turns X towards Y about Z). Parts that stood on the plate are set back down on it afterwards when 'Keep objects on the plate' is on.",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}},
+      "axis": {"type": "string", "enum": ["x", "y", "z"]},
+      "degrees": {"type": "number"},
+      "about": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+    }, "required": ["axis", "degrees"], "additionalProperties": false}
+  },
+  {
+    "name": "scale",
+    "description": "Resize parts together about the middle of their bounding box: by 'factor' (one number, or [fx,fy,fz]), or to a 'size' [x,y,z] in mm for the group's bounding box, where null means 'keep the proportions of the sizes given' (e.g. [50,null,null] makes it 50 mm wide and scales Y and Z to match). Parts that stood on the plate stay on it.",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}},
+      "factor": {"oneOf": [{"type": "number"}, {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}]},
+      "size": {"type": "array", "items": {"type": ["number", "null"]}, "minItems": 3, "maxItems": 3}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "drop_to_plate",
+    "description": "Set each part down so its lowest point is on the plate (z = 0).",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "combine",
+    "description": "Boolean operations on solids where they overlap: 'union' merges them into one, 'intersect' keeps only what they share, 'subtract' cuts the other parts out of the FIRST one (they are used up unless keep_cutters). The result is one new part named after the first.",
+    "inputSchema": {"type": "object", "properties": {
+      "op": {"type": "string", "enum": ["union", "subtract", "intersect"]},
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}, "minItems": 2},
+      "keep_cutters": {"type": "boolean", "description": "subtract only: leave the cutting parts in the scene."}
+    }, "required": ["op", "parts"], "additionalProperties": false}
+  },
+  {
+    "name": "cut",
+    "description": "Cut parts with a flat plane across an axis at a position (mm along that axis, in the scene; default the middle of the parts). keep: 'both' (each part becomes two: A, the side towards + along the axis, and B), 'above' (only the + side) or 'below'. The cut faces are closed, so the pieces stay solid.",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}},
+      "axis": {"type": "string", "enum": ["x", "y", "z"]},
+      "at": {"type": "number"},
+      "keep": {"type": "string", "enum": ["both", "above", "below"]}
+    }, "required": ["axis"], "additionalProperties": false}
+  },
+  {
+    "name": "repair",
+    "description": "Fix meshes so they print: close holes, fix flipped faces, remove duplicate and degenerate triangles and self-intersections, with the editor's repair settings. Reports what was fixed and how far the surface moved.",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "simplify",
+    "description": "Reduce parts' triangle counts to 'ratio' of what they have (0.5 = half), keeping the shape as close as it can; reports how far the surface moved.",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}},
+      "ratio": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}
+    }, "required": ["ratio"], "additionalProperties": false}
+  },
+  {
+    "name": "separate",
+    "description": "Split each part into its separate solids (pieces that do not touch).",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "hull",
+    "description": "Replace the parts with the convex hull around them all (like shrink-wrap), one solid.",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "duplicate",
+    "description": "Copy parts 'count' times (default 1), each copy 'offset' [dx,dy,dz] mm further on (default: beside them along X with a 5 mm gap).",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}},
+      "count": {"type": "integer", "minimum": 1, "maximum": 100},
+      "offset": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "delete",
+    "description": "Remove parts from the scene (Undo brings them back).",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}, "minItems": 1}
+    }, "required": ["parts"], "additionalProperties": false}
+  },
+  {
+    "name": "rename",
+    "description": "Give a part a new name.",
+    "inputSchema": {"type": "object", "properties": {
+      "part": {"type": ["integer", "string"]},
+      "name": {"type": "string", "minLength": 1}
+    }, "required": ["part", "name"], "additionalProperties": false}
+  },
+  {
+    "name": "select",
+    "description": "Select parts (an empty list selects nothing), so the person watching sees which you mean, and tools given no parts work on them.",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}}
+    }, "required": ["parts"], "additionalProperties": false}
+  },
+  {
+    "name": "undo",
+    "description": "Undo the last step(s), as Ctrl+Z does: anything done, by you or the person at the computer.",
+    "inputSchema": {"type": "object", "properties": {
+      "steps": {"type": "integer", "minimum": 1, "maximum": 100}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "redo",
+    "description": "Redo step(s) undone, as Ctrl+Y does.",
+    "inputSchema": {"type": "object", "properties": {
+      "steps": {"type": "integer", "minimum": 1, "maximum": 100}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "check",
+    "description": "Check solids for printing: whether each is a valid closed solid (watertight, consistently facing, not crossing itself), how many separate shells it has, and what is wrong if not (repair fixes most of it). Waits for the check to finish.",
+    "inputSchema": {"type": "object", "properties": {
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "export",
+    "description": "Write solids to a file for a slicer: a .3mf (each part a separate object, placed as in the scene) or .stl (all in one mesh), by the path's extension. Default every shown solid.",
+    "inputSchema": {"type": "object", "properties": {
+      "path": {"type": "string", "description": "Absolute path ending .3mf or .stl."},
+      "parts": {"type": "array", "items": {"type": ["integer", "string"]}}
+    }, "required": ["path"], "additionalProperties": false}
+  },
+  {
+    "name": "save_project",
+    "description": "Save the whole scene as a 3DTools project (.3dtools): to 'path' (which then becomes the project's file), or to the file it was opened from or last saved to.",
+    "inputSchema": {"type": "object", "properties": {
+      "path": {"type": "string", "description": "Absolute path ending .3dtools."}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "open_project",
+    "description": "Open a .3dtools project in place of the current one. Refuses while there are unsaved changes unless discard_unsaved is true: never set that without the person's say-so.",
+    "inputSchema": {"type": "object", "properties": {
+      "path": {"type": "string"},
+      "discard_unsaved": {"type": "boolean"}
+    }, "required": ["path"], "additionalProperties": false}
+  },
+  {
+    "name": "close_editor",
+    "description": "Close the editor window. Refuses while there are unsaved changes unless discard_unsaved is true: never set that without the person's say-so. The next tool call opens it again.",
+    "inputSchema": {"type": "object", "properties": {
+      "discard_unsaved": {"type": "boolean"}
+    }, "additionalProperties": false}
+  },
+  {
+    "name": "new_project",
+    "description": "Start an empty project. Refuses while there are unsaved changes unless discard_unsaved is true: never set that without the person's say-so.",
+    "inputSchema": {"type": "object", "properties": {
+      "discard_unsaved": {"type": "boolean"}
+    }, "additionalProperties": false}
+  }
+]

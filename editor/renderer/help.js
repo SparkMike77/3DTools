@@ -62,6 +62,22 @@ const TOPICS = [
       session doesn't fill the memory. Opening a project starts the history afresh.</p>`,
   },
   {
+    title: 'Let an AI agent work in the editor',
+    body: `
+      <p>An AI agent such as Claude can use 3DTools for you: add shapes, text, gears, threads and any maker, move, turn
+      and size them, combine and cut them, repair and check them, take pictures of the view, export for the slicer and
+      save projects. It works <b>in this window</b>, so you see each change happen, and every change is an ordinary step
+      in the history: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it. You can keep working too; the agent waits while something you
+      started is running.</p>
+      <p>The agent reaches 3DTools through <b>MCP</b>, the way AI apps connect to tools. In the agent's MCP settings, add a
+      server that runs <code>3DTools.exe --mcp</code> (an installed 3DTools is in <code>AppData\\Local\\3DTools</code> in your
+      user folder). For Claude Code: <code>claude mcp add 3dtools -- "C:\\Users\\<i>you</i>\\AppData\\Local\\3DTools\\3DTools.exe" --mcp</code>.
+      If 3DTools isn't open, the agent's first request opens it.</p>
+      <p>The agent won't throw away unsaved work: starting a new project, opening another or closing 3DTools is refused
+      while there are unsaved changes, unless the agent is told to discard them. Only this computer can connect, and
+      only a program that can read your 3DTools settings folder.</p>`,
+  },
+  {
     title: 'Choose how hard Repair tries',
     body: `
       <p><b>Settings…</b> next to <b>Repair</b> (in the Mesh section) sets how Repair works, and Boolean and Cut

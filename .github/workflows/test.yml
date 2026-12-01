@@ -24,3 +24,5 @@ jobs:
       - name: "Editor smoke test (the real program: add, merge, undo, cut, make, export, save, reopen)"
         shell: pwsh
         run: ../editor/tests/run-smoke.ps1 -Exe target/release/3DTools.exe
+      - name: "MCP server test (every agent tool, against an editor of its own)"
+        run: python ../editor/tests/mcp_test.py --exe target/release/3DTools.exe
