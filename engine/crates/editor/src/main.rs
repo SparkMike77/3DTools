@@ -240,6 +240,14 @@ fn agent_ready(agent: State<'_, Agent>) {
     }
 }
 
+/// The page has an agent call (until it says so, the call is sent again).
+#[tauri::command]
+fn agent_received(agent: State<'_, Agent>, call: u64) {
+    if let Some(b) = &agent.0 {
+        b.received(call);
+    }
+}
+
 /// The page's answer to an agent call ("x-call"): JSON text in the body.
 #[tauri::command]
 fn agent_reply(request: Request<'_>, agent: State<'_, Agent>) -> Result<(), String> {
@@ -324,6 +332,7 @@ fn main() {
             startup_files,
             open_url,
             agent_ready,
+            agent_received,
             agent_reply,
             exit_app,
             dev_done

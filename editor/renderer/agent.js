@@ -438,8 +438,13 @@ export function setupAgent(ed) {
     return out;
   }
 
+  // The window sends a call again until the page says it has it: each is done once.
   let queue = Promise.resolve();
-  host.on('agent-call', ({ call, tool, args }) => {
+  const taken = new Set();
+  const listening = host.on('agent-call', ({ call, tool, args }) => {
+    host.agentReceived(call).catch(() => {});
+    if (taken.has(call)) return;
+    taken.add(call);
     queue = queue.then(async () => {
       let reply;
       try {
@@ -451,5 +456,6 @@ export function setupAgent(ed) {
       if (closing) setTimeout(() => host.exit(), 200);
     });
   });
-  host.agentReady().catch(() => {});
+  // ready only once the listener is in place: a call sent before that would be lost
+  listening.then(() => host.agentReady()).catch((err) => console.error('agent', err));
 }

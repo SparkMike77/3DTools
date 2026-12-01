@@ -72,6 +72,8 @@ try:
     check("tools listed", len(tools) >= 30, len(tools))
 
     scene, _ = tool("get_scene")   # opens the editor
+    if not isinstance(scene, dict):
+        raise SystemExit(f"the editor did not answer: {scene}")
     check("starts empty", scene["parts"] == [] and scene["project"]["unsaved"] is False, scene)
     info = json.load(open(os.path.join(tmp, "agent.json")))
 

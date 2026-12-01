@@ -50,6 +50,8 @@ fn token() -> String {
 
 /// The longest a single tool call may take (a big repair or boolean can take minutes).
 const CALL_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// How long the page has to say it received a call before it is sent again.
+const RECEIPT_WAIT: Duration = Duration::from_secs(10);
 
 pub struct Bridge {
     app: tauri::AppHandle,
@@ -57,6 +59,8 @@ pub struct Bridge {
     token: String,
     next: AtomicU64,
     pending: Mutex<HashMap<u64, mpsc::Sender<Result<Value, String>>>>,
+    /// calls the page has said it received (an event sent before its listener was up is lost)
+    received: Mutex<std::collections::HashSet<u64>>,
     /// set once the page has its handler listening (calls before that would be lost)
     ready: (Mutex<bool>, Condvar),
 }
@@ -73,6 +77,7 @@ impl Bridge {
             token: token(),
             next: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
+            received: Mutex::new(std::collections::HashSet::new()),
             ready: (Mutex::new(false), Condvar::new()),
         });
         let info = json!({"port": port, "token": bridge.token, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION")});
@@ -108,8 +113,14 @@ impl Bridge {
         *guard
     }
 
+    /// The page has call `call` and is doing it.
+    pub fn received(&self, call: u64) {
+        self.received.lock().unwrap().insert(call);
+    }
+
     /// The page's answer to call `call`: JSON text {"result": ...} or {"error": "..."}.
     pub fn reply(&self, call: u64, text: &str) {
+        self.received.lock().unwrap().remove(&call);
         let Some(tx) = self.pending.lock().unwrap().remove(&call) else { return };
         let answer = match serde_json::from_str::<Value>(text) {
             Ok(Value::Object(mut m)) => match (m.remove("error"), m.remove("result")) {
@@ -131,15 +142,33 @@ impl Bridge {
         let call = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         self.pending.lock().unwrap().insert(call, tx);
-        if let Err(e) = self.app.emit("agent-call", json!({"call": call, "tool": tool, "args": args})) {
-            self.pending.lock().unwrap().remove(&call);
-            return Err(format!("could not reach the editor's page: {e}"));
-        }
-        match rx.recv_timeout(CALL_LIMIT) {
-            Ok(r) => r,
-            Err(_) => {
-                self.pending.lock().unwrap().remove(&call);
-                Err(format!("{tool} took longer than {} minutes", CALL_LIMIT.as_secs() / 60))
+        let event = json!({"call": call, "tool": tool, "args": args});
+        let forget = |b: &Bridge| {
+            b.pending.lock().unwrap().remove(&call);
+            b.received.lock().unwrap().remove(&call);
+        };
+        // sent again until the page says it has it (it ignores a call it already has)
+        let start = std::time::Instant::now();
+        let mut sends = 0;
+        loop {
+            if !self.received.lock().unwrap().contains(&call) {
+                if sends == 5 {
+                    forget(self);
+                    return Err("the editor's page did not take the call (is it stuck on a question?)".into());
+                }
+                if let Err(e) = self.app.emit("agent-call", &event) {
+                    forget(self);
+                    return Err(format!("could not reach the editor's page: {e}"));
+                }
+                sends += 1;
+            }
+            match rx.recv_timeout(RECEIPT_WAIT) {
+                Ok(r) => return r,
+                Err(mpsc::RecvTimeoutError::Timeout) if start.elapsed() < CALL_LIMIT => {}
+                Err(_) => {
+                    forget(self);
+                    return Err(format!("{tool} took longer than {} minutes", CALL_LIMIT.as_secs() / 60));
+                }
             }
         }
     }

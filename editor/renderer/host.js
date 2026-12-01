@@ -190,6 +190,8 @@ window.host = {
   exit: () => invoke('exit_app'),
   /** The agent's calls (agent.js) are being listened for. */
   agentReady: () => invoke('agent_ready'),
+  /** Agent call `call` has arrived (the window sends it again until told). */
+  agentReceived: (call) => invoke('agent_received', { call }),
   /** The answer to agent call `call`: { result } or { error } (sent as JSON text: a picture can be large). */
   agentReply: (call, reply) => invoke('agent_reply', text.encode(JSON.stringify(reply)), { headers: { 'x-call': String(call) } }),
   on: (event, fn) => listen(event, ({ payload }) => fn(payload)),
