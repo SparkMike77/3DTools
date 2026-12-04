@@ -35,6 +35,381 @@ fn open_centres_meshes_and_reports_where() {
 }
 
 #[test]
+fn step_files_open_as_solids_named_after_the_file() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../stepfile/tests/fixtures");
+    let dir = tmpdir("step");
+    // one solid: named after the file, whatever the file calls it inside
+    std::fs::copy(fixtures.join("box.step"), dir.join("Bracket.step")).unwrap();
+    let mut c = Client::new();
+    let objs = c.ok("open", json!({"path": dir.join("Bracket.step")}));
+    assert_eq!(objs.as_array().unwrap().len(), 1);
+    assert_eq!(objs[0]["name"], json!("Bracket"));
+    let m = mesh_of(&objs[0]);
+    assert!(diagnose(&m).valid());
+    assert!(approx(volume(&m), 6000.0, 1e-9), "{}", volume(&m));
+    // inches come out in mm; .stp works too
+    std::fs::copy(fixtures.join("box_inch.step"), dir.join("inch.stp")).unwrap();
+    let m = mesh_of(&c.ok("open", json!({"path": dir.join("inch.stp")}))[0]);
+    assert!(approx(volume(&m), 16387.064, 1e-6), "{}", volume(&m));
+    // an assembly: one part per placed solid, with the assembly's names
+    let objs = c.ok("open", json!({"path": fixtures.join("assembly_two_boxes.step")}));
+    assert_eq!(objs.as_array().unwrap().len(), 2);
+    assert!(objs.as_array().unwrap().iter().all(|o| o["name"] == json!("a")));
+    // a finer mesh on request; a broken file is reported, not raised
+    let coarse = mesh_of(&c.ok("open", json!({"path": fixtures.join("cylinder.step")}))[0]).f.len();
+    let fine = mesh_of(&c.ok("open", json!({"path": fixtures.join("cylinder.step"), "fineness": 0.002}))[0]).f.len();
+    assert!(fine > coarse, "{fine} > {coarse}");
+    std::fs::write(dir.join("broken.step"), "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=PLANE(;\nENDSEC;\nEND-ISO-10303-21;\n").unwrap();
+    assert!(c.err("open", json!({"path": dir.join("broken.step")})).contains("could not read this STEP file"));
+}
+
+#[test]
+fn step_parts_mesh_again_and_their_holes_change_size() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../stepfile/tests/fixtures/box_with_hole.step");
+    let mut c = Client::new();
+    let objs = c.ok("open", json!({"path": path}));
+    // the part remembers the file, and the file comes once, for the app to keep
+    let r = &objs[0]["recipe"];
+    assert_eq!((r["kind"].as_str(), r["solid"].as_u64(), r["of"].as_u64()), (Some("step"), Some(0), Some(1)));
+    let source = objs[0]["step_source"]["data"].as_str().unwrap().to_string();
+    assert_eq!(objs[0]["step_source"]["key"], r["source"]);
+    // a 20 x 20 x 10 block with one 5 mm hole through it
+    let found = r["found"].as_array().unwrap();
+    assert_eq!(found.len(), 1);
+    let h = &found[0];
+    assert_eq!((h["diameter"].as_f64(), h["through"].as_bool(), h["resizable"].as_bool()), (Some(5.0), Some(true), Some(true)));
+    let id = h["id"].as_str().unwrap().to_string();
+    let part = |c: &mut Client, holes: Value, fineness: f64| {
+        let o = c.ok("step_part", json!({"source": source, "solid": 0, "fineness": fineness, "holes": holes, "file": "box_with_hole.step"}));
+        let m = mesh_of(&o);
+        assert!(diagnose(&m).valid(), "{holes}");
+        (o, volume(&m), m.f.len())
+    };
+    let area = |d: f64| std::f64::consts::PI * d * d / 4.0;
+    // meshed again, finer
+    let (o, v, fine) = part(&mut c, json!({}), 0.002);
+    assert!(approx(v, 4000.0 - 10.0 * area(5.0), 1e-4), "{v}");
+    assert!(fine > mesh_of(&objs[0]).f.len());
+    assert_eq!(o["recipe"]["found"].as_array().unwrap().len(), 1);
+    assert_eq!(o["name"], json!("box_with_hole"));
+    let named = c.ok("step_part", json!({"source": source, "solid": 0, "file": "box_with_hole.step", "name": "Kept"}));
+    assert_eq!(named["name"], json!("Kept"));
+    // bigger, smaller, filled: never smaller than asked, by at most the fineness
+    for (d, filled) in [(8.0, false), (3.0, false), (0.0, true)] {
+        let (o, v, _) = part(&mut c, json!({ (id.clone()): d }), 0.02);
+        let expected = if filled { 4000.0 } else { 4000.0 - 10.0 * area(d) };
+        assert!(v <= expected + 1e-6 && v > expected - 10.0 * (area(d + 0.08) - area(d)), "Ø{d}: {v} against {expected}");
+        assert_eq!(o["recipe"]["holes"][&id], json!(d));
+        assert_eq!(o["name"], json!("box_with_hole"));
+    }
+    assert!(c.err("step_part", json!({"source": source, "solid": 0, "holes": {"12345": 3.0}})).contains("no hole 12345"));
+    assert!(c.err("step_part", json!({"source": source, "solid": 3})).contains("no solid 4"));
+}
+
+#[test]
+fn step_countersinks_drill_points_fillets_and_faces_change_by_the_right_amount() {
+    // modelled in SolidCraft: an L-shaped block 10 mm thick, an outside edge rounded R4, the
+    // inside corner R3, a Ø4 hole with a 90° countersink to Ø8, a Ø5 blind hole 6 deep with a 118°
+    // drill point (SolidCraft writes circles as B-splines)
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../stepfile/tests/fixtures/features_block.step");
+    let mut c = Client::new();
+    let o = &c.ok("open", json!({"path": path}))[0];
+    let source = o["step_source"]["data"].as_str().unwrap().to_string();
+    let r = &o["recipe"];
+    let holes = r["found"].as_array().unwrap();
+    let rounds = r["rounds"].as_array().unwrap();
+    let hole = |d: f64| holes.iter().find(|h| h["diameter"] == json!(d)).unwrap();
+    let (cs, dp) = (hole(4.0), hole(5.0));
+    assert_eq!(cs["ends"][1]["kind"], json!("countersink"));
+    assert_eq!(cs["ends"][1]["diameter"], json!(8.0));
+    assert_eq!(dp["ends"][0]["kind"], json!("drill point"));
+    assert!((dp["ends"][0]["angle"].as_f64().unwrap() - 118.0).abs() < 1e-6, "{}", dp["ends"][0]);
+    let round = |radius: f64| rounds.iter().find(|f| f["radius"] == json!(radius)).unwrap();
+    let (outside, inside) = (round(4.0), round(3.0));
+    assert_eq!((outside["convex"].as_bool(), inside["convex"].as_bool()), (Some(true), Some(false)));
+    assert!(outside["resizable"].as_bool().unwrap() && inside["resizable"].as_bool().unwrap());
+    let base = volume(&mesh_of(o));
+    let id = |v: &Value| v["id"].as_str().unwrap().to_string();
+    let edit = |c: &mut Client, what: &str, changes: Value| {
+        let mut args = json!({"source": source, "solid": 0, "file": "features_block.step", "fineness": 0.005});
+        args[what] = changes.clone();
+        let o = c.ok("step_part", args);
+        let m = mesh_of(&o);
+        let dg = diagnose(&m);
+        assert!(dg.valid(), "{what} {changes}: open {} nonmanifold {}/{} flipped {} shells {} open {} inverted {} crossing {} degenerate {} duplicate {}", dg.open_edges, dg.nonmanifold_edges, dg.nonmanifold_vertices, dg.flipped_edges, dg.shells, dg.open_shells, dg.inverted_shells, dg.self_intersections, dg.degenerate, dg.duplicate);
+        volume(&m) - base
+    };
+    let pi = std::f64::consts::PI;
+    let near = |got: f64, want: f64| (got - want).abs() <= 0.03 * want.abs() + 0.5;
+    // the countersunk hole Ø4 to Ø5: its 8 mm straight part, and a sliver of the countersink
+    let got = edit(&mut c, "holes", json!({ (id(cs)): 5.0 }));
+    // (the 90° countersink widens 1 mm per mm: the Ø5 cut takes its first 0.5 mm too)
+    let sliver = pi * (6.25 * 0.5 - (2.5f64.powi(3) - 2f64.powi(3)) / 3.0);
+    assert!(near(got, -(pi / 4.0 * (25.0 - 16.0) * 8.0 + sliver)), "countersunk Ø5: {got}");
+    // the drilled hole Ø5 to Ø6 and to Ø3: the straight part and the 118° point together
+    let slope = 2.5 / dp["ends"][0]["length"].as_f64().unwrap();
+    let drilled = |r: f64| pi * r * r * 6.0 + pi * r * r * (r / slope) / 3.0;
+    let got = edit(&mut c, "holes", json!({ (id(dp)): 6.0 }));
+    assert!(near(got, -(drilled(3.0) - drilled(2.5))), "drilled Ø6: {got}");
+    let got = edit(&mut c, "holes", json!({ (id(dp)): 3.0 }));
+    assert!(near(got, drilled(2.5) - drilled(1.5)), "drilled Ø3: {got}");
+    // a 90° corner rounded R: (1 - π/4)·R² less than the sharp corner, along its 10 mm
+    let corner = |r: f64| (1.0 - pi / 4.0) * r * r * 10.0;
+    let got = edit(&mut c, "fillets", json!({ (id(outside)): 6.0 }));
+    assert!(near(got, -(corner(6.0) - corner(4.0))), "outside R6: {got}");
+    let got = edit(&mut c, "fillets", json!({ (id(outside)): 0.0 }));
+    assert!(near(got, corner(4.0)), "outside sharp: {got}");
+    let got = edit(&mut c, "fillets", json!({ (id(inside)): 5.0 }));
+    assert!(near(got, corner(5.0) - corner(3.0)), "inside R5: {got}");
+    let got = edit(&mut c, "fillets", json!({ (id(inside)): 1.0 }));
+    assert!(near(got, -(corner(3.0) - corner(1.0))), "inside R1: {got}");
+    // the top face, out 2 and in 1.5: its area each way
+    let faces = c.ok("step_faces", json!({"source": source, "solid": 0}));
+    let top = faces.as_array().unwrap().iter().find(|f| f["normal"] == json!([0.0, 0.0, 1.0])).unwrap().clone();
+    let at = c.ok("step_face_at", json!({"source": source, "solid": 0, "point": [30.0, 5.0, 10.0], "normal": [0.0, 0.0, 1.0]}));
+    assert_eq!(at["id"], top["id"]);
+    let area = top["area"].as_f64().unwrap();
+    // stretched as CAD does: the 90° countersink (Ø4 widening 1 mm per mm, Ø8 at the top) carries
+    // on with the face, wider going up, narrower going down
+    let cone = |from: f64, to: f64| pi * ((2.0 + to).powi(3) - (2.0 + from).powi(3)) / 3.0; // ∫πr² along it
+    let got = edit(&mut c, "faces", json!({ (id(&top)): 2.0 }));
+    let want = 2.0 * area - (cone(2.0, 4.0) - pi * 16.0 * 2.0);
+    assert!(near(got, want), "top out 2: {got} against {want}");
+    let got = edit(&mut c, "faces", json!({ (id(&top)): -1.5 }));
+    let want = -(1.5 * (area + pi * 16.0) - cone(0.5, 2.0));
+    assert!(near(got, want), "top in 1.5: {got} against {want}");
+    // without stretching: the face's own outline swept
+    let mut args = json!({"source": source, "solid": 0, "file": "features_block.step", "fineness": 0.005, "stretch": false});
+    args["faces"] = json!({ (id(&top)): 2.0 });
+    let swept = volume(&mesh_of(&c.ok("step_part", args))) - base;
+    assert!(near(swept, 2.0 * area), "swept out 2: {swept} for {area} mm²");
+    // moved, it is still found where it now is
+    let at = c.ok("step_face_at", json!({"source": source, "solid": 0, "point": [30.0, 5.0, 12.0], "normal": [0.0, 0.0, 1.0], "faces": { (id(&top)): 2.0 }}));
+    assert_eq!(at["id"], top["id"]);
+    // too big a round, and a face that is not flat, are refused
+    let max = outside["max_radius"].as_f64().unwrap();
+    assert!(c.err("step_part", json!({"source": source, "solid": 0, "fillets": { (id(outside)): max + 1.0 }})).contains("at most"));
+    assert!(c.err("step_face_at", json!({"source": source, "solid": 0, "point": [8.0, 8.0, 5.0], "normal": [1.0, 0.0, 0.0]})).contains("not a flat face"));
+}
+
+/// A STEP fixture opened: its recipe, its file for step_part, and its volume.
+fn step_fixture(c: &mut Client, name: &str) -> (Value, String, f64) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../stepfile/tests/fixtures").join(name);
+    let o = c.ok("open", json!({"path": path}))[0].clone();
+    let source = o["step_source"]["data"].as_str().unwrap().to_string();
+    (o["recipe"].clone(), source, volume(&mesh_of(&o)))
+}
+
+/// The volume of a STEP fixture's solid with `changes` made (valid, or the test fails).
+fn step_volume(c: &mut Client, source: &str, changes: Value) -> f64 {
+    let mut args = json!({"source": source, "solid": 0, "fineness": 0.005});
+    for (k, v) in changes.as_object().unwrap() {
+        args[k] = v.clone();
+    }
+    let o = c.ok("step_part", args);
+    let m = mesh_of(&o);
+    let d = diagnose(&m);
+    assert!(d.valid(), "{changes}: open {} crossing {} nonmanifold {}/{} flipped {} shells {}", d.open_edges, d.self_intersections, d.nonmanifold_edges, d.nonmanifold_vertices, d.flipped_edges, d.shells);
+    volume(&m)
+}
+
+fn near(got: f64, want: f64) -> bool {
+    (got - want).abs() <= 0.01 * want.abs() + 0.5
+}
+
+#[test]
+fn step_rounds_meeting_at_rounded_corners_change_together() {
+    // a 30 x 20 x 10 block, its four top edges and four upright edges rounded R3, ball corners
+    let mut c = Client::new();
+    let (r, source, _) = step_fixture(&mut c, "corners_block.step");
+    let rounds = r["rounds"].as_array().unwrap();
+    assert_eq!(rounds.len(), 8, "{rounds:?}");
+    assert!(rounds.iter().all(|f| f["members"] == json!(8) && f["corners"] == json!(4) && f["resizable"] == json!(true)), "{rounds:?}");
+    let all = |r: f64| Value::Object(rounds.iter().map(|f| (f["id"].as_str().unwrap().to_string(), json!(r))).collect());
+    // a rounded box: the sharp block less the edges' corner pieces and the corners' cube-less-ball
+    let pi = std::f64::consts::PI;
+    let rounded = |r: f64| {
+        6000.0 - (1.0 - pi / 4.0) * r * r * (4.0 * (10.0 - r) + 2.0 * (30.0 - 2.0 * r) + 2.0 * (20.0 - 2.0 * r)) - 4.0 * r.powi(3) * (1.0 - pi / 6.0)
+    };
+    for r in [5.0, 1.0, 0.0] {
+        let got = step_volume(&mut c, &source, json!({"fillets": all(r)}));
+        assert!(near(got, rounded(r)), "R{r}: {got} against {}", rounded(r));
+    }
+}
+
+/// A 30 x 20 x 10 box, its upright edges rounded `rv` and its top edges `rt`, mitred where they
+/// meet (each round runs on through the corner): the corners integrated on a fine grid.
+fn mitred_box(rv: f64, rt: f64) -> f64 {
+    let piece = |r: f64| (1.0 - std::f64::consts::PI / 4.0) * r * r;
+    let b = rv.max(rt);
+    // edges outside the top corners' blocks, straight
+    let mut removed = 4.0 * piece(rv) * (10.0 - b) + 2.0 * piece(rt) * (30.0 - 2.0 * b) + 2.0 * piece(rt) * (20.0 - 2.0 * b);
+    // a top corner's block: depths into the material from the top (t) and the two sides (x, y)
+    let out = |r: f64, a: f64, b: f64| a < r && b < r && (r - a).powi(2) + (r - b).powi(2) > r * r;
+    let n = 240;
+    let h = b / n as f64;
+    let mut cut = 0usize;
+    for i in 0..n {
+        for j in 0..n {
+            for k in 0..n {
+                let (x, y, t) = ((i as f64 + 0.5) * h, (j as f64 + 0.5) * h, (k as f64 + 0.5) * h);
+                if out(rv, x, y) || out(rt, t, x) || out(rt, t, y) {
+                    cut += 1;
+                }
+            }
+        }
+    }
+    removed += 4.0 * cut as f64 * h * h * h;
+    6000.0 - removed
+}
+
+#[test]
+fn step_corners_of_rounds_of_different_radii() {
+    // a 30 x 20 x 10 block: its upright edges rounded R4, its top edges R2, blended at the corners
+    let mut c = Client::new();
+    let (r, source, _) = step_fixture(&mut c, "mixed_corners.step");
+    let rounds = r["rounds"].as_array().unwrap();
+    assert_eq!(rounds.len(), 8);
+    assert!(rounds.iter().all(|f| f["resizable"] == json!(true) && f["members"] == json!(8)), "{rounds:?}");
+    let ids = |radius: f64| rounds.iter().filter(|f| f["radius"] == json!(radius)).map(|f| f["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let set = |pairs: &[(f64, f64)]| Value::Object(pairs.iter().flat_map(|&(from, to)| ids(from).into_iter().map(move |id| (id, json!(to)))).collect());
+    let pi = std::f64::consts::PI;
+    // all one radius: ball corners, a rounded box
+    let rounded = |r: f64| 6000.0 - (1.0 - pi / 4.0) * r * r * (4.0 * (10.0 - r) + 2.0 * (30.0 - 2.0 * r) + 2.0 * (20.0 - 2.0 * r)) - 4.0 * r.powi(3) * (1.0 - pi / 6.0);
+    let got = step_volume(&mut c, &source, json!({"fillets": set(&[(4.0, 2.0)])}));
+    assert!(near(got, rounded(2.0)), "all R2: {got} against {}", rounded(2.0));
+    // still different: the corners mitred
+    let got = step_volume(&mut c, &source, json!({"fillets": set(&[(4.0, 3.0)])}));
+    assert!(near(got, mitred_box(3.0, 2.0)), "R3 upright, R2 top: {got} against {}", mitred_box(3.0, 2.0));
+}
+
+#[test]
+fn step_rounds_taper_from_one_radius_to_another() {
+    // the variable round (R2 at the bottom to R5 at the top) made R1 to R4
+    let mut c = Client::new();
+    let (r, source, _) = step_fixture(&mut c, "variable_round.step");
+    let id = r["rounds"][0]["id"].as_str().unwrap().to_string();
+    let got = step_volume(&mut c, &source, json!({"fillets": { (id): [1.0, 4.0] }}));
+    // the corner piece's area (1 - π/4)r², r straight from 1 to 4 along 10 mm
+    let want = 6000.0 - (1.0 - std::f64::consts::PI / 4.0) * 10.0 * (1.0 + 4.0 + 16.0) / 3.0;
+    assert!(near(got, want), "R1 to R4: {got} against {want}");
+}
+
+#[test]
+fn step_curved_rounds_change_round_their_axis() {
+    // a 40 x 40 x 5 plate, a Ø20 boss 10 high with a Ø6 hole through: its foot rounded R2 (inside),
+    // its top edge R1.5 and the hole's edge R0.5 (outside)
+    let mut c = Client::new();
+    let (r, source, base) = step_fixture(&mut c, "curved_rounds.step");
+    let rounds = r["rounds"].as_array().unwrap();
+    let by = |radius: f64| rounds.iter().find(|f| f["radius"] == json!(radius)).unwrap()["id"].as_str().unwrap().to_string();
+    assert!(rounds.iter().all(|f| f["kind"] == json!("ring") && f["resizable"] == json!(true)), "{rounds:?}");
+    // Pappus: a 90° corner piece of radius R (area (1 - π/4)R², its centroid 0.2234R from the
+    // corner along each face) turned round the axis
+    let pi = std::f64::consts::PI;
+    let k = (10.0 - 3.0 * pi) / (3.0 * (4.0 - pi));
+    let ring = |rho: f64, r: f64, outward: bool| 2.0 * pi * (if outward { rho + k * r } else { rho - k * r }) * (1.0 - pi / 4.0) * r * r;
+    let got = step_volume(&mut c, &source, json!({"fillets": { (by(2.0)): 3.0 }}));
+    assert!(near(got - base, ring(10.0, 3.0, true) - ring(10.0, 2.0, true)), "foot R3: {}", got - base);
+    let got = step_volume(&mut c, &source, json!({"fillets": { (by(1.5)): 3.0 }}));
+    assert!(near(got - base, -(ring(10.0, 3.0, false) - ring(10.0, 1.5, false))), "top R3: {}", got - base);
+    let got = step_volume(&mut c, &source, json!({"fillets": { (by(0.5)): 1.0 }}));
+    assert!(near(got - base, -(ring(3.0, 1.0, true) - ring(3.0, 0.5, true))), "hole edge R1: {}", got - base);
+}
+
+#[test]
+fn step_variable_rounds_become_one_radius_or_sharp() {
+    // a 30 x 20 x 10 block, one upright edge rounded from R2 at the bottom to R5 at the top
+    let mut c = Client::new();
+    let (r, source, _) = step_fixture(&mut c, "variable_round.step");
+    let f = &r["rounds"][0];
+    assert_eq!((f["kind"].as_str(), f["variable"].clone()), (Some("variable"), json!([2.0, 5.0])));
+    let id = f["id"].as_str().unwrap().to_string();
+    let pi = std::f64::consts::PI;
+    let got = step_volume(&mut c, &source, json!({"fillets": { (id.clone()): 3.0 }}));
+    assert!(near(got, 6000.0 - (1.0 - pi / 4.0) * 9.0 * 10.0), "R3: {got}");
+    let got = step_volume(&mut c, &source, json!({"fillets": { (id): 0.0 }}));
+    assert!(near(got, 6000.0), "sharp: {got}");
+}
+
+#[test]
+fn step_faces_stretch_their_neighbours() {
+    // a 30 x 20 x 10 block: its front top edge chamfered 3 at 45°, its back top edge rounded R2,
+    // a Ø5 hole down through the top
+    let mut c = Client::new();
+    let (_, source, base) = step_fixture(&mut c, "stretch_block.step");
+    let faces = c.ok("step_faces", json!({"source": source, "solid": 0}));
+    let top = faces.as_array().unwrap().iter().find(|f| f["normal"] == json!([0.0, 0.0, 1.0])).unwrap()["id"].as_str().unwrap().to_string();
+    let hole = |h: f64| std::f64::consts::PI * 2.5 * 2.5 * h;
+    // up 2: the chamfer runs on up (the top 2 mm narrower at the front), the round rides up, the
+    // back and sides and the hole reach up: 32 mm² of section along 30 mm, less the hole
+    let got = step_volume(&mut c, &source, json!({"faces": { (top.clone()): 2.0 }}));
+    assert!(near(got - base, 32.0 * 30.0 - hole(2.0)), "up 2: {}", got - base);
+    // down 1: 17.5 mm² of section
+    let got = step_volume(&mut c, &source, json!({"faces": { (top.clone()): -1.0 }}));
+    assert!(near(got - base, -(17.5 * 30.0 - hole(1.0))), "down 1: {}", got - base);
+    // without stretching: the top's own outline swept up (15 mm wide)
+    let got = step_volume(&mut c, &source, json!({"faces": { (top): 2.0 }, "stretch": false}));
+    assert!(near(got - base, 15.0 * 30.0 * 2.0 - hole(2.0)), "swept up 2: {}", got - base);
+}
+
+#[test]
+fn step_faces_stretch_into_holes() {
+    // a 30 x 20 x 10 block, its front top edge chamfered 3 (the plane y = z - 7), a Ø6 hole down
+    // through it at (10, 4) that cuts into the chamfer; the file gives the hole's walls as freeform
+    // surfaces, so they are known as walls by their shape
+    let mut c = Client::new();
+    let (_, source, base) = step_fixture(&mut c, "chamfer_hole.step");
+    let faces = c.ok("step_faces", json!({"source": source, "solid": 0}));
+    let top = faces.as_array().unwrap().iter().find(|f| f["normal"] == json!([0.0, 0.0, 1.0])).unwrap()["id"].as_str().unwrap().to_string();
+    // the part of the hole (r 3 round y = 4) behind the chamfer at height z: a circle's segment
+    let segment = |z: f64| {
+        let h: f64 = (z - 7.0 - 4.0).clamp(-3.0, 3.0);
+        9.0 * (h / 3.0).acos() - h * (9.0 - h * h).sqrt()
+    };
+    let through = |a: f64, b: f64| (0..2000).map(|k| segment(a + (b - a) * (k as f64 + 0.5) / 2000.0)).sum::<f64>() * (b - a) / 2000.0;
+    // up 2: its front edge slides up the chamfer, across where the hole cuts into it, and the hole
+    // carries on up through what the top gains
+    let got = step_volume(&mut c, &source, json!({"faces": { (top.clone()): 2.0 }}));
+    assert!(near(got - base, 32.0 * 30.0 - through(10.0, 12.0)), "up 2: {}", got - base);
+    // down 1: the hole was air already
+    let got = step_volume(&mut c, &source, json!({"faces": { (top.clone()): -1.0 }}));
+    assert!(near(got - base, -(17.5 * 30.0 - through(9.0, 10.0))), "down 1: {}", got - base);
+    // stretch_block (Ø5 hole at the middle of its top, chamfer 3 at the front) up 5: the front edge
+    // reaches the hole
+    let (_, source, base) = step_fixture(&mut c, "stretch_block.step");
+    let faces = c.ok("step_faces", json!({"source": source, "solid": 0}));
+    let top = faces.as_array().unwrap().iter().find(|f| f["normal"] == json!([0.0, 0.0, 1.0])).unwrap()["id"].as_str().unwrap().to_string();
+    let got = step_volume(&mut c, &source, json!({"faces": { (top): 5.0 }}));
+    assert!(near(got - base, 2076.9), "stretch_block up 5: {}", got - base);
+}
+
+#[test]
+fn step_faces_stretch_where_a_slanted_face_meets_a_curved_one() {
+    // a Ø30 x 10 disc, cut off on one side by the plane through (y 5, z 10) and (y 20, z 0): the
+    // top's corners are where that plane, the cylinder and the top meet
+    let mut c = Client::new();
+    let (_, source, base) = step_fixture(&mut c, "slant_disc.step");
+    // the disc at height z, less what lies beyond the cut (y > 20 - 1.5 z): a circle's segment
+    let section = |z: f64| {
+        let h: f64 = (20.0 - 1.5 * z).clamp(-15.0, 15.0);
+        std::f64::consts::PI * 225.0 - (225.0 * (h / 15.0).acos() - h * (225.0 - h * h).sqrt())
+    };
+    let between = |a: f64, b: f64| (0..4000).map(|k| section(a + (b - a) * (k as f64 + 0.5) / 4000.0)).sum::<f64>() * (b - a) / 4000.0;
+    assert!(near(base, between(0.0, 10.0)), "as made: {base}");
+    let faces = c.ok("step_faces", json!({"source": source, "solid": 0}));
+    let top = faces.as_array().unwrap().iter().find(|f| f["normal"] == json!([0.0, 0.0, 1.0])).unwrap()["id"].as_str().unwrap().to_string();
+    // up 2 and down 2: the cylinder carries on, the cut runs on, its corners stay on both
+    let got = step_volume(&mut c, &source, json!({"faces": { (top.clone()): 2.0 }}));
+    assert!(near(got - base, between(10.0, 12.0)), "up 2: {}", got - base);
+    let got = step_volume(&mut c, &source, json!({"faces": { (top.clone()): -2.0 }}));
+    assert!(near(got - base, -between(8.0, 10.0)), "down 2: {}", got - base);
+    // up 5: the corners run past y = 0, where the cylinder's two halves meet
+    let got = step_volume(&mut c, &source, json!({"faces": { (top): 5.0 }}));
+    assert!(near(got - base, between(10.0, 15.0)), "up 5: {}", got - base);
+}
+
+#[test]
 fn ascii_stl_and_obj_files_open() {
     let dir = tmpdir("ascii");
     let m = cube(10.0);
@@ -335,3 +710,31 @@ fn keep_lets_go_of_every_other_mesh() {
     let e = c.call("diagnose", json!({"id": b})).err().expect("b is gone");
     assert!(e.contains("unknown mesh"), "{e}");
 }
+
+/// Slow: every kind of round at many sizes, at the default fineness; each must come out a valid
+/// solid. `cargo test --release -p sidecar --test editor_commands step_round_sizes -- --ignored`
+#[test]
+#[ignore]
+fn step_round_sizes() {
+    let mut c = Client::new();
+    let sizes = vec![0.3, 0.75, 1.25, 2.25, 3.0, 4.5, 5.0, 5.5, 7.0, 9.0];
+    for (file, pick) in [("corners_block.step", 0.0), ("mixed_corners.step", 4.0), ("features_block.step", 4.0), ("features_block.step", 3.0), ("curved_rounds.step", 1.5), ("curved_rounds.step", 2.0), ("curved_rounds.step", 0.5)] {
+        let (r, source, _) = step_fixture(&mut c, file);
+        let rounds = r["rounds"].as_array().unwrap().clone();
+        for &v in &sizes {
+            // all of them (pick 0), else the rounds of radius `pick`, to v
+            let map: serde_json::Map<String, Value> = rounds.iter().filter(|f| pick == 0.0 || f["radius"] == json!(pick)).filter(|f| f["max_radius"].as_f64().is_some_and(|m| v <= m)).map(|f| (f["id"].as_str().unwrap().to_string(), json!(v))).collect();
+            if map.is_empty() { continue; }
+            let file = format!("{file} (R{pick} rounds)");
+            let res = c.call("step_part", json!({"source": source, "solid": 0, "fillets": map}));
+            match res {
+                Ok(o) => {
+                    let d = diagnose(&mesh_of(&o));
+                    assert!(d.valid(), "{file} R{v}: crossing {} open {}", d.self_intersections, d.open_edges);
+                }
+                Err(e) => panic!("{file} R{v}: {e}"),
+            }
+        }
+    }
+}
+

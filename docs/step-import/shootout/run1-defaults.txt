@@ -1,0 +1,93 @@
+nist_ctc_01_asme1_ap242-e1.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  face #773: a boundary point lies off the surface
+nist_ctc_02_asme1_ap242-e2.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  face #2541: a boundary point lies off the surface
+nist_ctc_03_asme1_ap242-e2.stp
+  truck    FAIL  parse failed
+  stepmesh ok      1 solids   1 closed    10536 tris     332117.0 mm3   0.05s 
+nist_ctc_04_asme1_ap242-e1.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  face #11285: a boundary point lies off the surface
+nist_ctc_05_asme1_ap242-e1.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  face #1404: a boundary point lies off the surface
+nist_ftc_06_asme1_ap242-e2.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  face #3286: a boundary point lies off the surface
+nist_ftc_07_asme1_ap242-e2.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  face #1929: a boundary point lies off the surface
+nist_ftc_08_asme1_ap242-e1-tg.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  unsupported entity TESSELLATED_SOLID (#11436)
+nist_ftc_08_asme1_ap242-e2.stp
+  truck    FAIL  parse failed
+  stepmesh ok      1 solids   1 closed    56360 tris     503632.0 mm3   0.26s 
+nist_ftc_09_asme1_ap242-e1.stp
+  truck    FAIL  parse failed
+  stepmesh ok      1 solids   1 closed    13256 tris     136450.0 mm3   0.13s 
+nist_ftc_10_asme1_ap242-e2.stp
+  truck    FAIL  parse failed
+  stepmesh ok      1 solids   1 closed   597812 tris     188331.2 mm3   2.33s 
+nist_ftc_11_asme1_ap242-e2.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  face #1192: a boundary point lies off the surface
+nist_stc_06_asme1_ap242-e3.stp
+  truck    FAIL  assembly: "failed to reference an element of `shape_representation.items`"
+  stepmesh ok      1 solids   1 closed   779020 tris    3323543.4 mm3   3.36s 
+nist_stc_07_asme1_ap242-e3.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  face #8915: a boundary point lies off the surface
+nist_stc_08_asme1_ap242-e3.stp
+  truck    FAIL  parse failed
+  stepmesh ok      1 solids   1 closed    56626 tris     503591.4 mm3   0.25s 
+nist_stc_09_asme1_ap242-e3.stp
+  truck    FAIL  parse failed
+  stepmesh ok      1 solids   1 closed    13222 tris     136449.7 mm3   0.17s 
+nist_stc_10_asme1_ap242-e2.stp
+  truck    FAIL  parse failed
+  stepmesh FAIL  face #7042: a boundary point lies off the surface
+nist_ctc_01_asme1_rd.stp
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.06s 
+  stepmesh FAIL  face #316: a boundary point lies off the surface
+nist_ctc_02_asme1_rc.stp
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.31s 
+  stepmesh FAIL  face #11077: a boundary point lies off the surface
+nist_ctc_03_asme1_rc.stp
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.06s 
+  stepmesh ok      1 solids   1 closed    11568 tris     331932.2 mm3   0.06s 
+nist_ctc_04_asme1_rd.stp
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.25s 
+  stepmesh ok      1 solids   1 closed   655556 tris   17519282.6 mm3   3.04s 
+nist_ctc_05_asme1_rd.stp
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.08s 
+  stepmesh ok      1 solids   1 closed   779520 tris   12694883.8 mm3   5.01s 
+nist_ftc_06_asme1_rd.stp
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.08s 
+  stepmesh ok      1 solids   1 closed   776056 tris    3323547.0 mm3   3.41s 
+nist_ftc_07_asme1_rd.stp
+Error while deserialize STEP struct: invalid type: Option value, expected a string
+Error while deserialize STEP struct: invalid type: Option value, expected a string
+Error while deserialize STEP struct: invalid type: Option value, expected a string
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.10s 
+  stepmesh FAIL  face #1975: a boundary point lies off the surface
+nist_ftc_08_asme1_rc.stp
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.08s 
+  stepmesh ok      1 solids   1 closed    56516 tris     503591.3 mm3   0.20s 
+nist_ftc_09_asme1_rd.stp
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.06s 
+  stepmesh ok      1 solids   1 closed    13256 tris     136450.0 mm3   0.07s 
+nist_ftc_10_asme1_rb.stp
+Error while deserialize STEP struct: invalid type: Option value, expected a string
+Error while deserialize STEP struct: invalid type: Option value, expected a string
+Error while deserialize STEP struct: invalid type: Option value, expected a string
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.09s 
+  stepmesh ok      1 solids   1 closed   794706 tris     188330.4 mm3   3.73s 
+nist_ftc_11_asme1_rb.stp
+Error while deserialize STEP struct: invalid type: Option value, expected a string
+Error while deserialize STEP struct: invalid type: Option value, expected a string
+Error while deserialize STEP struct: invalid type: Option value, expected a string
+  truck    ok      0 solids   0 closed        0 tris         -0.0 mm3   0.00s 
+  stepmesh ok      1 solids   1 closed   201648 tris       5128.0 mm3   0.90s 

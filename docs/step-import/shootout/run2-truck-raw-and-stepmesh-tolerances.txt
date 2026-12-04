@@ -1,0 +1,141 @@
+### truck parse errors (AP242) + raw route (AP203)
+nist_ctc_01_asme1_ap242-e1.stp
+  truck    FAIL  parse failed: Error while tokenizing STEP input / 0: at line 8, in Tag: / DATA;
+nist_stc_07_asme1_ap242-e3.stp
+  truck    FAIL  parse failed: Error while tokenizing STEP input / 0: at line 10, in Tag: / DATA;
+nist_ctc_01_asme1_rd.stp
+  truck    ok      1 solids   0 closed     1200 tris   14658830.8 mm3   0.31s raw shells; 0 shells failed to convert
+nist_ctc_02_asme1_rc.stp
+  truck    ok      2 solids   0 closed     5894 tris   30405057.8 mm3   2.75s raw shells; 0 shells failed to convert
+nist_ctc_03_asme1_rc.stp
+  truck    ok      1 solids   1 closed     1282 tris         20.4 mm3   0.15s raw shells; 0 shells failed to convert
+nist_ctc_04_asme1_rd.stp
+  truck    PANIC tolerance must be no less than 1e-6
+nist_ctc_05_asme1_rd.stp
+  truck    ok      2 solids   0 closed     2358 tris        822.9 mm3   0.33s raw shells; 0 shells failed to convert
+nist_ftc_06_asme1_rd.stp
+  truck    ok      1 solids   0 closed     2531 tris        205.3 mm3   0.26s raw shells; 0 shells failed to convert
+nist_ftc_07_asme1_rd.stp
+  truck    ok      1 solids   0 closed     2162 tris        111.8 mm3   0.34s raw shells; 0 shells failed to convert
+nist_ftc_08_asme1_rc.stp
+  truck    ok      1 solids   0 closed    61477 tris         83.4 mm3   5.68s raw shells; 0 shells failed to convert
+nist_ftc_09_asme1_rd.stp
+  truck    ok      1 solids   1 closed     1732 tris          8.4 mm3   0.19s raw shells; 0 shells failed to convert
+nist_ftc_10_asme1_rb.stp
+  truck    ok      1 solids   0 closed     3114 tris     207984.4 mm3   0.52s raw shells; 0 shells failed to convert
+nist_ftc_11_asme1_rb.stp
+  truck    ok      1 solids   0 closed     1063 tris       5058.6 mm3   0.03s raw shells; 0 shells failed to convert
+### stepmesh deflection 0.01
+nist_ctc_01_asme1_ap242-e1.stp
+  stepmesh ok      1 solids   1 closed   104948 tris   14645050.0 mm3   0.33s 
+nist_ctc_02_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed  1142722 tris   47107796.3 mm3   8.68s 
+nist_ctc_03_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed     5932 tris     332099.2 mm3   0.03s 
+nist_ctc_04_asme1_ap242-e1.stp
+  stepmesh FAIL  face #11285: a boundary point lies off the surface
+nist_ctc_05_asme1_ap242-e1.stp
+  stepmesh FAIL  face #1404: a boundary point lies off the surface
+nist_ftc_06_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed   184542 tris    3323538.6 mm3   0.64s 
+nist_ftc_07_asme1_ap242-e2.stp
+  stepmesh FAIL  face #1929: a boundary point lies off the surface
+nist_ftc_08_asme1_ap242-e1-tg.stp
+  stepmesh FAIL  unsupported entity TESSELLATED_SOLID (#11436)
+nist_ftc_08_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed    20032 tris     503630.8 mm3   0.14s 
+nist_ftc_09_asme1_ap242-e1.stp
+  stepmesh ok      1 solids   1 closed     7444 tris     136461.4 mm3   0.11s 
+nist_ftc_10_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed   185876 tris     188350.8 mm3   0.70s 
+nist_ftc_11_asme1_ap242-e2.stp
+  stepmesh FAIL  face #1227: a boundary point lies off the surface
+nist_stc_06_asme1_ap242-e3.stp
+  stepmesh ok      1 solids   1 closed   228554 tris    3323552.6 mm3   0.81s 
+nist_stc_07_asme1_ap242-e3.stp
+  stepmesh ok      1 solids   1 closed   107760 tris    1726257.4 mm3   0.52s 
+nist_stc_08_asme1_ap242-e3.stp
+  stepmesh ok      1 solids   1 closed    20028 tris     503590.7 mm3   0.10s 
+nist_stc_09_asme1_ap242-e3.stp
+  stepmesh ok      1 solids   1 closed     7430 tris     136461.1 mm3   0.13s 
+nist_stc_10_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed   255386 tris     188351.3 mm3   0.93s 
+nist_ctc_01_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed    98276 tris   14643038.1 mm3   0.30s 
+nist_ctc_02_asme1_rc.stp
+  stepmesh FAIL  face #11077: a boundary point lies off the surface
+nist_ctc_03_asme1_rc.stp
+  stepmesh ok      1 solids   1 closed     6520 tris     331914.3 mm3   0.03s 
+nist_ctc_04_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed   164624 tris   17519710.9 mm3   0.58s 
+nist_ctc_05_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed   232774 tris   12694814.6 mm3   1.66s 
+nist_ftc_06_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed   225920 tris    3323550.6 mm3   0.76s 
+nist_ftc_07_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed   100964 tris    1726280.3 mm3   0.48s 
+nist_ftc_08_asme1_rc.stp
+  stepmesh ok      1 solids   1 closed    20144 tris     503590.4 mm3   0.08s 
+nist_ftc_09_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed     7444 tris     136461.4 mm3   0.04s 
+nist_ftc_10_asme1_rb.stp
+  stepmesh ok      1 solids   1 closed   238134 tris     188358.2 mm3   0.95s 
+nist_ftc_11_asme1_rb.stp
+  stepmesh ok      1 solids   1 closed    57912 tris       5125.0 mm3   0.19s 
+### stepmesh deflection 0.05
+nist_ctc_01_asme1_ap242-e1.stp
+  stepmesh ok      1 solids   1 closed    18808 tris   14645981.5 mm3   0.06s 
+nist_ctc_02_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed   157382 tris   47111723.1 mm3   1.73s 
+nist_ctc_03_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed     2888 tris     332033.3 mm3   0.02s 
+nist_ctc_04_asme1_ap242-e1.stp
+  stepmesh ok      1 solids   1 closed    40314 tris   17522258.1 mm3   0.18s 
+nist_ctc_05_asme1_ap242-e1.stp
+  stepmesh ok      1 solids   1 closed    47040 tris   12694390.4 mm3   0.21s 
+nist_ftc_06_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed    32994 tris    3323441.8 mm3   0.13s 
+nist_ftc_07_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed    25138 tris    1726319.4 mm3   0.16s 
+nist_ftc_08_asme1_ap242-e1-tg.stp
+  stepmesh FAIL  unsupported entity TESSELLATED_SOLID (#11436)
+nist_ftc_08_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed     6744 tris     503621.5 mm3   0.10s 
+nist_ftc_09_asme1_ap242-e1.stp
+  stepmesh ok      1 solids   1 closed     3612 tris     136523.1 mm3   0.09s 
+nist_ftc_10_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed    46298 tris     188506.0 mm3   0.20s 
+nist_ftc_11_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed    14222 tris       5111.5 mm3   0.07s 
+nist_stc_06_asme1_ap242-e3.stp
+  stepmesh ok      1 solids   1 closed    42194 tris    3323558.7 mm3   0.15s 
+nist_stc_07_asme1_ap242-e3.stp
+  stepmesh ok      1 solids   1 closed    18796 tris    1726337.3 mm3   0.14s 
+nist_stc_08_asme1_ap242-e3.stp
+  stepmesh ok      1 solids   1 closed     6824 tris     503577.6 mm3   0.06s 
+nist_stc_09_asme1_ap242-e3.stp
+  stepmesh ok      1 solids   1 closed     3600 tris     136521.2 mm3   0.12s 
+nist_stc_10_asme1_ap242-e2.stp
+  stepmesh ok      1 solids   1 closed    51956 tris     188498.3 mm3   0.23s 
+nist_ctc_01_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed    18448 tris   14644007.6 mm3   0.06s 
+nist_ctc_02_asme1_rc.stp
+  stepmesh ok      1 solids   1 closed   135702 tris   47106519.0 mm3   1.90s 
+nist_ctc_03_asme1_rc.stp
+  stepmesh ok      1 solids   1 closed     3244 tris     331847.5 mm3   0.02s 
+nist_ctc_04_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed    35878 tris   17521993.8 mm3   0.13s 
+nist_ctc_05_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed    46610 tris   12694185.9 mm3   0.26s 
+nist_ftc_06_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed    41920 tris    3323519.0 mm3   0.14s 
+nist_ftc_07_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed    17200 tris    1726392.0 mm3   0.10s 
+nist_ftc_08_asme1_rc.stp
+  stepmesh ok      1 solids   1 closed     6854 tris     503575.4 mm3   0.04s 
+nist_ftc_09_asme1_rd.stp
+  stepmesh ok      1 solids   1 closed     3612 tris     136523.1 mm3   0.03s 
+nist_ftc_10_asme1_rb.stp
+  stepmesh ok      1 solids   1 closed    49894 tris     188509.0 mm3   0.15s 
+nist_ftc_11_asme1_rb.stp
+  stepmesh ok      1 solids   1 closed    11314 tris       5104.9 mm3   0.04s 

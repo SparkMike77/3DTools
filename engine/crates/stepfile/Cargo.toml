@@ -1,0 +1,10 @@
+[package]
+name = "stepfile"
+description = "STEP files (ISO 10303-21): B-rep solids read and meshed into watertight solids. Started from stepmesh 0.1.0 (MIT), see LICENSE-MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+robust.workspace = true

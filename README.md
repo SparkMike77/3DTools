@@ -1,7 +1,7 @@
 # 3DTools
 
 A 3D-printing workbench in the spirit of Microsoft 3D Builder (which Microsoft is winding down):
-open STL, 3MF and OBJ models, repair, simplify, combine, cut, texture and measure them, make parts
+open STL, 3MF, OBJ and STEP models, repair, simplify, combine, cut, texture and measure them, make parts
 from settings, and export. One Windows program, `3DTools.exe`, written in Rust (the geometry engine
 and the window) with the editor's page in JavaScript. Windows 11 already has the web view
 (WebView2) it draws in; the installer fetches it on a Windows 10 machine without it.
@@ -296,6 +296,31 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
 - **OBJ** (phone scans from KIRI Engine, RealityScan and the like, or other 3D apps) opens like STL
   and 3MF: stood upright (OBJ is Y-up) and, when it's under 3 units across, taken as metres and
   scaled to mm. Only the shape is read (no colours or textures).
+- **STEP** (`.step`/`.stp`, the exchange format of CAD programs) opens from the exact surfaces:
+  each solid is meshed within 0.02 mm of its true shape (the engine's `open` takes `fineness`
+  for another value), watertight, in mm whatever the file's units. A file with one solid names
+  the part after the file; an assembly gives one part per placed solid, named after its part.
+  Solids given only as triangles (AP242's tessellated solids) open too. An assembly's parts open
+  as a group. A STEP part keeps its exact shape (the project keeps the file, under `steps`):
+  **Edit STEP part…** meshes it again at another fineness and resizes its **round holes** for
+  print fit, gives **rounded edges** another radius and **pushes or pulls flat faces**. Holes
+  are found in the exact geometry (cylinders with the material outside, going all the way round;
+  coaxial halves are one hole; circles written as B-splines count) with their ends: open, flat
+  bottom, countersink, drill point. A hole is made bigger by cutting its new shape, smaller by
+  filling it and cutting again (0 fills it): a countersink stays, a drill point keeps its angle, and
+  the sides are drawn just outside the size asked for, so it never prints smaller. Rounds are put back
+  sharp and rounded again at the new radius (up to what fits): straight ones between flat faces,
+  ones all the way round a circular edge (through a ring-shaped zone cleared and rebuilt, so no
+  curved surface is cut along its length), rounds meeting at rounded corners (each its own radius:
+  a ball corner where three of one radius meet, mitred otherwise), and variable ones (the sharp
+  corner rebuilt from where they meet their faces). A straight round between flat ends can taper
+  from one radius to another (`[from, to]`). A face moves CAD-style by default, its neighbours
+  stretched: flat ones extended or cut back, walls, cylinders and cones carried on, rounds along
+  it moved with it, its holes carried on through what it gains; or SketchUp-style, its own
+  outline swept (`stretch: false`). Where changes meet at a shallow angle the result is tidied with Repair. MCP:
+  `list_holes`, `list_rounded_edges`, `list_flat_faces`, `edit_step_part`. The reader is the
+  `stepfile` crate, which began as [stepmesh](https://github.com/serdarvaran/stepmesh) (MIT); see
+  `docs/step-import/` for the investigation behind it.
 - **Save menu** (the floppy disk at the left of the top bar): Save, Save As…, **Export selection…**
   (Ctrl+E) and **Export all…** write 3MF (one object each) or STL (one file). Undo and Redo are the
   clocks with arrows; move, rotate and scale are the same icons as on the floating bar. The other

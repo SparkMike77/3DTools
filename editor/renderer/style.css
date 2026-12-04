@@ -353,3 +353,11 @@ h2.with-action button { font-size: 11px; padding: 1px 8px; text-transform: none;
 .help-body a { color: var(--accent); }
 .help-body li { margin: 3px 0; }
 .help-body .small-list { font-size: 11px; opacity: 0.8; }
+
+/* STEP part: its round holes, one row each */
+.st-list { max-height: 220px; overflow-y: auto; margin-top: 6px; }
+.st-list .hole { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+.st-list .hole span { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; }
+.st-list .hole input { flex: 0 0 82px; }
+.st-list .hole input.taper { flex: 0 0 64px; }
+.st-list .hole.changed span { color: inherit; }

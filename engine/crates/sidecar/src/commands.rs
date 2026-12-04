@@ -12,7 +12,10 @@ use forms::{Shape, Solid, P2};
 
 pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
     let out = match cmd {
-        "open" => open(e, &mut a),
+        "open" => open(e, &mut a, progress),
+        "step_part" => crate::stepcmds::step_part(e, &mut a, progress),
+        "step_face_at" => crate::stepcmds::step_face_at(&mut a),
+        "step_faces" => crate::stepcmds::step_faces(&mut a),
         "put" => put(e, &mut a),
         "shape" => shape(e, &mut a),
         "fonts" => fonts_list(),
@@ -119,8 +122,11 @@ pub fn shapes_out(shapes: &[Shape]) -> Value {
 
 // --- files ------------------------------------------------------------------------------------
 
-fn open(e: &mut Engine, a: &mut Args) -> Res {
+fn open(e: &mut Engine, a: &mut Args, progress: &Step) -> Res {
     let path = a.s("path")?;
+    if crate::stepcmds::is_step(&path) {
+        return crate::stepcmds::open_step(e, a, &path, progress);
+    }
     let meshes = meshio::read_mesh(std::path::Path::new(&path))?;
     let mut meshes: Vec<Mesh> = meshes.into_iter().filter(|m| !m.triangles.is_empty()).map(|m| Mesh::new(m.vertices, m.triangles, m.name)).collect();
     let st = stem(&path);

@@ -129,6 +129,71 @@ try:
     simple = fixed
     tool("separate", parts=[hull])
 
+    # a STEP part: its hole found, made bigger, refusals
+    step_file = os.path.join(here, "..", "..", "engine", "crates", "stepfile", "tests", "fixtures", "box_with_hole.step")
+    stepped, = added(tool("open_files", paths=[os.path.abspath(step_file)])[0])
+    holes, _ = tool("list_holes", part=stepped)
+    check("  one 5 mm hole through it", [(h["diameter"], h["through"], h["resizable"]) for h in holes["holes"]] == [(5.0, True, True)], holes)
+    bigger, _ = tool("edit_step_part", part=stepped, every_hole=0.2)
+    stepped, = added(bigger)
+    holes, _ = tool("list_holes", part=stepped)
+    check("  printed at 5.2 mm", abs(holes["holes"][0]["printed"] - 5.2) < 1e-9, holes)
+    checks, _ = tool("check", parts=[stepped])
+    check("  still a valid solid", checks["checks"][0]["valid"], checks)
+    tool("edit_step_part", refuse=True, part=stepped, holes={"999": 3})
+    tool("list_holes", refuse=True, part="Main gear")
+
+    # a STEP part with a countersink, a drill point and rounded edges (modelled in SolidCraft)
+    block_file = os.path.join(here, "..", "..", "engine", "crates", "stepfile", "tests", "fixtures", "features_block.step")
+    block, = added(tool("open_files", paths=[os.path.abspath(block_file)])[0])
+    holes, _ = tool("list_holes", part=block)
+    kinds = sorted(e["kind"] for h in holes["holes"] for e in h["ends"])
+    check("  a countersink and a drill point", kinds == ["countersink", "drill point", "open", "open"], kinds)
+    rounds, _ = tool("list_rounded_edges", part=block)
+    check("  an outside edge and an inside corner, both resizable",
+          sorted((f["side"], f["resizable"]) for f in rounds["rounded_edges"]) == [("inside corner", True), ("outside edge", True)], rounds)
+    faces, _ = tool("list_flat_faces", part=block, limit=3)
+    top = max(faces["faces"], key=lambda f: f["center"][2] * (abs(f["normal"][2]) > 0.99 and f["normal"][2] > 0))
+    changed, _ = tool("edit_step_part", part=block, every_hole=0.3,
+                      fillets={f["id"]: f["radius"] + 1 for f in rounds["rounded_edges"]}, faces={top["id"]: 2})
+    block, = added(changed)
+    checks, _ = tool("check", parts=[block])
+    check("  holes, rounds and a face changed: still a valid solid", checks["checks"][0]["valid"], checks)
+    rounds, _ = tool("list_rounded_edges", part=block)
+    check("  the rounds remembered", all(abs(f["now"] - f["radius"] - 1) < 1e-9 for f in rounds["rounded_edges"]), rounds)
+    tool("edit_step_part", refuse=True, part=block, fillets={rounds["rounded_edges"][0]["id"]: 500})
+
+    # rounds meeting at rounded corners change as one set; a face stretches its neighbours
+    fixtures = os.path.join(here, "..", "..", "engine", "crates", "stepfile", "tests", "fixtures")
+    corners, = added(tool("open_files", paths=[os.path.abspath(os.path.join(fixtures, "corners_block.step"))])[0])
+    sets, _ = tool("list_rounded_edges", part=corners)
+    edges = sets["rounded_edges"]
+    check("  8 rounds, all meeting at corners, one set", len(edges) == 8 and all(f.get("meets_corners") for f in edges)
+          and len({f["set"] for f in edges}) == 1, sets)
+    # all R4.5 but one at R3: the corners at its ends are mitred
+    radii = {f["id"]: 4.5 for f in edges}
+    radii[edges[0]["id"]] = 3
+    corners, = added(tool("edit_step_part", part=corners, fillets=radii)[0])
+    # a straight round between flat ends tapers
+    tapered, = added(tool("open_files", paths=[os.path.abspath(os.path.join(fixtures, "variable_round.step"))])[0])
+    var, _ = tool("list_rounded_edges", part=tapered)
+    one = next(f for f in var["rounded_edges"] if f.get("can_taper"))
+    check("  a variable round that can taper", one["kind"] == "variable", var)
+    tapered, = added(tool("edit_step_part", part=tapered, fillets={one["id"]: [1, 3]})[0])
+    var, _ = tool("list_rounded_edges", part=tapered)
+    check("  the taper remembered", next(f for f in var["rounded_edges"] if f["id"] == one["id"])["now"] == [1, 3], var)
+    # faces stretch their neighbours: into a hole, and where a slanted face meets a cylinder
+    stretched = []
+    for name in ("stretch_block.step", "chamfer_hole.step", "slant_disc.step"):
+        part, = added(tool("open_files", paths=[os.path.abspath(os.path.join(fixtures, name))])[0])
+        faces, _ = tool("list_flat_faces", part=part)
+        top = max((f for f in faces["faces"] if f["normal"][2] > 0.999), key=lambda f: f["center"][2])
+        part, = added(tool("edit_step_part", part=part, faces={top["id"]: 3})[0])
+        stretched.append(part)
+    checks, _ = tool("check", parts=[corners, tapered, *stretched])
+    check("  mitred corners, the taper and the stretched parts are valid solids", all(x["valid"] for x in checks["checks"]), checks)
+    tool("delete", parts=[corners, tapered, *stretched])
+
     # pictures, files, projects
     _, raw = tool("screenshot", view="home")
     img = [c for c in raw["content"] if c["type"] == "image"]
@@ -147,6 +212,9 @@ try:
     tool("open_project", path=os.path.join(tmp, "test.3dtools"))
     after = sorted(p["name"] for p in tool("get_scene")[0]["parts"])
     check("  the project reopens the same", before == after, (before, after))
+    again, _ = tool("edit_step_part", part="box_with_hole", fineness=0.01)
+    check("  the STEP file came back with the project", isinstance(again, dict) and len(again.get("added", [])) == 1, again)
+    tool("save_project")
 
     # closing, and opening again on the next call
     tool("close_editor")

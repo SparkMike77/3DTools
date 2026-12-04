@@ -1,0 +1,13 @@
+[package]
+name = "steptest"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+truck-stepio = { git = "https://github.com/ricosjp/truck", rev = "94a20886be28286c4567a59d6c482d8bdfee8837" }
+truck-meshalgo = { git = "https://github.com/ricosjp/truck", rev = "94a20886be28286c4567a59d6c482d8bdfee8837" }
+truck-topology = { git = "https://github.com/ricosjp/truck", rev = "94a20886be28286c4567a59d6c482d8bdfee8837" }
+truck-assembly = { git = "https://github.com/ricosjp/truck", rev = "94a20886be28286c4567a59d6c482d8bdfee8837" }
+truck-polymesh = { git = "https://github.com/ricosjp/truck", rev = "94a20886be28286c4567a59d6c482d8bdfee8837" }
+stepmesh = "=0.1.0"
+ruststep = "=0.4.0"

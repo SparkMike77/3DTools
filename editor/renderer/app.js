@@ -473,7 +473,10 @@ async function openFiles(paths) {
       const objects = await engine.run(`Opening ${name}`, 'open', { path });
       const notes = objects[0]?.notes;
       if (notes) toast(`${name}: ${notes.join(', ')}`, { ms: 9000 });
+      const source = objects[0]?.step_source;
+      if (source) { stepSources.set(source.key, source.data); objects[0].step_source = undefined; }
       const parts = objects.map((o) => Part.fromEngine(o, { matrix: translation(...o.center) }));
+      if (source && parts.length > 1) { const g = ++nextGroup; parts.forEach((p) => { p.group = g; }); }   // an assembly moves as one
       if (keepOnPlate) placeOnPlate(parts);
       parts.forEach(addToScene);
       added.push(...parts);
@@ -865,7 +868,7 @@ function showGenerator(kind, { path = null, editing = null, makerId = null } = {
   gen.path = path;
   gen.editing = editing;
   const r = editing?.recipe;
-  const title = { text: 'Text', image: 'Picture', svg: 'SVG', shape: SHAPE_NAMES[r?.shape], gear: 'Gear', thread: 'Bolt / nut / thread', maker: makers.byId.get(gen.makerId)?.name }[kind];
+  const title = { text: 'Text', image: 'Picture', svg: 'SVG', shape: SHAPE_NAMES[r?.shape], gear: 'Gear', thread: 'Bolt / nut / thread', maker: makers.byId.get(gen.makerId)?.name, step: 'STEP part' }[kind];
   $('#gen-title').textContent = editing && editing.name !== title ? `${title}: ${editing.name}` : title;
   for (const b of $$('.gen-body')) b.hidden = b.dataset.kind !== kind;
   $('#gen-apply').textContent = editing ? 'Update' : 'Add';
@@ -894,6 +897,8 @@ function showGenerator(kind, { path = null, editing = null, makerId = null } = {
     for (const [k, v] of Object.entries(r)) if ($(`#sh-${k}`)) $(`#sh-${k}`).value = fmt(v);
   } else if (kind === 'maker') {
     showMaker(gen.makerId, editing);
+  } else if (kind === 'step') {
+    showStepPart(editing);
   } else if (kind === 'image') {
     $('#i-file').textContent = path.split(/[\\/]/).pop();
     if (r) {
@@ -912,7 +917,7 @@ function showGenerator(kind, { path = null, editing = null, makerId = null } = {
   if (kind === 'text') { $('#t-text').focus(); $('#t-text').select(); }
 }
 
-function hideGenerator() { $('#gen-dialog').hidden = true; gen.editing = null; }
+function hideGenerator() { stopFacePick(); $('#gen-dialog').hidden = true; gen.editing = null; }
 
 function setAlign(align) {
   for (const b of $$('#t-align button')) b.classList.toggle('on', b.dataset.align === align);
@@ -1002,6 +1007,7 @@ async function applySvgOutline(args, label, old) {
 
 async function applyGenerator() {
   if (gen.kind === 'maker') return applyMaker();
+  if (gen.kind === 'step') return applyStepPart();
   let cmd, args, label;
   try { [cmd, args, label] = generatorRequest(); } catch (err) { fail(err); return; }
   const old = gen.editing;
@@ -1048,6 +1054,252 @@ function editRecipe(part) {
   const r = part.recipe;
   if (!r) return;
   showGenerator(r.kind, { path: r.path || null, editing: part });
+}
+
+// --- STEP parts: meshed again from the file's exact surfaces; holes, rounded edges and flat faces changed
+
+/** The STEP files parts came from, by key: base64 of the file, kept with the project so a part
+ * can be meshed again from its exact surfaces. */
+const stepSources = new Map();
+
+/** "Ø4 · through · countersunk Ø8": a hole as the dialog lists it. */
+function holeText(h) {
+  const ends = (h.ends || []).map((e) => (e.kind === 'countersink' ? `countersunk Ø${fmt(e.diameter)}`
+    : e.kind === 'drill point' ? (e.tip > 0 ? `${fmt(e.angle)}° point to Ø${fmt(e.tip)}` : `${fmt(e.angle)}° drill point`) : null)).filter(Boolean);
+  return [`Ø${fmt(h.diameter)}`, h.through ? 'through' : `${fmt(h.depth)} deep`, ...ends].join(' · ');
+}
+
+/** "R3 · 8 outside edges meeting at 4 rounded corners": a set of rounds as the dialog lists it. */
+function roundText(f) {
+  const size = f.variable ? `R${fmt(f.variable[0])}–${fmt(f.variable[1])} variable` : `R${fmt(f.radius)}`;
+  const side = f.convex ? 'outside' : 'inside';
+  if (f.kind === 'ring') return `${size} · ${side} round a Ø${fmt(f.diameter)} edge`;
+  const along = f.toward ? ` along ${f.toward.replace('-', '−')}` : '';
+  const corners = f.members > 1 ? ' · meets rounded corners' : '';
+  return `${size} · ${f.convex ? 'outside edge' : 'inside corner'} · ${fmt(f.length)} long${along}${corners}`;
+}
+
+const AXIS_NAMES = [[[1, 0, 0], '+X'], [[-1, 0, 0], '−X'], [[0, 1, 0], '+Y'], [[0, -1, 0], '−Y'], [[0, 0, 1], '+Z'], [[0, 0, -1], '−Z']];
+function faceText(f) {
+  const facing = AXIS_NAMES.find(([v]) => v[0] * f.normal[0] + v[1] * f.normal[1] + v[2] * f.normal[2] > 0.999)?.[1];
+  return `Flat face · ${fmt(Math.round(f.area))} mm²${facing ? ` · facing ${facing} in the file` : ''}`;
+}
+
+/** One row of a STEP list: `text`, and a number input holding `value` for item `id` (`file`: its
+ * value in the file, to show it changed); disabled with `why` when it cannot change. */
+function stepRow(text, id, value, file, { why = null, title = '', min = 0, max = null, step = 0.05 } = {}) {
+  const row = document.createElement('div');
+  row.className = 'hole';
+  const label = document.createElement('span');
+  label.textContent = text;
+  const input = document.createElement('input');
+  Object.assign(input, { type: 'number', step, value: fmt(value) });
+  if (min !== null) input.min = min;
+  if (max !== null) input.max = max;
+  input.dataset.id = id;
+  input.dataset.file = file;
+  input.disabled = !!why;
+  row.title = why || title;
+  const mark = () => row.classList.toggle('changed', Math.abs(parseFloat(input.value) - file) > 1e-9);
+  input.addEventListener('input', mark);
+  mark();
+  row.append(label, input);
+  return row;
+}
+
+function showStepPart(part) {
+  const r = part.recipe;
+  stopFacePick();
+  $('#st-file').textContent = `From ${r.file}${r.of > 1 ? `, solid ${r.solid + 1} of ${r.of}` : ''}.`
+    + (stepSources.has(r.source) ? '' : ' The file is not in this project any more, so this part cannot change.');
+  $('#st-fineness').value = r.fineness;
+  const found = r.found || [];
+  $('#st-hole-tools').hidden = !found.some((h) => h.resizable);
+  $('#st-holes').replaceChildren(...found.map((h) => stepRow(holeText(h), h.id, r.holes?.[h.id] ?? h.diameter, h.diameter, {
+    title: `In the file: Ø${fmt(h.diameter)} mm. 0 fills it in.`,
+    why: h.resizable ? null : 'This hole cannot be resized here: an end of it is slanted, curved or something else 3DTools cannot rebuild.',
+  })));
+  $('#st-note').textContent = found.length ? `${found.length} round hole${found.length > 1 ? 's' : ''} found.` : 'No round holes found.';
+  const rounds = r.rounds || [];
+  $('#st-rounds-note').hidden = !rounds.length;
+  $('#st-rounds').replaceChildren(...rounds.map((f) => {
+    const now = r.fillets?.[f.id];
+    const [a, b] = Array.isArray(now) ? now : [now, now];
+    const row = stepRow(roundText(f), f.id, a ?? (f.variable ? NaN : f.radius), f.variable ? NaN : f.radius, {
+      max: f.max_radius, step: 0.25,
+      title: (f.variable ? `Its radius changes along it (R${fmt(f.variable[0])} to R${fmt(f.variable[1])}); a radius here makes it one radius all along, or two a straight taper. `
+        : `In the file: R${fmt(f.radius)} mm. `) + `At most R${fmt(f.max_radius ?? 0)} fits. 0 makes the edge sharp.`
+        + (f.members > 1 ? ' Where it meets other rounds at a corner, the corner is rebuilt with them: a ball where three of one radius meet, mitred otherwise.' : '')
+        + (f.taper ? ` A second radius makes it taper to that one at its ${(f.toward || '').replace('-', '−')} end.` : ''),
+      why: f.resizable ? null : 'This rounded edge cannot be resized here: an end of it meets something other than a flat face square to it or a rounded corner of three rounds.',
+    });
+    const input = row.querySelector('input');
+    if (f.variable && now === undefined) { input.value = ''; input.placeholder = `${fmt(f.variable[0])}–${fmt(f.variable[1])}`; }
+    if (f.taper && f.resizable) {
+      // the radius at its far end: blank (or the same) keeps it one radius all along
+      const end = document.createElement('input');
+      Object.assign(end, { type: 'number', step: 0.25, min: 0, placeholder: 'to', title: `Taper: the radius at its ${(f.toward || 'far').replace('-', '−')} end (blank: the same all along)` });
+      if (f.max_radius != null) end.max = f.max_radius;
+      if (b !== undefined && b !== a) end.value = fmt(b);
+      end.className = 'taper';
+      input.after(end);
+      const mark = () => row.classList.toggle('changed', end.value !== '' || Math.abs(parseFloat(input.value) - f.radius) > 1e-9);
+      end.addEventListener('input', mark);
+      input.addEventListener('input', mark);
+      mark();
+    }
+    return row;
+  }));
+  $('#st-stretch').checked = r.stretch !== false;
+  stepFaceRows(r.faces || {}, r.face_info || {});
+}
+
+/** The rows of the faces moved (or picked to move): {id: mm}, with what each face is. */
+function stepFaceRows(moves, info) {
+  $('#st-faces').replaceChildren(...Object.entries(moves).map(([id, d]) => {
+    const row = stepRow(info[id] ? faceText(info[id]) : `Flat face ${id}`, id, d, 0, { min: null, step: 0.5, title: 'mm out along the face (negative: in). 0 puts it back.' });
+    row.dataset.info = JSON.stringify(info[id] || null);
+    return row;
+  }));
+}
+
+let facePicking = false;
+
+function stopFacePick() {
+  if (!facePicking) return;
+  facePicking = false;
+  vp.cancelPickSurface();
+  $('#pick-hint').hidden = true;
+}
+
+/** Click a flat face of the part being edited: it joins the list, to move. */
+function startFacePick() {
+  const part = gen.editing;
+  if (!part || part.recipe?.kind !== 'step') return;
+  const source = stepSources.get(part.recipe.source);
+  if (!source) { fail(new Error('This part’s STEP file is not in this project any more')); return; }
+  facePicking = true;
+  showPickHint('Click a flat face of the part to push or pull it. Esc cancels.');
+  vp.pickSurface(sceneParts.filter((p) => p !== part), async (hit) => {
+    facePicking = false;
+    $('#pick-hint').hidden = true;
+    if (hit.part !== part) return;
+    // into the file's coordinates: undo the part's placement, put back its centre
+    const inv = part.mesh.matrix.clone().invert();
+    const local = hit.point.clone().applyMatrix4(inv);
+    const point = [local.x + part.genCenter[0], local.y + part.genCenter[1], local.z + part.genCenter[2]];
+    const n = hit.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(inv)).normalize();
+    const moves = currentFaceMoves();
+    try {
+      const face = await engine.run('Finding the face', 'step_face_at', {
+        source, solid: part.recipe.solid, file: part.recipe.file, point, normal: n.toArray(), faces: moves,
+      });
+      const info = { ...(part.recipe.face_info || {}), ...faceInfoFromRows(), [face.id]: face };
+      if (!(face.id in moves)) moves[face.id] = 0;
+      stepFaceRows(moves, info);
+      $(`#st-faces input[data-id="${face.id}"]`)?.focus();
+    } catch (err) { fail(err); }
+  });
+}
+$('#st-pick-face').addEventListener('click', startFacePick);
+
+function currentFaceMoves() {
+  const out = {};
+  for (const input of document.querySelectorAll('#st-faces input')) {
+    const d = parseFloat(input.value);
+    out[input.dataset.id] = Number.isFinite(d) ? d : 0;
+  }
+  return out;
+}
+
+function faceInfoFromRows() {
+  const out = {};
+  for (const row of document.querySelectorAll('#st-faces .hole')) {
+    const info = JSON.parse(row.dataset.info || 'null');
+    if (info) out[info.id] = info;
+  }
+  return out;
+}
+
+function setEveryHole(offset) {
+  for (const input of document.querySelectorAll('#st-holes input:not(:disabled)')) {
+    input.value = fmt(Math.max(0, parseFloat(input.dataset.file) + offset));
+    input.dispatchEvent(new Event('input'));
+  }
+}
+$('#st-all-apply').addEventListener('click', () => setEveryHole(parseFloat($('#st-all').value) || 0));
+$('#st-reset').addEventListener('click', () => setEveryHole(0));
+
+/** {id: value} of a list's inputs that differ from the file (or are kept: faces at 0 drop out). */
+function changedValues(list, what) {
+  const out = {};
+  for (const input of document.querySelectorAll(`${list} input:not(:disabled)`)) {
+    if (input.value === '' && input.placeholder) continue; // a variable round left as it is
+    const v = parseFloat(input.value);
+    if (!Number.isFinite(v)) throw new Error(`Enter a number for every ${what}`);
+    const file = parseFloat(input.dataset.file);
+    if (!Number.isFinite(file) || Math.abs(v - file) > 1e-9) out[input.dataset.id] = v;
+  }
+  return out;
+}
+
+/** The rounds' radii changed in the dialog: {id: radius, or [from, to] for a taper}. */
+function roundValues() {
+  const out = {};
+  for (const row of document.querySelectorAll('#st-rounds .hole')) {
+    const [input, end] = row.querySelectorAll('input');
+    if (input.disabled || (input.value === '' && input.placeholder && !end?.value)) continue;
+    const v = parseFloat(input.value);
+    if (!Number.isFinite(v)) throw new Error('Enter a number for every rounded edge');
+    const to = end && end.value !== '' ? parseFloat(end.value) : v;
+    if (!Number.isFinite(to)) throw new Error('Enter a number (or nothing) for every taper');
+    const file = parseFloat(input.dataset.file);
+    if (Math.abs(to - v) > 1e-9) out[input.dataset.id] = [v, to];
+    else if (!Number.isFinite(file) || Math.abs(v - file) > 1e-9) out[input.dataset.id] = v;
+  }
+  return out;
+}
+
+async function applyStepPart() {
+  const old = gen.editing;
+  if (!old || !sceneParts.includes(old)) return;
+  stopFacePick();
+  let holes, fillets, faces;
+  try {
+    holes = changedValues('#st-holes', 'hole');
+    fillets = roundValues();
+    faces = changedValues('#st-faces', 'face');
+  } catch (err) { fail(err); return; }
+  const faceInfo = { ...(old.recipe.face_info || {}), ...faceInfoFromRows() };
+  const part = await remakeStep(old, { fineness: num('#st-fineness'), holes, fillets, faces, faceInfo, stretch: $('#st-stretch').checked });
+  if (part) { gen.editing = part; showStepPart(part); }
+}
+
+/** STEP part `old` meshed again from its file, in its place: `fineness` (mm), `holes` ({id:
+ * diameter}), `fillets` ({id: radius}), `faces` ({id: mm out}); anything not given as in the
+ * file. `faceInfo` describes the faces, for the dialog. The new part; none on failure. */
+async function remakeStep(old, { fineness, holes = {}, fillets = {}, faces = {}, faceInfo = null, stretch = old.recipe.stretch !== false }) {
+  const r = old.recipe;
+  const source = stepSources.get(r.source);
+  return editOp(async () => {
+    if (!source) throw new Error(`${old.name}: its STEP file is not in this project any more; open the file again`);
+    if (!(fineness > 0 && fineness <= 10)) throw new Error('Fineness: between 0 and 10 mm');
+    const res = await engine.run(`Updating ${old.name}`, 'step_part', { source, solid: r.solid, fineness, holes, fillets, faces, stretch, file: r.file, name: old.name });
+    res.recipe.of = r.of;
+    const info = faceInfo || r.face_info || {};
+    res.recipe.face_info = Object.fromEntries(Object.keys(res.recipe.faces).filter((id) => info[id]).map((id) => [id, info[id]]));
+    const [x0, y0, z0] = old.genCenter;
+    const m = old.mesh.matrix.clone().multiply(translation(-x0, -y0, -z0)).multiply(translation(...res.center));
+    const part = Part.fromEngine(res, { matrix: m, color: old.color });
+    Object.assign(part, { group: old.group, hidden: old.hidden, transparent: old.transparent, locked: old.locked });
+    part.applyLook();
+    doCmd(replaceCmd(`Edit ${old.name}`, [old], [part]));
+    checkHealth([part]);
+    const n = (o) => Object.keys(o).length;
+    const said = [[n(holes), 'hole'], [n(fillets), 'rounded edge'], [n(faces), 'face']].filter(([k]) => k).map(([k, w]) => `${k} ${w}${k > 1 ? 's' : ''}`);
+    toast(`${part.name}: ${part.triangles.toLocaleString()} triangles${said.length ? `, ${said.join(', ')} changed` : ''}`);
+    return part;
+  });
 }
 
 // --- makers: parametric parts, their settings described by the engine ------------------
@@ -2409,7 +2661,12 @@ function projectData() {
     if (p.placement && sceneParts.includes(p.placement.target)) e.placement = { ...p.placement, target: sceneParts.indexOf(p.placement.target) };
     return e;
   });
-  return { format: '3dtools-project', version: 2, plate: vp.plateSize, parts, meshes };
+  const steps = {};
+  for (const p of sceneParts) {
+    const key = p.recipe?.kind === 'step' ? p.recipe.source : null;
+    if (key && stepSources.has(key)) steps[key] = stepSources.get(key);
+  }
+  return { format: '3dtools-project', version: 2, plate: vp.plateSize, parts, meshes, ...(Object.keys(steps).length ? { steps } : {}) };
 }
 
 const hostError = (err) => new Error(String(err?.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
@@ -2479,6 +2736,7 @@ async function openProject(file) {
 async function loadProject(file) {
   let data;
   try { data = await host.readProject(file); } catch (err) { throw hostError(err); }
+  for (const [key, bytes] of Object.entries(data.steps || {})) stepSources.set(key, bytes);
   const meshes = [];
   for (const [i, m] of data.meshes.entries()) {
     const r = await engine.run(`Loading ${baseName(file)} (${i + 1}/${data.meshes.length})`, 'put', { vertices: m.exact ?? m.vertices, triangles: m.triangles });
@@ -2810,7 +3068,7 @@ function refresh() {
   const one = n === 1 ? selection[0] : null;
   $('#edit-recipe').hidden = !one?.recipe;
   $('#picture-actions').hidden = one?.recipe?.mode !== 'plate';
-  if (one?.recipe) $('#edit-recipe').textContent = { text: 'Edit text…', image: 'Edit picture settings…', svg: 'Edit SVG settings…', shape: 'Edit shape…', gear: 'Edit gear…', thread: 'Edit thread…', maker: `Edit ${makers.byId.get(one.recipe.maker)?.name || 'settings'}…` }[one.recipe.kind];
+  if (one?.recipe) $('#edit-recipe').textContent = { text: 'Edit text…', image: 'Edit picture settings…', svg: 'Edit SVG settings…', shape: 'Edit shape…', gear: 'Edit gear…', thread: 'Edit thread…', maker: `Edit ${makers.byId.get(one.recipe.maker)?.name || 'settings'}…`, step: 'Edit STEP part…' }[one.recipe.kind];
   const placed = one?.placement && sceneParts.includes(one.placement.target) ? one.placement : null;
   $('#apply-place').hidden = !placed;
   if (placed) $('#apply-place').textContent = `${placed.mode === 'engrave' ? 'Cut into' : 'Merge into'} ${placed.target.name}`;
@@ -3414,7 +3672,7 @@ const view = $('#viewport');
 host.onFileDrop((type, all) => {
   view.classList.toggle('drop-target', type === 'enter' || type === 'over');
   if (type !== 'drop') return;
-  const models = all.filter((p) => /\.(stl|3mf|obj|3dtools)$/i.test(p));
+  const models = all.filter((p) => /\.(stl|3mf|obj|step|stp|3dtools)$/i.test(p));
   const picture = all.find((p) => /\.(png|jpe?g|bmp|gif|webp|tiff?|svg)$/i.test(p));
   if (models.length) openFiles(models);
   else if (picture && !$('#trace-dialog').hidden) inspectState.chooseTracePicture(picture);
@@ -3465,7 +3723,7 @@ setupAgent({
   get parts() { return sceneParts; }, get selection() { return selection; }, get editing() { return editing > 0; },
   get keepOnPlate() { return keepOnPlate; },
   setSelection, refresh, doCmd, replaceCmd, transformCmd, transformSelection, translation, about, selectionBox, settle,
-  placeOnPlate, checkHealth, copyPart, regroup, editOp, openFiles, combine, repair, simplify, separate, hull,
+  placeOnPlate, checkHealth, copyPart, regroup, editOp, openFiles, combine, repair, simplify, separate, hull, remakeStep, stepSource: (key) => stepSources.get(key),
   saveProject, loadProject, resetScene,
 });
 // Once the page is up: work a crashed editor left unsaved is offered back, then the files the
