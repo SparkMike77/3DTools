@@ -17,7 +17,9 @@ the first tool call opens it. Sizes are millimetres; the build plate's centre is
 named by id (a number from get_scene or a tool's result) or by exact name. Start with get_scene; screenshot shows \
 the view. Make parts with add_shape or a maker (list_makers, describe_maker, make), place them with move, rotate, \
 scale; combine them (union, subtract, intersect), cut, repair, check; then export a .3mf or .stl for the slicer, \
-or save_project. Every change is one Undo step.";
+or save_project. Every change is one Undo step. Parts opened from STEP files keep their exact shape: list_holes \
+shows their round holes, list_rounded_edges their fillets, list_flat_faces their flat faces; edit_step_part \
+meshes them again, resizes holes and fillets and pushes or pulls faces.";
 
 pub fn tools() -> Vec<Value> {
     serde_json::from_str(TOOLS).expect("agent_tools.json is valid JSON")

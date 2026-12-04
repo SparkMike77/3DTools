@@ -29,9 +29,10 @@ makers = { path = "../makers" }
 fonts = { path = "../fonts" }
 pictures = { path = "../pictures" }
 svgfile = { path = "../svgfile" }
+stepfile = { path = "../stepfile" }
+flat = { path = "../flat" }
 serde_json = { version = "1", features = ["float_roundtrip"] }  # exact: the app hands back the numbers it was given
 
 [dev-dependencies]
-flat = { path = "../flat" }
 png = "0.18"
 zip = { version = "9.7", default-features = false }

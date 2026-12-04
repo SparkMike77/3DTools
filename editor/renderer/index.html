@@ -352,6 +352,27 @@
           <div id="mk-fields"></div>
         </div>
 
+        <div class="gen-body" data-kind="step">
+          <p class="muted small" id="st-file"></p>
+          <label class="field" title="How closely the mesh follows the exact surfaces in the STEP file: smaller is smoother and has more triangles">Fineness (mm) <input id="st-fineness" type="number" min="0.001" max="10" step="0.01" value="0.02"></label>
+          <div id="st-hole-tools">
+            <p class="muted small">Round holes: the diameter to print. Holes often print a little small; make them bigger here.</p>
+            <div class="row">
+              <label class="field" title="Change every hole that can be resized by this much (negative: smaller)">Every hole ± (mm) <input id="st-all" type="number" step="0.05" value="0.2"></label>
+              <button id="st-all-apply" title="Set every resizable hole to its size in the file plus this">Set</button>
+              <button id="st-reset" title="Every hole back to its size in the file">Reset</button>
+            </div>
+          </div>
+          <div id="st-holes" class="st-list"></div>
+          <p class="muted small" id="st-note"></p>
+          <p class="muted small" id="st-rounds-note">Rounded edges: the radius (0 makes the edge sharp).</p>
+          <div id="st-rounds" class="st-list"></div>
+          <p class="muted small">Flat faces: move one out (+) or in (−), square to it.</p>
+          <label class="field" title="On: the faces beside it are extended or cut back and rounds along it move with it, as CAD does. Off: only its own outline moves (as in SketchUp), for faces whose neighbours cannot be stretched"><input id="st-stretch" type="checkbox" checked> Stretch the faces beside it</label>
+          <div class="row"><button id="st-pick-face" title="Click a flat face of this part to push or pull it">Pick a face…</button></div>
+          <div id="st-faces" class="st-list"></div>
+        </div>
+
         <div class="row"><button id="gen-apply" class="primary">Add</button></div>
       </div>
       <div id="views">

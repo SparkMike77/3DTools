@@ -14,7 +14,7 @@
   },
   {
     "name": "open_files",
-    "description": "Open STL, 3MF or OBJ files (absolute paths) and add their objects to the scene. Each object becomes a part; with 'Keep objects on the plate' on (the default) they are set down on the plate side by side. Use open_project for .3dtools projects.",
+    "description": "Open STL, 3MF, OBJ or STEP (.step/.stp, from CAD) files (absolute paths) and add their objects to the scene. Each object becomes a part (a STEP file's solids are meshed from their exact surfaces, within 0.02 mm); with 'Keep objects on the plate' on (the default) they are set down on the plate side by side. Use open_project for .3dtools projects.",
     "inputSchema": {"type": "object", "properties": {
       "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1}
     }, "required": ["paths"], "additionalProperties": false}
@@ -70,6 +70,41 @@
     "inputSchema": {"type": "object", "properties": {
       "maker": {"type": "string", "description": "The maker id from list_makers."}
     }, "required": ["maker"], "additionalProperties": false}
+  },
+  {
+    "name": "list_holes",
+    "description": "A part opened from a STEP file: the round holes found in its exact geometry (id, diameter in the file, the diameter it is printed at now, depth, whether it goes through, its ends: open, flat bottom, countersink with its diameter, drill point with its angle, or other; whether it can be resized: no 'other' end), and its mesh fineness.",
+    "inputSchema": {"type": "object", "properties": {
+      "part": {"description": "The part: its id or name."}
+    }, "required": ["part"], "additionalProperties": false}
+  },
+  {
+    "name": "list_rounded_edges",
+    "description": "A part opened from a STEP file: its rounded edges (fillets), one entry each: id, kind (straight, ring: round a circular edge, variable: its radius changes along it), radius (a variable round: its range), the radius now, outside edge or inside corner, length, the axis it runs along, whether it meets other rounds at rounded corners (and its set), whether it can taper, whether it can be resized and the largest radius that fits.",
+    "inputSchema": {"type": "object", "properties": {
+      "part": {"description": "The part: its id or name."}
+    }, "required": ["part"], "additionalProperties": false}
+  },
+  {
+    "name": "list_flat_faces",
+    "description": "A part opened from a STEP file: its flat faces (largest first, at most 'limit', default 40): id, area (mm²), outward normal and centre in the scene as the part stands now, and how far it is moved now. Move them with edit_step_part 'faces'.",
+    "inputSchema": {"type": "object", "properties": {
+      "part": {"description": "The part: its id or name."},
+      "limit": {"type": "integer", "minimum": 1}
+    }, "required": ["part"], "additionalProperties": false}
+  },
+  {
+    "name": "edit_step_part",
+    "description": "Change a part opened from a STEP file, rebuilt from its exact surfaces in its place: 'fineness' (mm, how closely the mesh follows the true surfaces; 0.02 when opened); 'holes' sets diameters by hole id (list_holes; 0 fills a hole; a countersink stays, a drill point keeps its angle); 'every_hole' sets every resizable hole to its file diameter plus this many mm, before 'holes'; 'fillets' sets rounded edges' radii by id (list_rounded_edges): a number, or [from, to] for a straight taper along the axis it runs along (rounds with can_taper); rounds meeting at a corner may differ (the corner is rebuilt: a ball where three of one radius meet, mitred otherwise); a variable round becomes one radius or a taper; 0 makes the edge sharp; 'faces' moves flat faces by id (list_flat_faces) this many mm out along their normal (negative: in; 0: back); with 'stretch' (default true) the faces beside each are extended or cut back and rounds along it move with it, as CAD does; false sweeps only its own outline (for faces whose neighbours cannot be stretched). Anything not mentioned stays as it is now.",
+    "inputSchema": {"type": "object", "properties": {
+      "part": {"description": "The part: its id or name."},
+      "fineness": {"type": "number", "exclusiveMinimum": 0, "maximum": 10},
+      "holes": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}},
+      "every_hole": {"type": "number"},
+      "fillets": {"type": "object", "additionalProperties": {"oneOf": [{"type": "number", "minimum": 0}, {"type": "array", "items": {"type": "number", "minimum": 0}, "minItems": 2, "maxItems": 2}]}},
+      "faces": {"type": "object", "additionalProperties": {"type": "number"}},
+      "stretch": {"type": "boolean"}
+    }, "required": ["part"], "additionalProperties": false}
   },
   {
     "name": "make",

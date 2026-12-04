@@ -33,6 +33,11 @@ Python output before that was removed.
 - **`texture`**, **`headscan`**, **`makers`**, **`fonts`**, **`pictures`**, **`svgfile`**,
   **`meshio`** (STL / 3MF / OBJ), **`spatial`** (k-d tree, graphs, convex hulls, the harmonic
   fill), **`fixedhash`** (hash maps with a fixed seed, so every run gives the same result).
+- **`stepfile`**: STEP files (ISO 10303-21): the B-rep solids decoded and meshed watertight
+  from their exact surfaces, assemblies and units applied. Began as stepmesh 0.1.0 (MIT, its
+  notice in `LICENSE-MIT`); 3DTools replaced its spade dependency with its own constrained
+  Delaunay triangulation (`src/mesh/cdt.rs`, on `robust` only), lets edges lie up to 0.05 mm
+  off their faces (real files do: `gap_tolerance`), reads tessellated solids, and reports progress.
 - **`sidecar`**: the engine process: the editor's commands as JSON lines on stdin / stdout, the
   meshes it works on held there, and a memory limit (a Windows job object). Its `tests/` drive it
   the way the editor does. Also a program of its own, `tools3d-sidecar`.

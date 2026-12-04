@@ -23,6 +23,13 @@ export function setupAgent(ed) {
 
   // --- naming parts -------------------------------------------------------------------------
 
+  /** A part opened from a STEP file, or a clear error. */
+  function stepPart(ref) {
+    const p = find(ref);
+    if (p.recipe?.kind !== 'step') throw new Error(`${p.name} was not opened from a STEP file`);
+    return p;
+  }
+
   function find(ref) {
     const parts = ed.parts;
     if (typeof ref === 'number' || /^\d+$/.test(ref)) {
@@ -65,6 +72,7 @@ export function setupAgent(ed) {
     });
     if (!p.sketch) out.health = p.health ? (p.health.valid ? 'valid' : p.health.summary) : 'not checked yet';
     if (p.recipe?.kind === 'maker') out.maker = p.recipe.maker;
+    if (p.recipe?.kind === 'step') out.step = { file: p.recipe.file, holes: (p.recipe.found || []).length, rounded_edges: (p.recipe.rounds || []).length };
     for (const k of ['hidden', 'locked', 'group']) if (p[k]) out[k] = p[k];
     return out;
   }
@@ -193,6 +201,94 @@ export function setupAgent(ed) {
     describe_maker: async ({ maker: id }) => {
       const m = await maker(id);
       return { id: m.id, name: m.name, group: m.group, help: m.help, parts: m.parts, settings: m.params };
+    },
+
+    list_holes: ({ part }) => {
+      const p = stepPart(part);
+      const r = p.recipe;
+      return {
+        part: p.uid, file: r.file, fineness: r.fineness,
+        holes: (r.found || []).map((h) => ({
+          id: h.id, diameter: h.diameter, printed: r.holes?.[h.id] ?? h.diameter, depth: r3(h.depth),
+          through: h.through, ends: h.ends, resizable: h.resizable,
+        })),
+      };
+    },
+
+    list_rounded_edges: ({ part }) => {
+      const p = stepPart(part);
+      const r = p.recipe;
+      return {
+        part: p.uid,
+        rounded_edges: (r.rounds || []).map((f) => {
+          const e = {
+            id: f.id, kind: f.kind, radius: f.variable ? f.variable : f.radius,
+            now: r.fillets?.[f.id] ?? (f.variable ? 'variable' : f.radius), side: f.convex ? 'outside edge' : 'inside corner',
+            length: r3(f.length), resizable: f.resizable, max_radius: f.max_radius,
+          };
+          if (f.toward) e.along = f.toward;
+          if (f.members > 1) Object.assign(e, { set: f.group, meets_corners: true });
+          if (f.taper) e.can_taper = true;
+          return e;
+        }),
+      };
+    },
+
+    list_flat_faces: async ({ part, limit = 40 }) => {
+      const p = stepPart(part);
+      const r = p.recipe;
+      const source = ed.stepSource(r.source);
+      const faces = await ed.engine.run('Listing the flat faces', 'step_faces', { source, solid: r.solid, file: r.file });
+      // into the scene: the part's placement, after its centre
+      const [x0, y0, z0] = p.genCenter;
+      const m = p.mesh.matrix.clone().multiply(ed.translation(-x0, -y0, -z0));
+      const nm = new THREE.Matrix3().getNormalMatrix(m);
+      return {
+        part: p.uid,
+        count: faces.length,
+        faces: faces.slice(0, limit).map((f) => ({
+          id: f.id, area: r3(f.area), moved: r.faces?.[f.id] ?? 0,
+          normal: vec(new THREE.Vector3(...f.normal).applyMatrix3(nm).normalize().toArray()),
+          center: vec(new THREE.Vector3(...f.center).applyMatrix4(m).toArray()),
+        })),
+      };
+    },
+
+    edit_step_part: async ({ part, fineness, holes = {}, every_hole, fillets = {}, faces = {}, stretch }) => {
+      const p = stepPart(part);
+      const r = p.recipe;
+      const found = new Map((r.found || []).map((h) => [h.id, h]));
+      const sizes = { ...r.holes };
+      if (every_hole !== undefined) {
+        for (const h of found.values()) if (h.resizable) sizes[h.id] = Math.max(0, h.diameter + every_hole);
+      }
+      for (const [id, d] of Object.entries(holes)) {
+        const h = found.get(String(id));
+        if (!h) throw new Error(`${p.name} has no hole ${id}; list_holes lists them`);
+        if (!h.resizable && Math.abs(d - h.diameter) > 1e-9) throw new Error(`hole ${id} cannot be resized: an end of it is not flat and square to it`);
+        sizes[h.id] = d;
+      }
+      for (const [id, d] of Object.entries(sizes)) if (Math.abs(d - (found.get(id)?.diameter ?? NaN)) <= 1e-9) delete sizes[id];
+      const rounds = new Map((r.rounds || []).map((f) => [f.id, f]));
+      const radii = { ...r.fillets };
+      for (const [id, rad] of Object.entries(fillets)) {
+        const f = rounds.get(String(id));
+        if (!f) throw new Error(`${p.name} has no rounded edge ${id}; list_rounded_edges lists them`);
+        if (Array.isArray(rad) && !(rad.length === 2 && f.taper)) {
+          throw new Error(`rounded edge ${id}: ${f.taper ? 'a taper is [from, to]' : 'only a straight round between two flat ends can taper'}`);
+        }
+        radii[f.id] = Array.isArray(rad) && Math.abs(rad[0] - rad[1]) <= 1e-9 ? rad[0] : rad;
+      }
+      for (const [id, rad] of Object.entries(radii)) {
+        const f = rounds.get(id);
+        if (f && !f.variable && !Array.isArray(rad) && Math.abs(rad - f.radius) <= 1e-9) delete radii[id];
+      }
+      const moves = { ...r.faces, ...Object.fromEntries(Object.entries(faces).map(([id, d]) => [String(id), d])) };
+      for (const [id, d] of Object.entries(moves)) if (d === 0) delete moves[id];
+      if (fineness === undefined && every_hole === undefined && ![holes, fillets, faces].some((o) => Object.keys(o).length)) {
+        throw new Error("give 'fineness', 'holes', 'every_hole', 'fillets' or 'faces'");
+      }
+      await ed.remakeStep(p, { fineness: fineness ?? r.fineness, holes: sizes, fillets: radii, faces: moves, stretch: stretch ?? r.stretch !== false });
     },
 
     make: async ({ maker: id, settings = {}, update }) => {
@@ -405,7 +501,7 @@ export function setupAgent(ed) {
   let closing = false;
 
   // Tools that only look: no "nothing changed" note for these.
-  const LOOKS = new Set(['get_scene', 'screenshot', 'list_makers', 'describe_maker', 'check', 'export', 'select', 'save_project', 'close_editor']);
+  const LOOKS = new Set(['get_scene', 'screenshot', 'list_makers', 'describe_maker', 'list_holes', 'list_rounded_edges', 'list_flat_faces', 'check', 'export', 'select', 'save_project', 'close_editor']);
 
   async function run(tool, args) {
     const fn = tools[tool];

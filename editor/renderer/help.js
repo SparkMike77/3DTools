@@ -9,9 +9,30 @@ const TOPICS = [
   {
     title: 'Add another object to what is already open',
     body: `
-      <p><b>Open</b> (the folder, far left of the top bar, or <kbd>Ctrl</kbd>+<kbd>O</kbd>) adds STL, 3MF and OBJ files to the scene without removing anything; each
+      <p><b>Open</b> (the folder, far left of the top bar, or <kbd>Ctrl</kbd>+<kbd>O</kbd>) adds STL, 3MF, OBJ and STEP files to the scene without removing anything; each
       is set down at a free spot on the plate. Pick several files at once in the dialog if you like.
-      Dropping files onto the window does the same. 3MF files saved by slicers (Bambu Studio, OrcaSlicer,
+      Dropping files onto the window does the same. STEP files (<code>.step</code>, <code>.stp</code>, from CAD
+      programs such as Fusion, Onshape, SolidWorks or FreeCAD) are meshed from their exact surfaces, staying within
+      0.02 mm of them: each solid becomes a part, named after the file when there is only one, else after its part
+      in the assembly (an assembly's parts open as a group; click one part's name in the list to pick it alone).
+      A large or thread-heavy file can take several seconds. A STEP part keeps its exact shape: <b>Edit STEP
+      part…</b> meshes it again at another <b>fineness</b>, and lists the <b>round holes</b> found in it, each with
+      the diameter to print. Holes often print a little small: <b>Every hole ±</b> then <b>Set</b> makes them all
+      bigger at once (0.2 mm is a good start), or change one; 0 fills a hole in. A countersink stays as it is and a
+      drill point keeps its angle; a hole ending in a slanted or curved face shows greyed out. <b>Rounded edges</b>
+      lists the fillets with their radius, up to what fits; 0 makes an edge sharp. Straight rounds between flat faces,
+      rounds that go all the way round a circular edge (the foot or top of a round boss, the edge of a hole), and
+      rounds meeting at rounded corners (as on a rounded box) can all take another radius, each its own: where three
+      of one radius meet the corner is a ball, otherwise it is mitred. A straight round between two flat ends takes a
+      second radius too (the small box after it) and tapers from one to the other, toward the axis its row names. A
+      variable round (its radius changes along it) shows its range and stays as it is unless you give it one radius
+      or a taper. <b>Pick a face…</b> then click a flat face of the part to <b>push or pull</b> it: millimetres out
+      along it, negative in. With <b>Stretch the faces beside it</b> on, flat and slanted faces beside it are extended
+      or cut back, walls, cylinders and cones beside it carry on, rounds along it move with it, and its holes go on
+      through what it gains, as CAD does (its edge may run across a hole); a face whose neighbours cannot be stretched
+      says so; turn the option off to move just its own outline (as in SketchUp). The project keeps the STEP file, so all this works
+      after saving and reopening.
+      Combining, cutting, repairing or simplifying a STEP part makes it an ordinary mesh. 3MF files saved by slicers (Bambu Studio, OrcaSlicer,
       PrusaSlicer) open with every object they hold, at their own units (inches, centimetres and so on are turned into mm).</p>
       <p>Opening a <b>.3dtools project</b> is different: it replaces the whole scene (and asks first if
       there are unsaved changes). <kbd>Ctrl</kbd>+<kbd>N</kbd> starts an empty scene.</p>
@@ -161,6 +182,10 @@ const TOPICS = [
           application window, file dialogs and questions, on the system's own web view (WebView2), with
           <a href="https://tokio.rs/">Tokio</a> (MIT) and <a href="https://github.com/microsoft/windows-rs">windows-sys</a>
           (MIT or Apache 2.0).</li>
+        <li><a href="https://github.com/serdarvaran/stepmesh">stepmesh</a> (MIT or Apache 2.0; used under MIT): opening
+          STEP files. 3DTools' STEP reader began as a copy of it: reading the file, the exact surfaces and meshing
+          them watertight are its work; 3DTools added its own triangulation, tolerance for real-world files and
+          triangulated solids.</li>
         <li><a href="https://github.com/iShape-Rust/iOverlay">iOverlay</a> (MIT or Apache 2.0): 2D outlines, offsets
           and booleans, in the compiled engine.</li>
         <li><a href="https://github.com/georust/earcut">earcut for Rust</a> (MIT or Apache 2.0), a port of Mapbox's
@@ -182,7 +207,8 @@ const TOPICS = [
       </ul>
       <p class="muted small">3DTools deliberately uses no GPL code; the only copyleft-licensed parts are five small MPL 2.0 libraries inside Tauri (the window), included unmodified. Its geometry engine is written
         from published methods (for example Zhou, Grinspun, Zorin and Jacobson, <i>Mesh Arrangements for Solid
-        Geometry</i>, 2016), not from other programs' source.</p>
+        Geometry</i>, 2016), not from other programs' source, apart from the STEP reader, which began as stepmesh
+        (above).</p>
       <p class="muted small">3DTools itself is free software under the MIT licence: use it, copy it, change it and
         share it freely. The licences of everything it includes are in THIRD-PARTY-NOTICES.md, installed beside
         the program.</p>`,
