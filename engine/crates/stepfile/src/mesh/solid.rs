@@ -147,9 +147,11 @@ pub fn edge_polylines(b: &Brep, o: &Options) -> Result<Polylines, Error> {
 /// Edge polylines and the mesh of every face, in shell order. Edges sampled to the tolerances
 /// can still cross in a face's parameter space where two curves run closer than the tolerance
 /// (a wall thinner than it, a face narrower than it): such edges are sampled again, finer, and
-/// the faces using them meshed again.
+/// the faces using them meshed again. So are edges whose chords a spline face cannot follow
+/// closely enough: between two samples the surface can bow away from the chord by more than the
+/// tolerance although the edge's own curve does not.
 /// `progress(share of faces meshed)`.
-fn mesh_faces(b: &Brep, o: &Options, progress: &dyn Fn(f64)) -> Result<(Polylines, Vec<FaceMesh>), Error> {
+pub fn mesh_faces(b: &Brep, o: &Options, progress: &dyn Fn(f64)) -> Result<(Polylines, Vec<FaceMesh>), Error> {
     let faces: Vec<&Face> = b.shells.iter().flat_map(|s| &s.faces).collect();
     let spline = spline_edges(b);
     let mut polys = edge_polylines(b, o)?;

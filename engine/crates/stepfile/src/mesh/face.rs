@@ -79,7 +79,8 @@ pub fn tessellate_face(
 }
 
 /// As [`tessellate_face`]; when the boundary crosses itself, the error comes with the edges whose
-/// polylines cross, which finer samples may part.
+/// polylines cross, which finer samples may part; when a triangle along the boundary is off the
+/// surface, with the edge its side lies on, which finer samples bring closer.
 pub(super) fn tessellate(
     f: &Face,
     edges: &HashMap<u64, Vec<P3>>,
@@ -1009,6 +1010,10 @@ impl Ctx<'_> {
                 ) == Some(false)
                 && !self.s.fan_within(v.map(|b| b.uv), v.map(|b| b.p), &o_t)
             {
+                // Off along a side on the boundary: the surface bows away from that edge's chord
+                // between its samples, which this face cannot split. Finer samples of the edge,
+                // shared with the face across it, can.
+                self.crossing = boundary_sides(v.map(|b| b.r));
                 return Err(self.fail("the spline mesh does not reach the tolerances"));
             }
             tris.push(if flip { [a, c, b] } else { [a, b, c] });
@@ -1222,6 +1227,19 @@ struct Checked {
     normals: Vec<Option<P3>>,
     /// Per vertex: how far the file left it off the surface (edge points only).
     gaps: Vec<Option<f64>>,
+}
+
+/// The edges a triangle has a side along: two corners next to each other on one edge's polyline.
+fn boundary_sides(r: [VRef; 3]) -> Vec<u64> {
+    let mut out = Vec::new();
+    for i in 0..3 {
+        if let (VRef::Edge { edge: a, i: x }, VRef::Edge { edge: b, i: y }) = (r[i], r[(i + 1) % 3]) {
+            if a == b && x.abs_diff(y) == 1 && !out.contains(&a) {
+                out.push(a);
+            }
+        }
+    }
+    out
 }
 
 /// Whether `p` lies within `ON_EDGE` of the segment's length of the segment `a`-`b`.
