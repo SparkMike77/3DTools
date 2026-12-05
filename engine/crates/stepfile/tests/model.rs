@@ -231,7 +231,10 @@ mod topology {
 
     /// box.step with the surface of its first face wrapped in an OFFSET_SURFACE.
     fn box_with_trimmed_surface() -> String {
-        let text = String::from_utf8(fixture("box.step")).unwrap();
+        // A Windows checkout (core.autocrlf) gives the fixture CRLF line ends.
+        let text = String::from_utf8(fixture("box.step"))
+            .unwrap()
+            .replace("\r\n", "\n");
         let line = text.lines().find(|l| l.contains("ADVANCED_FACE(")).unwrap();
         let (head, tail) = line.rsplit_once(",#").unwrap();
         let (surface, rest) = tail.split_once(',').unwrap();

@@ -206,7 +206,7 @@ mod faces {
     use super::*;
     use std::collections::HashMap;
     use stepfile::internals::{
-        Brep, FaceMesh, Surface, VRef, decode_brep, decode_model, edge_polylines, tessellate_face,
+        Brep, FaceMesh, Surface, VRef, decode_brep, decode_model, mesh_faces,
     };
 
     struct Meshed {
@@ -242,13 +242,14 @@ mod faces {
             .flat_map(|p| &p.breps)
             .map(|&(id, units)| {
                 let brep = decode_brep(&x, id, units).unwrap();
-                let polys = edge_polylines(&brep, &o).unwrap();
+                // As the app meshes: edges a face cannot follow are sampled again, finer.
+                let (polys, meshes) =
+                    mesh_faces(&brep, &o, &|_| {}).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let mut meshes = meshes.into_iter();
                 let mut faces = Vec::new();
                 for (si, s) in brep.shells.iter().enumerate() {
-                    for (fi, f) in s.faces.iter().enumerate() {
-                        let fm = tessellate_face(f, &polys, &o)
-                            .unwrap_or_else(|e| panic!("{name} face #{}: {e}", f.id));
-                        faces.push((si, fi, fm));
+                    for fi in 0..s.faces.len() {
+                        faces.push((si, fi, meshes.next().unwrap()));
                     }
                 }
                 Meshed { brep, faces, polys }
