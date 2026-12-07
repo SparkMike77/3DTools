@@ -319,8 +319,7 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   it moved with it, its holes carried on through what it gains; or SketchUp-style, its own
   outline swept (`stretch: false`). Where changes meet at a shallow angle the result is tidied with Repair. MCP:
   `list_holes`, `list_rounded_edges`, `list_flat_faces`, `edit_step_part`. The reader is the
-  `stepfile` crate, which began as [stepmesh](https://github.com/serdarvaran/stepmesh) (MIT); see
-  `docs/step-import/` for the investigation behind it.
+  `stepfile` crate, which began as [stepmesh](https://github.com/serdarvaran/stepmesh) (MIT).
 - **Save menu** (the floppy disk at the left of the top bar): Save, Save As…, **Export selection…**
   (Ctrl+E) and **Export all…** write 3MF (one object each) or STL (one file). Undo and Redo are the
   clocks with arrows; move, rotate and scale are the same icons as on the floating bar. The other
