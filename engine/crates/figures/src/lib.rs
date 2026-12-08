@@ -932,7 +932,8 @@ mod tests {
                         assert!(p.positions.iter().all(|q| q.iter().all(|c| c.is_finite())), "{slot:?} {id} on {body:?}");
                         // (a few source meshes have edges three faces share, where an open edge can end:
                         // the solid is made from what the surface encloses, which a pinhole does not upset)
-                        assert!(wear::rim(&p.triangles).len() <= 8, "{slot:?} {id} on {body:?} is left open");
+                        // (a belt's straps are left as cut: the maker gives them the least wall)
+                        assert!(slot == Slot::Belt || wear::rim(&p.triangles).len() <= 8, "{slot:?} {id} on {body:?} is left open");
                         // within reach of the body: no item flies off
                         let (lo, hi) = span_y(&p.positions);
                         assert!(lo > -0.05 && hi < 2.4, "{slot:?} {id} on {body:?}: {lo}..{hi}");

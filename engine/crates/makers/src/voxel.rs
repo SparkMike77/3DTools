@@ -196,15 +196,26 @@ fn enclosed(f: &Frame, c: &Cuts, mut inside: impl FnMut(usize)) {
 /// how far (in grid steps) simplifying may move the surface. Each comes back valid, or empty if
 /// nothing of it is left uncovered. Regions are rebuilt in parallel.
 pub fn layered(parts: &[(&[P3], &[[u32; 3]])], h: f64, smooth: f64, merge: bool) -> Vec<(Vec<P3>, Vec<[u32; 3]>)> {
+    layered_thick(parts, &vec![0.0; parts.len()], h, smooth, merge)
+}
+
+/// `layered`, with some parts made at least so thick: each grid point within `least[i]` of
+/// part i's surface is in it too (in its turn), so a strap or ribbon thinner than the grid, or
+/// than can be printed, comes out a solid band `2 * least[i]` thick instead of falling between
+/// the grid points in pieces. 0: as it encloses, no more.
+pub fn layered_thick(parts: &[(&[P3], &[[u32; 3]])], least: &[f64], h: f64, smooth: f64, merge: bool) -> Vec<(Vec<P3>, Vec<[u32; 3]>)> {
     let all: Vec<P3> = parts.iter().flat_map(|(v, _)| v.iter().copied()).collect();
     if all.is_empty() || !(h > 0.0) {
         return vec![(Vec::new(), Vec::new()); if merge { 1 } else { parts.len() }];
     }
     let (lo, hi) = bounds(&all);
+    // room round everything for the thickest band, and three cells more
+    let reach: Vec<usize> = (0..parts.len()).map(|i| (least.get(i).copied().unwrap_or(0.0).max(0.0) / h).ceil() as usize).collect();
+    let margin = reach.iter().copied().max().unwrap_or(0) as f64 * h;
     // off any round numbers the models' coordinates sit on, so grid lines miss their edges
     let jitter = [0.318_309_886, 0.271_828_182, 0.141_421_356];
-    let origin: P3 = std::array::from_fn(|k| lo[k] - 3.0 * h + jitter[k] * h);
-    let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] - origin[k]) / h).ceil() as usize + 4);
+    let origin: P3 = std::array::from_fn(|k| lo[k] - 3.0 * h - margin + jitter[k] * h);
+    let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] + margin - origin[k]) / h).ceil() as usize + 4);
     let frame = Frame { origin, h, n };
     // each surface's crossings, made in parallel
     let cuts: Vec<Cuts> = std::thread::scope(|s| {
@@ -213,16 +224,46 @@ pub fn layered(parts: &[(&[P3], &[[u32; 3]])], h: f64, smooth: f64, merge: bool)
     });
     // which surface each grid point is in, the last one enclosing it (0: none)
     let mut label = vec![0u16; n[0] * n[1] * n[2]];
+    // for the parts made thick: how far grid points within a cell of the band are from the
+    // surface, so the band's boundary is placed where it is, not at the middles of the cells
+    let mut dist: Vec<HashMap<usize, f64>> = vec![HashMap::new(); parts.len()];
     for (p, c) in cuts.iter().enumerate() {
-        enclosed(&frame, c, |i| label[i] = p as u16 + 1);
+        if reach[p] > 0 {
+            // what its closed pieces enclose (an open strap's crossings would count the inside of
+            // whatever it passes through out), and everything near its surface
+            let (v, t) = parts[p];
+            let shut = closed_pieces(t);
+            if !shut.is_empty() {
+                enclosed(&frame, &self::cuts(&frame, v, &shut), |i| label[i] = p as u16 + 1);
+            }
+            let r = least[p];
+            near(&frame, v, t, r + h, |i, d| {
+                let e = dist[p].entry(i).or_insert(f64::MAX);
+                if d < *e {
+                    *e = d;
+                }
+            });
+            for (&i, &d) in &dist[p] {
+                if d <= r {
+                    label[i] = p as u16 + 1;
+                }
+            }
+        } else {
+            enclosed(&frame, c, |i| label[i] = p as u16 + 1);
+        }
     }
     let label = &label;
     let cuts = &cuts;
+    let dist = &dist;
+    let reach = &reach;
     // a region: the labels it is made of, and the box of grid points it can reach
     let regions: Vec<(Vec<u16>, [usize; 3], [usize; 3])> = if merge {
         vec![((1..=parts.len() as u16).collect(), [0; 3], std::array::from_fn(|k| n[k] - 1))]
     } else {
-        cuts.iter().enumerate().map(|(p, c)| (vec![p as u16 + 1], c.lo, c.hi)).collect()
+        cuts.iter().enumerate().map(|(p, c)| {
+            let r = reach[p];
+            (vec![p as u16 + 1], std::array::from_fn(|k| c.lo[k].saturating_sub(r)), std::array::from_fn(|k| (c.hi[k] + r).min(n[k] - 1)))
+        }).collect()
     };
     std::thread::scope(|s| {
         let jobs: Vec<_> = regions.into_iter().map(|(labels, rlo, rhi)| s.spawn(move || {
@@ -256,8 +297,19 @@ pub fn layered(parts: &[(&[P3], &[[u32; 3]])], h: f64, smooth: f64, merge: bool)
                     return None;
                 }
                 let gg: [usize; 3] = std::array::from_fn(|k| g[k] + off[k]);
-                let list = cuts[owner as usize - 1].line(a, gg)?;
                 let (s0, e0) = (frame.at(a, gg[a]), frame.at(a, gg[a] + 1));
+                // a band's boundary: where the distance from its surface reaches its thickness
+                let o = owner as usize - 1;
+                if reach[o] > 0 {
+                    let r = least[o];
+                    let (d0, d1) = (dist[o].get(&gidx(g)).copied(), dist[o].get(&gidx(g2)).copied());
+                    if let (Some(d0), Some(d1)) = (d0, d1) {
+                        if (d0 <= r) != (d1 <= r) {
+                            return Some(s0 + (e0 - s0) * ((r - d0) / (d1 - d0)).clamp(0.0, 1.0));
+                        }
+                    }
+                }
+                let list = cuts[o].line(a, gg)?;
                 let mid = (s0 + e0) / 2.0;
                 list.iter().filter(|x| x.0 >= s0 && x.0 <= e0).map(|x| x.0).min_by(|p, q| (p - mid).abs().total_cmp(&(q - mid).abs()))
             };
@@ -266,6 +318,106 @@ pub fn layered(parts: &[(&[P3], &[[u32; 3]])], h: f64, smooth: f64, merge: bool)
         })).collect();
         jobs.into_iter().map(|j| j.join().unwrap_or_default()).collect()
     })
+}
+
+/// The triangles of the pieces (connected by shared vertices) with no open edge.
+fn closed_pieces(t: &[[u32; 3]]) -> Vec<[u32; 3]> {
+    let nv = t.iter().flat_map(|tr| tr.iter()).max().map_or(0, |&m| m as usize + 1);
+    let mut up: Vec<usize> = (0..nv).collect();
+    fn root(up: &mut [usize], mut x: usize) -> usize {
+        while up[x] != x {
+            up[x] = up[up[x]];
+            x = up[x];
+        }
+        x
+    }
+    for tr in t {
+        for k in 1..3 {
+            let (a, b) = (root(&mut up, tr[0] as usize), root(&mut up, tr[k] as usize));
+            up[a] = b;
+        }
+    }
+    // an edge is open when it is not met once each way
+    let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
+    for tr in t {
+        for k in 0..3 {
+            let (a, b) = (tr[k], tr[(k + 1) % 3]);
+            *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+        }
+    }
+    let mut open = vec![false; nv];
+    for (&(a, _), &n) in &edges {
+        if n != 0 {
+            let r = root(&mut up, a as usize);
+            open[r] = true;
+        }
+    }
+    t.iter().filter(|tr| !open[root(&mut up, tr[0] as usize)]).copied().collect()
+}
+
+/// Calls `inside(index, distance)` for the grid points (not on the grid's boundary) within `r`
+/// of the surface, triangle by triangle (the points of its box grown by `r`; a point near
+/// several triangles is called for each).
+fn near(f: &Frame, v: &[P3], t: &[[u32; 3]], r: f64, mut inside: impl FnMut(usize, f64)) {
+    let n = f.n;
+    for tr in t {
+        let [a, b, c] = tr.map(|i| v[i as usize]);
+        let lo: [usize; 3] = std::array::from_fn(|k| (((a[k].min(b[k]).min(c[k]) - r - f.origin[k]) / f.h).ceil().max(1.0)) as usize);
+        let hi: [usize; 3] = std::array::from_fn(|k| ((((a[k].max(b[k]).max(c[k]) + r - f.origin[k]) / f.h).floor()) as isize).min(n[k] as isize - 2).max(0) as usize);
+        for k in lo[2]..=hi[2] {
+            for j in lo[1]..=hi[1] {
+                for i in lo[0]..=hi[0] {
+                    let p = [f.at(0, i), f.at(1, j), f.at(2, k)];
+                    let q = closest_on_triangle(p, a, b, c);
+                    let d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+                    let d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                    if d2 <= r * r {
+                        inside(i + n[0] * (j + n[1] * k), d2.sqrt());
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The point of triangle a b c nearest p (Ericson, Real-Time Collision Detection, 5.1.5).
+fn closest_on_triangle(p: P3, a: P3, b: P3, c: P3) -> P3 {
+    let sub = |x: P3, y: P3| [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
+    let dot = |x: P3, y: P3| x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+    let along = |o: P3, d: P3, s: f64| [o[0] + d[0] * s, o[1] + d[1] * s, o[2] + d[2] * s];
+    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = sub(p, b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return along(a, ab, d1 / (d1 - d3));
+    }
+    let cp = sub(p, c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return along(a, ac, d2 / (d2 - d6));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        return along(b, sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    let denom = va + vb + vc;
+    if denom.abs() < 1e-300 {
+        return a;
+    }
+    let (v, w) = (vb / denom, vc / denom);
+    [a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w]
 }
 
 /// Grid points made inside until no two inside points (nor two outside ones) meet only across

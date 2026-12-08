@@ -201,8 +201,11 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         let posed_head = moved(t, posed, joint(t, "Head")?).point(head_mid(&t.head_box));
         let out = outward(t, posed, posed_head, &v, &sk);
         wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
-        wear::smooth(&mut v, &tris, 6);
-        wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
+        // (not a belt's straps: smoothing a thin strap crumples it, and pushed out it lies as it was cut)
+        if slot != Slot::Belt {
+            wear::smooth(&mut v, &tris, 6);
+            wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
+        }
         // facing out from the body (some models come with their faces turned in): by a vote of
         // its vertices' normals against their way out from their bones
         let normals = wear::normals(&v, &tris);
@@ -226,6 +229,12 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         wear::tuck(&mut under[i].positions, &facing, &covers, 0.003);
     }
     for (p, out) in parts[first_worn..].iter_mut().zip(&outs) {
+        if p.slot == Slot::Belt && p.name != "Plain belt" {
+            // straps stay as thin as they were cut: what makes a figure of them gives them the
+            // least wall all round their surface (thickened along their normals here, a low-poly
+            // strap grows fins; a closed copy moved in would cut into what it is buckled over)
+            continue;
+        }
         if wear::rim(&p.triangles).is_empty() {
             // closed, but maybe a shell too thin to print (a hood): a copy of it with what faces
             // away from the body moved in by the least wall, kept with it (together they enclose

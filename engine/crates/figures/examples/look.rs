@@ -22,6 +22,8 @@ fn main() {
     let mut b = Build::default();
     let mut size = (1400usize, 700usize);
     let mut focus: Option<String> = None;
+    // only=SLOT: that slot's raw part alone, no body
+    let mut only: Option<Slot> = None;
     for a in &args[1..] {
         let (k, v) = a.split_once('=').expect("key=value");
         match k {
@@ -80,6 +82,7 @@ fn main() {
                 size = (w.parse().unwrap(), h.parse().unwrap());
             }
             "parts" => {}
+            "only" => only = Some(Slot::from_id(v).expect("slot")),
             _ => b.wear.push((Slot::from_id(k).unwrap_or_else(|| panic!("no slot {k}")), v.to_string())),
         }
     }
@@ -111,8 +114,8 @@ fn main() {
     let t0 = std::time::Instant::now();
     let f = figures::figure(&b).unwrap_or_else(|e| panic!("{e}"));
     eprintln!("figure in {:.2} s: body {} triangles, {} parts", t0.elapsed().as_secs_f64(), f.triangles.len(), f.parts.len());
-    let mut meshes: Vec<(&[V3], &[[u32; 3]], [u8; 3])> = vec![(&f.positions, &f.triangles, [190, 190, 196])];
-    for p in &f.parts {
+    let mut meshes: Vec<(&[V3], &[[u32; 3]], [u8; 3])> = if only.is_some() { Vec::new() } else { vec![(&f.positions, &f.triangles, [190, 190, 196])] };
+    for p in f.parts.iter().filter(|p| only.is_none_or(|s| p.slot == s)) {
         let c = COLOURS[Slot::ALL.iter().position(|s| *s == p.slot).unwrap()];
         eprintln!("  {:?} {}: {} triangles", p.slot, p.name, p.triangles.len());
         meshes.push((&p.positions, &p.triangles, c));

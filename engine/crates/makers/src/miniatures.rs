@@ -235,7 +235,12 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     // Z up, facing -Y (toward the default view)
     let place = |p: &[f64; 3]| [p[0] * k, -p[2] * k, p[1] * k + lift];
     let mut parts: Vec<(String, u32, Vec<[f64; 3]>, Vec<[u32; 3]>)> = vec![("Figure".into(), BODY_COLOUR, f.positions.iter().map(place).collect(), f.triangles)];
+    // straps (a belt and what hangs off it) made at least the thinnest wall thick all round, so
+    // they print whole however thin the model made them
+    let mut least = vec![0.0];
     for p in f.parts {
+        // (the plain belt is made the wall thick already)
+        least.push(if p.slot == Slot::Belt && p.name != "Plain belt" { v.f("wall") / 2.0 } else { 0.0 });
         parts.push((p.name, colour(p.slot), p.positions.iter().map(place).collect(), p.triangles));
     }
     let disc = base.map(|d| base_disc(d / 2.0, v.f("base_height")));
@@ -268,20 +273,24 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     let grid = (build.height * k / steps).min(v.f("wall") / 4.0).clamp(0.02, 0.6);
     if v.s("parts") == "one" {
         let mut all: Vec<(&[[f64; 3]], &[[u32; 3]])> = Vec::new();
+        let mut thick: Vec<f64> = Vec::new();
         if let Some((bv, bt)) = &disc {
             all.push((bv, bt));
+            thick.push(0.0);
         }
         all.extend(parts.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())));
+        thick.extend(&least);
         // as one, thin parts are held up by what they are joined to: the grid need not follow them
         let one_grid = (build.height * k / steps).clamp(0.02, 0.6);
-        let (rv, rt) = crate::voxel::layered(&all, one_grid, smooth, true).pop().unwrap_or_default();
+        let (rv, rt) = crate::voxel::layered_thick(&all, &thick, one_grid, smooth, true).pop().unwrap_or_default();
         return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
     }
     // the bare body last: where anything worn or carried passes into it, the body keeps its shape
     // (a hood or a collar must not cut into the face, a grip into the hand); what it wears covers it
     parts.rotate_left(1);
+    least.rotate_left(1);
     let surfaces: Vec<(&[[f64; 3]], &[[u32; 3]])> = parts.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())).collect();
-    let mut made = crate::voxel::layered(&surfaces, grid, smooth, false);
+    let mut made = crate::voxel::layered_thick(&surfaces, &least, grid, smooth, false);
     parts.rotate_right(1);
     made.rotate_right(1);
     let mut out = Vec::new();
