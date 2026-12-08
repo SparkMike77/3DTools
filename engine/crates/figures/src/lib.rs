@@ -8,10 +8,13 @@
 //!   skinned to, by that bone's cross-section factor, blended by its skin weights (as the CoD
 //!   Character Generator does). Weight (through the body mass index) and muscle set the factors;
 //!   bone scale is not used for this, since it would carry on down the limbs;
-//! - posed by its skeleton: shoulders and hips moved apart or together, head and hands scaled
-//!   about their joints (heroic proportions), the arms lowered from the T-pose they are modelled
-//!   in; each vertex then follows its bones (linear blend skinning);
-//! - scaled to the character's height, feet on the ground.
+//! - posed by its skeleton: shoulders and hips moved apart or together and head and hands scaled
+//!   (heroic proportions), as changes to those bones' own transforms so they hold in any pose;
+//!   then either standing with the arms lowered from the T-pose the models are made in, or a
+//!   moment of one of the Universal Animation Library's animations (CC0, same skeleton; see
+//!   [`poses`]), each bone turned as the animation has it and the pelvis moved with it. Each vertex
+//!   follows its bones (linear blend skinning);
+//! - scaled so that, standing, it is the character's height; then put on the ground.
 //!
 //! The result is in metres in the models' own frame: Y up, the figure facing +Z, its left +X.
 //! It is a closed surface, but posing can make parts pass through each other (an arm into the
@@ -19,6 +22,7 @@
 
 pub mod glb;
 pub mod math;
+pub mod poses;
 
 use std::sync::OnceLock;
 
@@ -78,14 +82,35 @@ pub struct Build {
     pub hips: f64,
     pub head: f64,
     pub hands: f64,
-    /// Degrees the arms are lowered from the T-pose (0: T-pose, about 75: at the sides).
-    pub arms_down: f64,
+    pub pose: Pose,
 }
 
 impl Default for Build {
     fn default() -> Self {
-        Build { body: Body::Male, height: 1.75, weight: 75.0, muscle: 0.5, shoulders: 1.0, hips: 1.0, head: 1.0, hands: 1.0, arms_down: 75.0 }
+        Build { body: Body::Male, height: 1.75, weight: 75.0, muscle: 0.5, shoulders: 1.0, hips: 1.0, head: 1.0, hands: 1.0, pose: Pose::Standing { arms_down: 75.0 } }
     }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pose {
+    /// Standing as modelled, the arms lowered this many degrees from the T-pose (about 75: at the
+    /// sides, 45: an A-pose).
+    Standing { arms_down: f64 },
+    /// A moment (0..1) of an animation of the library, by name ([`animations`]).
+    Animation { name: String, moment: f64 },
+}
+
+/// The animations a figure can be posed in: (name, readable label), by label. The library's
+/// A-pose to T-pose reference is left out (standing covers it).
+pub fn animations() -> Result<Vec<(String, String)>, String> {
+    let mut out: Vec<(String, String)> = poses::library()?
+        .clips
+        .iter()
+        .filter(|c| c.name != "A_TPose")
+        .map(|c| (c.name.clone(), poses::label(&c.name)))
+        .collect();
+    out.sort_by(|a, b| a.1.cmp(&b.1));
+    Ok(out)
 }
 
 /// A figure's surface: metres, Y up, facing +Z, feet on y = 0, centred between the feet.
@@ -131,13 +156,22 @@ fn lookup(table: &[(&str, f64)], key: &str) -> Option<f64> {
 /// A model read and measured once.
 struct Template {
     names: Vec<String>,
-    /// Per joint: its children (joint indices) and its rest transform in the world.
+    /// Per joint: its parent and children (joint indices), what it hangs from when its parent is
+    /// not a joint (the armature's transform), its own rest transform (translation, rotation,
+    /// scale) and its rest transform in the world.
+    parent: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
+    base: Vec<Mat4>,
+    local: Vec<(V3, [f64; 4], V3)>,
     rest: Vec<Mat4>,
     /// Vertices where the rest pose puts them (world).
     positions: Vec<V3>,
     skin: Vec<[(u16, f64); 4]>,
     triangles: Vec<[u32; 3]>,
+    /// Per vertex: the first vertex at the same rest position (copies along texture seams move
+    /// as one), and the neighbours of each such first vertex across the surface.
+    same: Vec<u32>,
+    neighbours: Vec<Vec<u32>>,
 }
 
 fn template(body: Body) -> Result<&'static Template, String> {
@@ -172,8 +206,18 @@ fn load(bytes: &[u8]) -> Result<Template, String> {
     let rest: Vec<Mat4> = s.joints.iter().map(|&n| resolve(n, &s, &parent, &mut world, 0)).collect();
     let joint_of = |node: usize| s.joints.iter().position(|&n| n == node);
     let children = s.joints.iter().map(|&n| s.nodes[n].children.iter().filter_map(|&c| joint_of(c)).collect()).collect();
+    let joint_parent: Vec<Option<usize>> = s.joints.iter().map(|&n| parent[n].and_then(joint_of)).collect();
+    let base = s.joints.iter().zip(&joint_parent)
+        .map(|(&n, jp)| match (jp, parent[n]) {
+            (None, Some(p)) => resolve(p, &s, &parent, &mut world, 0),
+            _ => Mat4::IDENTITY,
+        })
+        .collect();
+    let local = s.joints.iter()
+        .map(|&n| s.nodes[n].trs.ok_or_else(|| format!("joint {} is given as a matrix, which cannot be posed", s.nodes[n].name)))
+        .collect::<Result<Vec<_>, _>>()?;
     let skinning: Vec<Mat4> = rest.iter().zip(&s.inverse_bind).map(|(w, ib)| w.mul(ib)).collect();
-    let positions = s.positions.iter().zip(&s.skin)
+    let positions: Vec<V3> = s.positions.iter().zip(&s.skin)
         .map(|(&p, sk)| {
             let total: f64 = sk.iter().map(|&(_, w)| w).sum();
             if total <= 0.0 {
@@ -182,9 +226,32 @@ fn load(bytes: &[u8]) -> Result<Template, String> {
             sk.iter().filter(|&&(_, w)| w > 0.0).fold([0.0; 3], |acc, &(j, w)| add(acc, scale(skinning[j as usize].point(p), w / total)))
         })
         .collect();
+    let mut first: std::collections::HashMap<[u64; 3], u32> = std::collections::HashMap::new();
+    let same: Vec<u32> = positions.iter().enumerate()
+        .map(|(i, p): (usize, &V3)| *first.entry(p.map(f64::to_bits)).or_insert(i as u32))
+        .collect();
+    let mut neighbours: Vec<Vec<u32>> = vec![Vec::new(); positions.len()];
+    for t in &s.triangles {
+        for k in 0..3 {
+            let (a, b) = (same[t[k] as usize], same[t[(k + 1) % 3] as usize]);
+            if a != b {
+                if !neighbours[a as usize].contains(&b) {
+                    neighbours[a as usize].push(b);
+                }
+                if !neighbours[b as usize].contains(&a) {
+                    neighbours[b as usize].push(a);
+                }
+            }
+        }
+    }
     Ok(Template {
+        same,
+        neighbours,
         names: s.joints.iter().map(|&n| s.nodes[n].name.clone()).collect(),
+        parent: joint_parent,
         children,
+        base,
+        local,
         rest,
         positions,
         skin: s.skin,
@@ -262,47 +329,160 @@ fn reshape(t: &Template, girth: &[Girth]) -> Vec<V3> {
 }
 
 /// The posed world transform of every joint (see the module notes).
-fn pose(t: &Template, b: &Build) -> Vec<Mat4> {
-    let mut world = t.rest.clone();
+fn pose(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
     let find = |name: &str| t.names.iter().position(|n| n == name);
-    let subtree = |j: usize| {
-        let mut out = vec![j];
-        let mut k = 0;
-        while k < out.len() {
-            out.extend(t.children[out[k]].iter().copied());
-            k += 1;
-        }
-        out
-    };
-    let apply = |j: usize, e: Mat4, world: &mut Vec<Mat4>| {
-        for i in subtree(j) {
-            world[i] = e.mul(&world[i]);
-        }
-    };
-    for (side, sign) in [("l", 1.0), ("r", -1.0)] {
-        if let Some(j) = find(&format!("upperarm_{side}")) {
-            let x = world[j].origin()[0];
-            apply(j, Mat4::translation([x * (b.shoulders - 1.0), 0.0, 0.0]), &mut world);
-        }
-        if let Some(j) = find(&format!("thigh_{side}")) {
-            let x = world[j].origin()[0];
-            apply(j, Mat4::translation([x * (b.hips - 1.0), 0.0, 0.0]), &mut world);
+    let parent_world = |j: usize| t.parent[j].map_or(t.base[j], |p| t.rest[p]);
+    let mut local = t.local.clone();
+    for side in ["l", "r"] {
+        // spans: the joint moved sideways in the world, as a change of its own position
+        for (bone, k) in [("upperarm", b.shoulders), ("thigh", b.hips)] {
+            if let Some(j) = find(&format!("{bone}_{side}")) {
+                let o = t.rest[j].origin();
+                let inv = parent_world(j).inverse();
+                let d = sub(inv.point([o[0] * k, o[1], o[2]]), inv.point(o));
+                local[j].0 = add(local[j].0, d);
+            }
         }
         if let Some(j) = find(&format!("hand_{side}")) {
-            let o = world[j].origin();
-            apply(j, Mat4::scaling(b.hands).about(o), &mut world);
-        }
-        if let Some(j) = find(&format!("upperarm_{side}")) {
-            let o = world[j].origin();
-            // the figure faces +Z: turning about it brings the left arm (+X) down to -Y
-            apply(j, Mat4::rotation([0.0, 0.0, 1.0], -sign * b.arms_down.to_radians()).about(o), &mut world);
+            local[j].2 = scale(local[j].2, b.hands);
         }
     }
     if let Some(j) = find("Head") {
-        let o = world[j].origin();
-        apply(j, Mat4::scaling(b.head).about(o), &mut world);
+        local[j].2 = scale(local[j].2, b.head);
     }
-    world
+    if let Pose::Animation { name, moment } = pose {
+        let lib = poses::library()?;
+        let clip = lib.clip(name).ok_or_else(|| format!("no pose '{name}'"))?;
+        let (turns, pelvis) = clip.at(*moment);
+        for (j, n) in t.names.iter().enumerate() {
+            if let Some(k) = lib.joints.iter().position(|x| x == n) {
+                local[j].1 = turns[k];
+            }
+            if n == "pelvis" {
+                // the library's mannequin's moves, in proportion to this body
+                let k = norm(t.local[j].0) / norm(lib.rest_pelvis).max(1e-9);
+                local[j].0 = scale(*pelvis, k);
+            }
+        }
+    }
+    let mut world: Vec<Option<Mat4>> = vec![None; t.names.len()];
+    fn resolve(j: usize, t: &Template, local: &[(V3, [f64; 4], V3)], world: &mut Vec<Option<Mat4>>, depth: usize) -> Mat4 {
+        if let Some(m) = world[j] {
+            return m;
+        }
+        let (tr, q, s) = local[j];
+        let above = match t.parent[j] {
+            Some(p) if depth < 256 => resolve(p, t, local, world, depth + 1),
+            _ => t.base[j],
+        };
+        let m = above.mul(&math::compose(tr, q, s));
+        world[j] = Some(m);
+        m
+    }
+    let mut world: Vec<Mat4> = (0..t.names.len()).map(|j| resolve(j, t, &local, &mut world, 0)).collect();
+    if let Pose::Standing { arms_down } = pose {
+        let subtree = |j: usize| {
+            let mut out = vec![j];
+            let mut k = 0;
+            while k < out.len() {
+                out.extend(t.children[out[k]].iter().copied());
+                k += 1;
+            }
+            out
+        };
+        for (side, sign) in [("l", 1.0), ("r", -1.0)] {
+            if let Some(j) = find(&format!("upperarm_{side}")) {
+                // the figure faces +Z: turning about it brings the left arm (+X) down to -Y
+                let e = Mat4::rotation([0.0, 0.0, 1.0], -sign * arms_down.to_radians()).about(world[j].origin());
+                for i in subtree(j) {
+                    world[i] = e.mul(&world[i]);
+                }
+            }
+        }
+    }
+    Ok(world)
+}
+
+/// The vertices `shaped` (rest pose, reshaped) moved with the joints from rest to `posed`.
+fn skin(t: &Template, shaped: &[V3], posed: &[Mat4]) -> Vec<V3> {
+    let moves: Vec<Mat4> = posed.iter().zip(&t.rest).map(|(p, r)| p.mul(&r.inverse())).collect();
+    shaped.iter().zip(&t.skin).map(|(&p, sk)| {
+        let total: f64 = sk.iter().filter(|&&(_, w)| w > 0.0).map(|&(_, w)| w).sum();
+        if total <= 0.0 {
+            return p;
+        }
+        sk.iter().filter(|&&(_, w)| w > 0.0).fold([0.0; 3], |acc, &(j, w)| add(acc, scale(moves[j as usize].point(p), w / total)))
+    }).collect()
+}
+
+fn tri_normal(v: &[V3], t: [u32; 3]) -> V3 {
+    let (a, b, c) = (v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]);
+    let (u, w) = (sub(b, a), sub(c, a));
+    [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
+}
+
+/// The triangles posing turned inside out: their normal points against where their bones,
+/// blended as their corners' skin weights blend them, carried it. Linear blend skinning folds
+/// the surface so in the crease of a joint bent far (groin, knee, knuckles).
+fn folded(t: &Template, shaped: &[V3], posed: &[Mat4], skinned: &[V3]) -> Vec<usize> {
+    let moves: Vec<Mat4> = posed.iter().zip(&t.rest).map(|(p, r)| p.mul(&r.inverse())).collect();
+    t.triangles.iter().enumerate().filter_map(|(i, &tri)| {
+        let n = tri_normal(shaped, tri);
+        let mut carried = [0.0; 3];
+        for &k in &tri {
+            for &(j, w) in t.skin[k as usize].iter().filter(|&&(_, w)| w > 0.0) {
+                let m = moves[j as usize];
+                carried = add(carried, scale(sub(m.point(n), m.point([0.0; 3])), w));
+            }
+        }
+        (dot(carried, tri_normal(skinned, tri)) < 0.0).then_some(i)
+    }).collect()
+}
+
+/// Rounds of smoothing that open the folds.
+const UNFOLD_ROUNDS: usize = 30;
+
+/// The folds opened: the vertices of folded triangles and their neighbours moved halfway to the
+/// middle of the vertices around them, round after round while any is folded (copies along
+/// texture seams together, so no crack opens). Folds are weak, crumpled plastic in a print, and
+/// a finger folded into itself is what an exact merge, rounded back to floats, cannot always
+/// settle. The knuckles open in a round or two; a crease pinched as deep as the groin of a wide
+/// squat only partly, which the merge copes with.
+fn unfold(t: &Template, shaped: &[V3], posed: &[Mat4], mut v: Vec<V3>) -> Vec<V3> {
+    for _ in 0..UNFOLD_ROUNDS {
+        let bad = folded(t, shaped, posed, &v);
+        if bad.is_empty() {
+            break;
+        }
+        let mut moving: Vec<u32> = Vec::new();
+        for &i in &bad {
+            for &k in &t.triangles[i] {
+                let a = t.same[k as usize];
+                moving.push(a);
+                moving.extend(t.neighbours[a as usize].iter().copied());
+            }
+        }
+        moving.sort_unstable();
+        moving.dedup();
+        let moved: Vec<(u32, V3)> = moving.iter().filter(|&&a| !t.neighbours[a as usize].is_empty()).map(|&a| {
+            let n = &t.neighbours[a as usize];
+            let mid = scale(n.iter().fold([0.0; 3], |s, &b| add(s, v[b as usize])), 1.0 / n.len() as f64);
+            (a, scale(add(v[a as usize], mid), 0.5))
+        }).collect();
+        for (a, p) in moved {
+            v[a as usize] = p;
+        }
+        for (i, &a) in t.same.iter().enumerate() {
+            if a as usize != i {
+                v[i] = v[a as usize];
+            }
+        }
+    }
+    v
+}
+
+fn span_y(v: &[V3]) -> (f64, f64) {
+    v.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])))
 }
 
 /// The figure `b` describes.
@@ -312,20 +492,21 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
     }
     let t = template(b.body)?;
     let shaped = reshape(t, &girths(t, b));
-    let posed = pose(t, b);
-    let moves: Vec<Mat4> = posed.iter().zip(&t.rest).map(|(p, r)| p.mul(&r.inverse())).collect();
-    let mut positions: Vec<V3> = shaped.iter().zip(&t.skin).map(|(&p, sk)| {
-        let total: f64 = sk.iter().filter(|&&(_, w)| w > 0.0).map(|&(_, w)| w).sum();
-        if total <= 0.0 {
-            return p;
-        }
-        sk.iter().filter(|&&(_, w)| w > 0.0).fold([0.0; 3], |acc, &(j, w)| add(acc, scale(moves[j as usize].point(p), w / total)))
-    }).collect();
-    // feet on the ground, centred between them, scaled to the height
-    let (lo, hi) = positions.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+    // the scale: standing, the figure is the character's height
+    let standing = skin(t, &shaped, &pose(t, b, &Pose::Standing { arms_down: 75.0 })?);
+    let (lo, hi) = span_y(&standing);
     let k = b.height / (hi - lo);
+    let posed = pose(t, b, &b.pose)?;
+    let mut positions = unfold(t, &shaped, &posed, skin(t, &shaped, &posed));
+    // on the ground, centred between the feet when they are on it, otherwise on the middle
+    let (lo, _) = span_y(&positions);
     let feet: Vec<V3> = ["foot_l", "foot_r"].iter().filter_map(|n| t.names.iter().position(|x| x == n)).map(|j| posed[j].origin()).collect();
-    let centre = if feet.is_empty() { [0.0; 3] } else { scale(feet.iter().fold([0.0; 3], |a, &f| add(a, f)), 1.0 / feet.len() as f64) };
+    let centre = if feet.len() == 2 && feet.iter().all(|f| (f[1] - lo) * k < 0.15 * b.height) {
+        scale(add(feet[0], feet[1]), 0.5)
+    } else {
+        let (x0, x1, z0, z1) = positions.iter().fold((f64::MAX, f64::MIN, f64::MAX, f64::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0]), a.2.min(p[2]), a.3.max(p[2])));
+        [(x0 + x1) / 2.0, 0.0, (z0 + z1) / 2.0]
+    };
     for p in &mut positions {
         *p = [(p[0] - centre[0]) * k, (p[1] - lo) * k, (p[2] - centre[2]) * k];
     }
@@ -369,13 +550,61 @@ mod tests {
 
     #[test]
     fn weight_and_arms_change_the_figure_as_expected() {
-        let lean = figure(&Build { weight: 60.0, arms_down: 0.0, ..Build::default() }).unwrap();
-        let heavy = figure(&Build { weight: 110.0, arms_down: 0.0, ..Build::default() }).unwrap();
+        let t_pose = Pose::Standing { arms_down: 0.0 };
+        let lean = figure(&Build { weight: 60.0, pose: t_pose.clone(), ..Build::default() }).unwrap();
+        let heavy = figure(&Build { weight: 110.0, pose: t_pose.clone(), ..Build::default() }).unwrap();
         assert!(waist(&heavy) > waist(&lean) * 1.2, "{} vs {}", waist(&heavy), waist(&lean));
         // arms down: from fingertip to fingertip about as wide as the height in a T-pose, less
         // than half that with the arms at the sides (hands a little out from the hips)
-        let t = figure(&Build { arms_down: 0.0, ..Build::default() }).unwrap();
+        let t = figure(&Build { pose: t_pose, ..Build::default() }).unwrap();
         let down = figure(&Build::default()).unwrap();
         assert!(width(&t) > 1.5 && width(&down) < 0.45 * width(&t), "{} {}", width(&t), width(&down));
+    }
+
+    #[test]
+    fn every_animation_poses_every_body_on_the_ground() {
+        for body in Body::ALL {
+            for (name, _) in animations().unwrap() {
+                for moment in [0.0, 0.5, 1.0] {
+                    let f = figure(&Build { body, pose: Pose::Animation { name: name.clone(), moment }, ..Build::default() }).unwrap();
+                    assert!(f.positions.iter().all(|p| p.iter().all(|c| c.is_finite())), "{body:?} {name}");
+                    let (lo, hi) = span_y(&f.positions);
+                    assert!(lo.abs() < 1e-9 && hi < 2.6, "{body:?} {name} {moment}: {lo}..{hi}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_crouch_is_lower_than_standing_but_the_same_size() {
+        let crouch = figure(&Build { pose: Pose::Animation { name: "Crouch_Idle_Loop".into(), moment: 0.5 }, ..Build::default() }).unwrap();
+        let (_, hi) = span_y(&crouch.positions);
+        assert!(hi < 1.75 * 0.8, "{hi}");
+        // the same body: the head is as big as standing
+        let idle = figure(&Build { pose: Pose::Animation { name: "Idle_Loop".into(), moment: 0.0 }, ..Build::default() }).unwrap();
+        let (_, h) = span_y(&idle.positions);
+        assert!((h - 1.75).abs() < 0.08, "standing idle is {h} m");
+    }
+
+    #[test]
+    fn posing_opens_the_folds() {
+        for (body, name) in [(Body::Female, "Zombie_Scratch"), (Body::Male, "Idle_Loop"), (Body::Male, "Crouch_Idle_Loop")] {
+            let b = Build { body, pose: Pose::Animation { name: name.into(), moment: 0.5 }, ..Build::default() };
+            let t = template(body).unwrap();
+            let shaped = reshape(t, &girths(t, &b));
+            let posed = pose(t, &b, &b.pose).unwrap();
+            let raw = skin(t, &shaped, &posed);
+            let before = folded(t, &shaped, &posed, &raw).len();
+            let opened = unfold(t, &shaped, &posed, raw);
+            let left = folded(t, &shaped, &posed, &opened);
+            assert!(before > 0 && left.len() < before, "{body:?} {name}: {before} folds, {} left", left.len());
+            let in_hands = left.iter().filter(|&&i| {
+                let k = t.triangles[i][0] as usize;
+                let j = t.skin[k].iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize;
+                let n = base_name(&t.names[j]);
+                n == "hand" || n == "finger"
+            }).count();
+            assert_eq!(in_hands, 0, "{body:?} {name}: folds left in the hands");
+        }
     }
 }

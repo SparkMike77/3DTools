@@ -227,9 +227,13 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
 - **Miniatures** (toolbar): *Figure*: a human figure for tabletop games from Quaternius's CC0 rigged
   base bodies (male, female, mannequin), reshaped per vertex about its bones (height; weight through
   the body mass index, most at the waist and in front; muscle), its skeleton posed (shoulder and hip
-  span, head and hand size for heroic proportions, arms at the sides, A- or T-pose), at 28 / 32 / 35 /
+  span, head and hand size for heroic proportions; standing with the arms at the sides, A- or T-pose, or
+  any of 84 poses: a moment, every 5 %, of an animation of Quaternius's CC0 Universal Animation
+  Library 1 and 2, same skeleton), at 28 / 32 / 35 /
   54 / 75 mm scale (feet to eyes of a man 1.8 m tall) or 1 : N, on a bevelled round base (25 to 60 mm)
-  or none, merged into one solid. The `figures` crate does the bodies.
+  or none, merged into one solid. Folds that skinning leaves in deep creases (knuckles above all)
+  are smoothed open first; a merge that, rounded back to floats, still leaves triangles crossing is
+  retried with the vertices nudged a fraction of a micron. The `figures` crate does the bodies.
 - **Texture:** wraps a printable surface pattern around the selected objects: knurl, hex, bumps,
   ribs, stone, wood grain, or your own picture tiled across it (white raised, black flat). Size of
   one tile, depth, turn; **From the sides** projects it along X, Y and Z (any shape), **Wrap around**

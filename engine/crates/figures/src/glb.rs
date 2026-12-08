@@ -10,6 +10,8 @@ pub struct Node {
     pub children: Vec<usize>,
     /// Transform relative to the parent.
     pub local: Mat4,
+    /// The same as translation, rotation (x, y, z, w) and scale, when the file gives it so.
+    pub trs: Option<([f64; 3], [f64; 4], [f64; 3])>,
 }
 
 pub struct Skinned {
@@ -47,6 +49,7 @@ pub fn read(bytes: &[u8]) -> Result<Skinned, String> {
         .iter()
         .map(|n| {
             let nums = |k: &str| n.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>());
+            let mut trs = None;
             let local = if let Some(m) = nums("matrix") {
                 Mat4(m.try_into().map_err(|_| err("a node matrix is not 16 numbers"))?)
             } else {
@@ -56,12 +59,14 @@ pub fn read(bytes: &[u8]) -> Result<Skinned, String> {
                 if t.len() != 3 || r.len() != 4 || s.len() != 3 {
                     return Err(err("a node transform has the wrong number of values"));
                 }
+                trs = Some(([t[0], t[1], t[2]], [r[0], r[1], r[2], r[3]], [s[0], s[1], s[2]]));
                 compose([t[0], t[1], t[2]], [r[0], r[1], r[2], r[3]], [s[0], s[1], s[2]])
             };
             Ok(Node {
                 name: n.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
                 children: n.get("children").and_then(Value::as_array).map(|a| a.iter().filter_map(|c| c.as_u64().map(|c| c as usize)).collect()).unwrap_or_default(),
                 local,
+                trs,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;

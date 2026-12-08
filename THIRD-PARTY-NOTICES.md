@@ -28,7 +28,8 @@ Copyright (c) 2026 stepmesh contributors
 ## Quaternius figures (the Miniatures bodies)
 
 The figure bodies (engine/crates/figures/assets) are "Universal Base Characters" and the
-mannequin of the "Universal Animation Library" by Quaternius (https://quaternius.com), released
+mannequin of the "Universal Animation Library", and the figure poses (poses.bin) moments of the
+animations of the "Universal Animation Library" 1 and 2, by Quaternius (https://quaternius.com), released
 under CC0 1.0 Universal (public domain dedication,
 https://creativecommons.org/publicdomain/zero/1.0/). No notice is required; credited with thanks.
 

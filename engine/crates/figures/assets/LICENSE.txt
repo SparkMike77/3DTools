@@ -5,3 +5,7 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 They were taken from the CoD Character Generator's packed copies and stripped to the skinned body
 mesh and its skeleton by strip.py (no textures, eyes or eyebrows).
+
+poses.bin holds moments (every 5 %) of the animations of the "Universal Animation Library" and
+"Universal Animation Library 2" by Quaternius, also CC0 1.0, made by extract_poses.py from their
+UAL1_Standard.glb and UAL2_Standard.glb.

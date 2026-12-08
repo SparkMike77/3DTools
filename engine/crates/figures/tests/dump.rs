@@ -1,6 +1,6 @@
 //! `FIGURES_DUMP=<dir> cargo test -p figures --test dump -- --ignored`: STL files of a few
 //! figures (Z up, facing -Y), to look at.
-use figures::{Body, Build, figure};
+use figures::{Body, Build, Pose, figure};
 
 fn stl(path: &str, f: &figures::Figure) {
     let mut b = vec![0u8; 80];
@@ -31,9 +31,15 @@ fn dump() {
         ("slight", Build { weight: 55.0, muscle: 0.0, ..d.clone() }),
         ("strong", Build { weight: 100.0, muscle: 1.0, shoulders: 1.1, ..d.clone() }),
         ("heroic", Build { head: 1.25, hands: 1.25, ..d.clone() }),
-        ("tpose", Build { arms_down: 0.0, ..d.clone() }),
+        ("tpose", Build { pose: Pose::Standing { arms_down: 0.0 }, ..d.clone() }),
     ];
     for (name, b) in builds {
+        stl(&format!("{dir}/{name}.stl"), &figure(&b).unwrap());
+    }
+    // FIGURES_POSES=Name@moment,...: those poses too
+    for spec in std::env::var("FIGURES_POSES").unwrap_or_default().split(',').filter(|s| !s.is_empty()) {
+        let (name, moment) = spec.split_once('@').unwrap_or((spec, "0.5"));
+        let b = Build { pose: Pose::Animation { name: name.into(), moment: moment.parse().unwrap() }, ..d.clone() };
         stl(&format!("{dir}/{name}.stl"), &figure(&b).unwrap());
     }
 }

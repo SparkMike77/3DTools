@@ -6,7 +6,7 @@ use std::f64::consts::TAU;
 use serde_json::json;
 
 use crate::{Inputs, Maker, Param, Values};
-use figures::{Body, Build};
+use figures::{Body, Build, Pose};
 use forms::Solid;
 
 /// A scale's millimetres are the foot-to-eye height of a man 1.8 m tall, whose eyes are this
@@ -16,9 +16,16 @@ const SCALE_EYE: f64 = 1.68;
 /// How far the figure stands in its base, mm, so the two join.
 const SINK: f64 = 0.4;
 
+/// The poses besides the animations: standing, the arms lowered this far from the T-pose.
+const STANDING: &[(&str, &str, f64)] = &[("stand", "Standing, arms at the sides", 75.0), ("a_pose", "A-pose", 45.0), ("t_pose", "T-pose", 0.0)];
+
 pub fn makers() -> Vec<Maker> {
+    let animations = figures::animations().unwrap_or_default();
+    let mut poses: Vec<(serde_json::Value, String)> = STANDING.iter().map(|&(id, label, _)| (json!(id), label.to_string())).collect();
+    poses.extend(animations.iter().map(|(id, label)| (json!(id), label.clone())));
+    let moving: Vec<&str> = animations.iter().map(|(id, _)| id.as_str()).collect();
     vec![Maker::new("figure", "Figure", "Figures",
-        "A human figure for tabletop games, reshaped to the character's height, weight, muscle and proportions, at a wargaming scale and optionally on a round base. Bodies: Quaternius's CC0 base characters.",
+        "A human figure for tabletop games, reshaped to the character's height, weight, muscle and proportions, standing or caught in any of 84 animations, at a wargaming scale and optionally on a round base. Bodies and animations: Quaternius's CC0 base characters and Universal Animation Library.",
         vec![
             Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin")]),
             Param::choice("scale", "Scale", "32", &[("28", "28 mm"), ("32", "32 mm"), ("35", "35 mm"), ("54", "54 mm"), ("75", "75 mm"), ("ratio", "1 : N")])
@@ -32,7 +39,10 @@ pub fn makers() -> Vec<Maker> {
             Param::num("hips", "Hips", 100.0, 80.0, 125.0, 1.0).unit("%").help("Hip span"),
             Param::num("head", "Head", 100.0, 80.0, 150.0, 1.0).unit("%").help("Miniatures often have heads and hands larger than life (heroic proportions), which print and paint better"),
             Param::num("hands", "Hands", 100.0, 80.0, 150.0, 1.0).unit("%"),
-            Param::choice("arms", "Arms", "sides", &[("sides", "At the sides"), ("a", "A-pose"), ("t", "T-pose")]),
+            Param { choices: Some(poses), ..Param::new("pose", "Pose", "choice", json!("stand")) }
+                .help("Standing, or a moment of one of Quaternius's Universal Animation Library animations (CC0)"),
+            Param::num("moment", "Moment", 50.0, 0.0, 100.0, 5.0).unit("%").show(json!({"pose": moving}))
+                .help("How far through the animation the figure is caught: 0 its start, 100 its end"),
             Param::choice("base", "Base", "25", &[("none", "None"), ("25", "25 mm round"), ("28.5", "28.5 mm round"), ("32", "32 mm round"), ("40", "40 mm round"), ("50", "50 mm round"), ("60", "60 mm round")]),
             Param::num("base_height", "Base height", 3.0, 1.0, 10.0, 0.5).unit("mm").show(json!({"base": ["25", "28.5", "32", "40", "50", "60"]})),
         ],
@@ -57,10 +67,9 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         hips: v.f("hips") / 100.0,
         head: v.f("head") / 100.0,
         hands: v.f("hands") / 100.0,
-        arms_down: match v.s("arms") {
-            "t" => 0.0,
-            "a" => 45.0,
-            _ => 75.0,
+        pose: match STANDING.iter().find(|s| s.0 == v.s("pose")) {
+            Some(&(_, _, arms_down)) => Pose::Standing { arms_down },
+            None => Pose::Animation { name: v.s("pose").to_string(), moment: v.f("moment") / 100.0 },
         },
     };
     let f = figures::figure(&build)?;
@@ -78,13 +87,40 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         tris.extend(bt.into_iter().map(|t| t.map(|i| i + at)));
     }
     // posing leaves parts passing through each other (and the feet through the base): merged
-    // into one surface
-    let r = repair::repair(&verts, &tris, None, true, &mut |_| {});
-    let d = check::diagnose(&r.vertices, &r.triangles, None);
-    if !d.valid() {
-        return Err(format!("the figure could not be made into one solid ({} crossing triangles left)", d.self_intersections));
+    // into one surface. Where surfaces meet at a shallow angle (thighs pressed together, a foot in
+    // the base) the exact merge, rounded back to floats, can leave a few triangles crossing; the
+    // rounding falls elsewhere once every vertex is nudged a fraction of a micron, so it is tried
+    // again so (the same nudges every time, so the same settings give the same figure).
+    let mut left = 0;
+    for attempt in 0..=NUDGES {
+        let v: Vec<[f64; 3]> = if attempt == 0 { verts.clone() } else { nudged(&verts, attempt) };
+        let r = repair::repair(&v, &tris, None, true, &mut |_| {});
+        let d = check::diagnose(&r.vertices, &r.triangles, None);
+        if d.valid() {
+            return Ok(vec![Solid::new(r.vertices, r.triangles, "")]);
+        }
+        left = d.self_intersections + d.touching;
     }
-    Ok(vec![Solid::new(r.vertices, r.triangles, "")])
+    Err(format!("the figure could not be made into one solid ({left} triangles still cross or touch)"))
+}
+
+/// Tries of the merge with the vertices nudged.
+const NUDGES: u32 = 4;
+
+/// The vertices each moved up to 0.1 µm, four times that on each further attempt (0.4, 1.6,
+/// 6.4 µm: still far below what prints), in a direction fixed by its index and the attempt.
+fn nudged(v: &[[f64; 3]], attempt: u32) -> Vec<[f64; 3]> {
+    let step = 1e-4 * 4f64.powi(attempt as i32 - 1);
+    v.iter().enumerate().map(|(i, p)| {
+        let mut h = (i as u64 ^ ((attempt as u64) << 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut c = [0.0; 3];
+        for x in &mut c {
+            h ^= h >> 29;
+            h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            *x = ((h >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0) * step;
+        }
+        [p[0] + c[0], p[1] + c[1], p[2] + c[2]]
+    }).collect()
 }
 
 /// A round base `radius` across at the bottom, `h` high, its edge bevelled in as wargaming bases
@@ -115,6 +151,17 @@ mod tests {
     use super::*;
     use serde_json::Map;
 
+    /// A pose that folds a finger into itself, which the merge could not settle before the folds
+    /// were opened.
+    #[test]
+    fn a_hard_pose_still_makes_a_valid_solid() {
+        for base in ["25", "none"] {
+            let v = Map::from_iter([("body".to_string(), json!("female")), ("pose".to_string(), json!("Zombie_Scratch")), ("base".to_string(), json!(base))]);
+            let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
+            assert!(check::diagnose(&parts[0].v, &parts[0].f, None).valid(), "base {base}");
+        }
+    }
+
     #[test]
     fn a_figure_on_its_base_is_one_valid_solid_of_the_right_height() {
         let (parts, _) = crate::build("figure", &Map::new(), &Inputs::default()).unwrap();
@@ -128,3 +175,29 @@ mod tests {
         assert!((top - want).abs() < 0.05, "{top} vs {want}");
     }
 }
+
+#[cfg(test)]
+mod survey {
+    use super::*;
+    use serde_json::Map;
+
+    /// Every pose on every body, with and without a base: which do not come out as one valid
+    /// solid (`cargo test --release -p makers --lib survey -- --ignored --nocapture`, ~20 min).
+    #[test]
+    #[ignore]
+    fn which_poses_fail() {
+        let mut bad = vec![];
+        for (id, _) in figures::animations().unwrap() {
+            for (body, base) in [("male", "25"), ("male", "none"), ("female", "25"), ("female", "none"), ("mannequin", "25"), ("mannequin", "none")] {
+                let v = Map::from_iter([("pose".to_string(), json!(id)), ("base".to_string(), json!(base)), ("body".to_string(), json!(body))]);
+                if let Err(e) = crate::build("figure", &v, &Inputs::default()) {
+                    bad.push(format!("{id} {body} base {base}: {e}"));
+                }
+            }
+        }
+        eprintln!("{} failures:\n{}", bad.len(), bad.join("\n"));
+    }
+}
+
+
+
