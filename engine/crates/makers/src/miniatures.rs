@@ -1,12 +1,13 @@
 //! Miniatures: human figures for tabletop games, from the `figures` crate's rigged bodies, at a
-//! wargaming scale, optionally on a round base.
+//! wargaming scale, optionally on a round base, dressed and equipped from the crate's items.
 
 use std::f64::consts::TAU;
+use std::path::Path;
 
 use serde_json::json;
 
 use crate::{Inputs, Maker, Param, Values};
-use figures::{Body, Build, Pose};
+use figures::{Body, Build, HeadSwap, Pose, Slot};
 use forms::Solid;
 
 /// A scale's millimetres are the foot-to-eye height of a man 1.8 m tall, whose eyes are this
@@ -19,34 +20,95 @@ const SINK: f64 = 0.4;
 /// The poses besides the animations: standing, the arms lowered this far from the T-pose.
 const STANDING: &[(&str, &str, f64)] = &[("stand", "Standing, arms at the sides", 75.0), ("a_pose", "A-pose", 45.0), ("t_pose", "T-pose", 0.0)];
 
+/// Heads that can stand in for the body's own, besides a scan.
+const HEADS: &[(&str, &str)] = &[("own", "The body's own"), ("modular_head", "Modular man"), ("modular_head_round", "Modular man, round"), ("scan", "A head scan (file)")];
+
+/// The colour each part is shown in: the body a skin tone, the base grey, each slot its own.
+const BODY_COLOUR: u32 = 0xd9c3a5;
+const BASE_COLOUR: u32 = 0x8c8c92;
+
+fn colour(slot: Slot) -> u32 {
+    match slot {
+        Slot::Top => 0xd9574a,
+        Slot::Coat => 0x4a78d0,
+        Slot::Legs => 0x4f9e5b,
+        Slot::Feet => 0x8a5a2b,
+        Slot::Hat => 0x9b59b6,
+        Slot::Hair => 0xe8b830,
+        Slot::Beard => 0xd0802c,
+        Slot::Back => 0x1f9e95,
+        Slot::Belt => 0x3c4a5c,
+        Slot::HipLeft => 0xe67e22,
+        Slot::HipRight => 0xe0609a,
+        Slot::HandLeft => 0xa7b4c8,
+        Slot::HandRight => 0x6f7dff,
+    }
+}
+
 pub fn makers() -> Vec<Maker> {
     let animations = figures::animations().unwrap_or_default();
     let mut poses: Vec<(serde_json::Value, String)> = STANDING.iter().map(|&(id, label, _)| (json!(id), label.to_string())).collect();
     poses.extend(animations.iter().map(|(id, label)| (json!(id), label.clone())));
     let moving: Vec<&str> = animations.iter().map(|(id, _)| id.as_str()).collect();
+    let mut params = vec![
+        Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin"), ("mannequin_female", "Mannequin, female")]),
+        Param::choice("scale", "Scale", "32", &[("28", "28 mm"), ("32", "32 mm"), ("35", "35 mm"), ("54", "54 mm"), ("75", "75 mm"), ("ratio", "1 : N")])
+            .help("Wargaming scales are measured from the feet to the eyes of a man 1.8 m tall: at 32 mm he is about 34 mm to the top of his head"),
+        Param::int("ratio", "1 :", 56, 6, 300).show(json!({"scale": ["ratio"]})),
+        Param::num("height", "Height", 175.0, 80.0, 260.0, 1.0).unit("cm").help("The character's own height, feet to crown"),
+        Param::num("weight", "Weight", 75.0, 25.0, 300.0, 1.0).unit("kg")
+            .help("With the height this gives the body mass index, which sets how much girth the body carries and where (most at the waist)"),
+        Param::num("muscle", "Muscle", 50.0, 0.0, 100.0, 5.0).unit("%").help("0 slight, 50 ordinarily fit, 100 a bodybuilder"),
+        Param::num("shoulders", "Shoulders", 100.0, 80.0, 125.0, 1.0).unit("%").help("Shoulder span"),
+        Param::num("hips", "Hips", 100.0, 80.0, 125.0, 1.0).unit("%").help("Hip span"),
+        Param::num("head", "Head", 100.0, 80.0, 150.0, 1.0).unit("%").help("Miniatures often have heads and hands larger than life (heroic proportions), which print and paint better"),
+        Param::num("hands", "Hands", 100.0, 80.0, 150.0, 1.0).unit("%"),
+        Param { choices: Some(poses), ..Param::new("pose", "Pose", "choice", json!("stand")) }
+            .help("Standing, or a moment of one of Quaternius's Universal Animation Library animations (CC0)"),
+        Param::num("moment", "Moment", 50.0, 0.0, 100.0, 5.0).unit("%").show(json!({"pose": moving}))
+            .help("How far through the animation the figure is caught: 0 its start, 100 its end"),
+        Param::choice("head_swap", "Head", "own", HEADS)
+            .help("Another head in place of the body's own: a modular character's, or a head scan (STL, OBJ or 3MF; Z up, facing -Y as 3DTools shows it). The scan is sized to the head and cut off at the middle of the neck"),
+    ];
+    let mut file = Param::new("head_file", "Head scan", "file", json!(null)).show(json!({"head_swap": ["scan"]}))
+        .help("The head scan: STL, OBJ or 3MF, Z up and facing -Y (the front view), any size. Clean it up first if it needs it (Makers > Head scan...)");
+    file.extensions = Some(vec!["stl", "obj", "3mf"]);
+    params.push(file);
+    params.push(Param::num("head_size", "Scan size", 100.0, 50.0, 200.0, 1.0).unit("%").show(json!({"head_swap": ["scan"]}))
+        .help("How wide the scanned head is against the body's own"));
+    params.push(Param::num("head_turn", "Scan turn", 0.0, -180.0, 180.0, 5.0).unit("°").show(json!({"head_swap": ["scan"]}))
+        .help("Turns the scan about the vertical, for a scan not facing the front"));
+    params.push(Param::num("head_tilt", "Scan tilt", 0.0, -90.0, 90.0, 5.0).unit("°").show(json!({"head_swap": ["scan"]}))
+        .help("Nods the scan forward (positive) or back, for a scan whose face is not level"));
+    params.push(Param::num("head_lift", "Scan raise", 0.0, -20.0, 20.0, 0.5).unit("cm").show(json!({"head_swap": ["scan"]}))
+        .help("Raises (or lowers) the scan from where it is put: its top on the crown of the body's head"));
+    for slot in Slot::ALL {
+        let mut choices: Vec<(serde_json::Value, String)> = vec![(json!("none"), "None".to_string())];
+        choices.extend(figures::wear::items(slot).into_iter().map(|(id, label)| (json!(id), label)));
+        params.push(Param { choices: Some(choices), ..Param::new(slot.id(), slot.label(), "choice", json!("none")) }.help(slot_help(slot)));
+    }
+    params.push(Param::num("wall", "Thin parts at least", 0.6, 0.2, 3.0, 0.1).unit("mm")
+        .help("Sleeves, brims, capes and other open surfaces of the items are made solid this thick (at the print's size)"));
+    params.push(Param::choice("parts", "Parts", "separate", &[("separate", "Separate, coloured"), ("one", "One solid")])
+        .help("Each item (and the base) as its own part, in its own colour, to see and paint them apart; or everything merged into one solid to print"));
+    params.push(Param::choice("base", "Base", "25", &[("none", "None"), ("25", "25 mm round"), ("28.5", "28.5 mm round"), ("32", "32 mm round"), ("40", "40 mm round"), ("50", "50 mm round"), ("60", "60 mm round")]));
+    params.push(Param::num("base_height", "Base height", 3.0, 1.0, 10.0, 0.5).unit("mm").show(json!({"base": ["25", "28.5", "32", "40", "50", "60"]})));
     vec![Maker::new("figure", "Figure", "Figures",
-        "A human figure for tabletop games, reshaped to the character's height, weight, muscle and proportions, standing or caught in any of 84 animations, at a wargaming scale and optionally on a round base. Bodies and animations: Quaternius's CC0 base characters and Universal Animation Library.",
-        vec![
-            Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin")]),
-            Param::choice("scale", "Scale", "32", &[("28", "28 mm"), ("32", "32 mm"), ("35", "35 mm"), ("54", "54 mm"), ("75", "75 mm"), ("ratio", "1 : N")])
-                .help("Wargaming scales are measured from the feet to the eyes of a man 1.8 m tall: at 32 mm he is about 34 mm to the top of his head"),
-            Param::int("ratio", "1 :", 56, 6, 300).show(json!({"scale": ["ratio"]})),
-            Param::num("height", "Height", 175.0, 80.0, 260.0, 1.0).unit("cm").help("The character's own height, feet to crown"),
-            Param::num("weight", "Weight", 75.0, 25.0, 300.0, 1.0).unit("kg")
-                .help("With the height this gives the body mass index, which sets how much girth the body carries and where (most at the waist)"),
-            Param::num("muscle", "Muscle", 50.0, 0.0, 100.0, 5.0).unit("%").help("0 slight, 50 ordinarily fit, 100 a bodybuilder"),
-            Param::num("shoulders", "Shoulders", 100.0, 80.0, 125.0, 1.0).unit("%").help("Shoulder span"),
-            Param::num("hips", "Hips", 100.0, 80.0, 125.0, 1.0).unit("%").help("Hip span"),
-            Param::num("head", "Head", 100.0, 80.0, 150.0, 1.0).unit("%").help("Miniatures often have heads and hands larger than life (heroic proportions), which print and paint better"),
-            Param::num("hands", "Hands", 100.0, 80.0, 150.0, 1.0).unit("%"),
-            Param { choices: Some(poses), ..Param::new("pose", "Pose", "choice", json!("stand")) }
-                .help("Standing, or a moment of one of Quaternius's Universal Animation Library animations (CC0)"),
-            Param::num("moment", "Moment", 50.0, 0.0, 100.0, 5.0).unit("%").show(json!({"pose": moving}))
-                .help("How far through the animation the figure is caught: 0 its start, 100 its end"),
-            Param::choice("base", "Base", "25", &[("none", "None"), ("25", "25 mm round"), ("28.5", "28.5 mm round"), ("32", "32 mm round"), ("40", "40 mm round"), ("50", "50 mm round"), ("60", "60 mm round")]),
-            Param::num("base_height", "Base height", 3.0, 1.0, 10.0, 0.5).unit("mm").show(json!({"base": ["25", "28.5", "32", "40", "50", "60"]})),
-        ],
-        false, &["Figure"], figure).miniature()]
+        "A human figure for tabletop games, reshaped to the character's height, weight, muscle and proportions, standing or caught in any of 84 animations, dressed and equipped (clothes, hair, hats, a pack, a belt and what hangs on it, something in each hand), at a wargaming scale and optionally on a round base. Bodies, animations and items: Quaternius's CC0 packs.",
+        params, false, &["Figure"], figure).miniature()]
+}
+
+fn slot_help(slot: Slot) -> &'static str {
+    match slot {
+        Slot::Top => "Worn on the body; reshaped with it and following it into any pose",
+        Slot::Coat => "Worn over the shirt",
+        Slot::Hat => "Fitted to the head (or the head in its place)",
+        Slot::Back => "A pack strapped to the back, a cape, or wings",
+        Slot::Belt => "Worn at the hips, over the trousers and shirt",
+        Slot::HipLeft | Slot::HipRight => "Hung at the belt line on that side",
+        Slot::HandLeft | Slot::HandRight => "Held in that hand, which closes into a fist round it",
+        _ => "",
+    }
 }
 
 /// Millimetres per metre of the character at the chosen scale.
@@ -57,7 +119,33 @@ fn mm_per_metre(v: &Values) -> f64 {
     }
 }
 
+/// A head scan from a mesh file, in the figures crate's frame (Y up, facing +Z) from 3DTools'
+/// (Z up, facing -Y).
+fn scan(path: &str) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>), String> {
+    if path.is_empty() {
+        return Err("pick the head scan's file".into());
+    }
+    let meshes = meshio::read_mesh(Path::new(path))?;
+    let (mut v, mut t) = (Vec::new(), Vec::new());
+    for m in meshes {
+        let at = v.len() as u32;
+        v.extend(m.vertices.iter().map(|p| [p[0], p[2], -p[1]]));
+        t.extend(m.triangles.iter().map(|tr| tr.map(|i| i + at)));
+    }
+    Ok((v, t))
+}
+
 fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
+    let k = mm_per_metre(v);
+    let head_swap = match v.s("head_swap") {
+        "own" => HeadSwap::Own,
+        "scan" => {
+            let (positions, triangles) = scan(v.s("head_file"))?;
+            HeadSwap::Scan { positions, triangles, size: v.f("head_size") / 100.0, turn: v.f("head_turn"), tilt: v.f("head_tilt"), lift: v.f("head_lift") / 100.0 }
+        }
+        id => HeadSwap::Item(id.to_string()),
+    };
+    let wear: Vec<(Slot, String)> = Slot::ALL.iter().filter(|s| v.s(s.id()) != "none" && !v.s(s.id()).is_empty()).map(|s| (*s, v.s(s.id()).to_string())).collect();
     let build = Build {
         body: Body::from_id(v.s("body")).ok_or("unknown body")?,
         height: v.f("height") / 100.0,
@@ -71,37 +159,106 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
             Some(&(_, _, arms_down)) => Pose::Standing { arms_down },
             None => Pose::Animation { name: v.s("pose").to_string(), moment: v.f("moment") / 100.0 },
         },
+        wear,
+        head_swap,
+        // the least wall, at the character's size
+        thickness: v.f("wall") / k,
     };
+    let plain = build.wear.is_empty() && matches!(build.head_swap, HeadSwap::Own);
     let f = figures::figure(&build)?;
-    let k = mm_per_metre(v);
     let base = v.s("base").parse::<f64>().ok();
     let lift = base.map_or(0.0, |_| v.f("base_height") - SINK);
     // Z up, facing -Y (toward the default view)
-    let mut verts: Vec<[f64; 3]> = f.positions.iter().map(|p| [p[0] * k, -p[2] * k, p[1] * k + lift]).collect();
-    let mut tris = f.triangles;
-    if let Some(d) = base {
-        let h = v.f("base_height");
-        let at = verts.len() as u32;
-        let (bv, bt) = base_disc(d / 2.0, h);
-        verts.extend(bv);
-        tris.extend(bt.into_iter().map(|t| t.map(|i| i + at)));
+    let place = |p: &[f64; 3]| [p[0] * k, -p[2] * k, p[1] * k + lift];
+    let mut parts: Vec<(String, u32, Vec<[f64; 3]>, Vec<[u32; 3]>)> = vec![("Figure".into(), BODY_COLOUR, f.positions.iter().map(place).collect(), f.triangles)];
+    for p in f.parts {
+        parts.push((p.name, colour(p.slot), p.positions.iter().map(place).collect(), p.triangles));
     }
-    // posing leaves parts passing through each other (and the feet through the base): merged
-    // into one surface. Where surfaces meet at a shallow angle (thighs pressed together, a foot in
-    // the base) the exact merge, rounded back to floats, can leave a few triangles crossing; the
-    // rounding falls elsewhere once every vertex is nudged a fraction of a micron, so it is tried
-    // again so (the same nudges every time, so the same settings give the same figure).
+    let disc = base.map(|d| base_disc(d / 2.0, v.f("base_height")));
+    // a dressed figure's parts pass through themselves and each other in every way clothes,
+    // hair and gear can: each is rebuilt from what it encloses on a grid as fine as the print
+    // needs (see voxel); the bare body is merged exactly, as it can be
+    let grid = (build.height * k / GRID_STEPS).clamp(0.02, 0.5);
+    if plain && (v.s("parts") == "one" || disc.is_none()) {
+        let (mut verts, mut tris) = (Vec::new(), Vec::new());
+        for (_, _, pv, pt) in parts.into_iter().chain(disc.map(|(bv, bt)| (String::new(), 0, bv, bt))) {
+            let at = verts.len() as u32;
+            verts.extend(pv);
+            tris.extend(pt.into_iter().map(|t| t.map(|i| i + at)));
+        }
+        let (rv, rt) = solid(&verts, &tris).map_err(|left| format!("the figure could not be made into one solid ({left} triangles still cross or touch)"))?;
+        return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
+    }
+    let one = v.s("parts") == "one";
+    // each part on its own thread: they are made apart
+    let made: Vec<Result<Solid, String>> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = parts.into_iter().enumerate().map(|(i, (name, rgb, pv, pt))| scope.spawn(move || {
+            let (rv, rt) = if plain && i == 0 {
+                solid(&pv, &pt).map_err(|left| format!("the figure could not be made into one solid ({left} triangles still cross or touch)"))?
+            } else {
+                crate::voxel::solid(&pv, &pt, grid)
+            };
+            if rt.is_empty() {
+                return Err(format!("{name} came out empty: too thin for the print at this scale?"));
+            }
+            Ok(Solid::new(rv, rt, &name).colored(rgb))
+        })).collect();
+        jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| Err("a part could not be made".into()))).collect()
+    });
+    let mut out = made.into_iter().collect::<Result<Vec<_>, _>>()?;
+    if let Some((bv, bt)) = disc {
+        out.push(Solid::new(bv, bt, "Base").colored(BASE_COLOUR));
+    }
+    if one {
+        // the parts, each a valid solid now, merged where they overlap
+        let (mut verts, mut tris) = (Vec::new(), Vec::new());
+        for p in &out {
+            let at = verts.len() as u32;
+            verts.extend(p.v.iter().copied());
+            tris.extend(p.f.iter().map(|t| t.map(|i| i + at)));
+        }
+        let (rv, rt) = union(&verts, &tris, grid * GRID_STEPS / ONE_STEPS);
+        return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
+    }
+    Ok(out)
+}
+
+/// Valid solids that overlap merged into one: exactly, once; failing that, rebuilt from a grid.
+fn union(verts: &[[f64; 3]], tris: &[[u32; 3]], grid: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+    let once = repair::Settings { coarse_weld: false, flatten: false, ..repair::Settings::default() };
+    for attempt in 0..=2 {
+        let v: Vec<[f64; 3]> = if attempt == 0 { verts.to_vec() } else { nudged(verts, attempt) };
+        let r = repair::repair_with(&v, tris, &once, true, &mut |_| {}, &|_, _| true);
+        if check::diagnose(&r.vertices, &r.triangles, None).valid() {
+            return (r.vertices, r.triangles);
+        }
+    }
+    crate::voxel::solid(verts, tris, grid)
+}
+
+/// Grid steps over the figure's height when it is rebuilt from a grid: 0.08 mm at 32 mm scale;
+/// as one solid with everything it wears, 0.1 mm.
+const GRID_STEPS: f64 = 420.0;
+const ONE_STEPS: f64 = 330.0;
+
+/// A surface that may pass through itself merged into a valid solid. Posing leaves parts passing
+/// through each other (and the feet through the base); where surfaces meet at a shallow angle
+/// (thighs pressed together, a foot in the base) the exact merge, rounded back to floats, can
+/// leave a few triangles crossing; the rounding falls elsewhere once every vertex is nudged a
+/// fraction of a micron, so it is tried again so (the same nudges every time, so the same
+/// settings give the same figure). Err: how many triangles still cross or touch.
+fn solid(verts: &[[f64; 3]], tris: &[[u32; 3]]) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>), usize> {
     let mut left = 0;
     for attempt in 0..=NUDGES {
-        let v: Vec<[f64; 3]> = if attempt == 0 { verts.clone() } else { nudged(&verts, attempt) };
-        let r = repair::repair(&v, &tris, None, true, &mut |_| {});
+        let v: Vec<[f64; 3]> = if attempt == 0 { verts.to_vec() } else { nudged(verts, attempt) };
+        let r = repair::repair(&v, tris, None, true, &mut |_| {});
         let d = check::diagnose(&r.vertices, &r.triangles, None);
         if d.valid() {
-            return Ok(vec![Solid::new(r.vertices, r.triangles, "")]);
+            return Ok((r.vertices, r.triangles));
         }
         left = d.self_intersections + d.touching;
     }
-    Err(format!("the figure could not be made into one solid ({left} triangles still cross or touch)"))
+    Err(left)
 }
 
 /// Tries of the merge with the vertices nudged.
@@ -156,7 +313,7 @@ mod tests {
     #[test]
     fn a_hard_pose_still_makes_a_valid_solid() {
         for base in ["25", "none"] {
-            let v = Map::from_iter([("body".to_string(), json!("female")), ("pose".to_string(), json!("Zombie_Scratch")), ("base".to_string(), json!(base))]);
+            let v = Map::from_iter([("body".to_string(), json!("female")), ("pose".to_string(), json!("Zombie_Scratch")), ("base".to_string(), json!(base)), ("parts".to_string(), json!("one"))]);
             let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
             assert!(check::diagnose(&parts[0].v, &parts[0].f, None).valid(), "base {base}");
         }
@@ -164,7 +321,9 @@ mod tests {
 
     #[test]
     fn a_figure_on_its_base_is_one_valid_solid_of_the_right_height() {
-        let (parts, _) = crate::build("figure", &Map::new(), &Inputs::default()).unwrap();
+        let one = Map::from_iter([("parts".to_string(), json!("one"))]);
+        let (parts, _) = crate::build("figure", &one, &Inputs::default()).unwrap();
+        assert_eq!(parts.len(), 1);
         let s = &parts[0];
         let d = check::diagnose(&s.v, &s.f, None);
         assert!(d.valid(), "{d:?}");
@@ -173,6 +332,137 @@ mod tests {
         // 175 cm at 32 mm scale (32 mm to the eyes of 1.68 m) on a 3 mm base, 0.4 mm sunk
         let want = 1.75 * 32.0 / 1.68 + 3.0 - 0.4;
         assert!((top - want).abs() < 0.05, "{top} vs {want}");
+        // apart: the figure and its base, each its own colour
+        let (parts, _) = crate::build("figure", &Map::new(), &Inputs::default()).unwrap();
+        assert_eq!(parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Figure", "Base"]);
+        assert!(parts[0].color.is_some() && parts[1].color.is_some() && parts[0].color != parts[1].color);
+    }
+
+    /// Dressed and equipped: every item its own valid solid in its own colour, the body too.
+    #[test]
+    fn a_dressed_figure_comes_apart_in_coloured_valid_parts() {
+        let v = Map::from_iter([
+            ("body", "female"), ("pose", "Sword_Idle"), ("top", "tshirt"), ("legs", "peasant_trousers"), ("feet", "boots"),
+            ("hair", "bob"), ("hat", "hood"), ("belt", "belt"), ("hip_left", "pouch"), ("hand_right", "sword"), ("back", "cape"),
+        ].map(|(k, v)| (k.to_string(), json!(v))));
+        let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
+        let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(parts.len(), 11, "{names:?}");
+        let mut colours: Vec<u32> = parts.iter().map(|p| p.color.unwrap()).collect();
+        colours.sort();
+        colours.dedup();
+        assert_eq!(colours.len(), parts.len(), "{names:?}");
+        for p in &parts {
+            let d = check::diagnose(&p.v, &p.f, None);
+            assert!(d.valid() && p.volume6() > 0.0, "{}: {d:?}", p.name);
+        }
+    }
+}
+
+#[cfg(test)]
+mod dressed {
+    use super::*;
+    use serde_json::{Map, Value};
+
+    fn values(pairs: &[(&str, &str)]) -> Map<String, Value> {
+        pairs.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()
+    }
+
+    /// Every item of every slot alone on a figure (the women's cut on a female body): each must
+    /// come out a valid part (`cargo test --release -p makers --lib every_item -- --ignored
+    /// --nocapture`, a few minutes).
+    #[test]
+    #[ignore]
+    fn every_item_makes_valid_parts() {
+        let mut bad = Vec::new();
+        for slot in Slot::ALL {
+            for (id, label) in figures::wear::items(slot) {
+                for body in ["male", "female"] {
+                    let t0 = std::time::Instant::now();
+                    let v = values(&[("body", body), (slot.id(), &id), ("base", "none")]);
+                    match crate::build("figure", &v, &Inputs::default()) {
+                        Ok((parts, _)) => {
+                            let invalid: Vec<&str> = parts.iter().filter(|p| !check::diagnose(&p.v, &p.f, None).valid()).map(|p| p.name.as_str()).collect();
+                            let tris: usize = parts.iter().skip(1).map(|p| p.f.len()).sum();
+                            eprintln!("{:5.1} s {:10} {body:6} {label:28} {} parts {tris} triangles {invalid:?}", t0.elapsed().as_secs_f64(), slot.id(), parts.len());
+                            if !invalid.is_empty() || parts.len() != 2 {
+                                bad.push(format!("{} {id} {body}: {} parts, invalid {invalid:?}", slot.id(), parts.len()));
+                            }
+                        }
+                        Err(e) => bad.push(format!("{} {id} {body}: {e}", slot.id())),
+                    }
+                }
+            }
+        }
+        eprintln!("{} bad:
+{}", bad.len(), bad.join("
+"));
+        assert!(bad.is_empty());
+    }
+
+    /// How long each part's repair takes (`MINI=top=tshirt,legs=jeans cargo test --release -p
+    /// makers --lib part_timing -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn part_timing() {
+        let spec = std::env::var("MINI").unwrap_or_else(|_| "top=tshirt".into());
+        let mut b = Build::default();
+        for kv in spec.split(',') {
+            let (k, v) = kv.split_once('=').unwrap();
+            match k {
+                "pose" => b.pose = Pose::Animation { name: v.into(), moment: 0.5 },
+                "body" => b.body = Body::from_id(v).unwrap(),
+                _ => b.wear.push((Slot::from_id(k).unwrap(), v.into())),
+            }
+        }
+        b.thickness = 0.6 / (32.0 / SCALE_EYE);
+        let t0 = std::time::Instant::now();
+        let f = figures::figure(&b).unwrap();
+        eprintln!("figure {:.2} s", t0.elapsed().as_secs_f64());
+        let k = 32.0 / SCALE_EYE;
+        let place = |p: &[f64; 3]| [p[0] * k, -p[2] * k, p[1] * k];
+        let mut all = vec![("Figure".to_string(), f.positions.iter().map(place).collect::<Vec<_>>(), f.triangles.clone())];
+        for p in &f.parts {
+            all.push((p.name.clone(), p.positions.iter().map(place).collect(), p.triangles.clone()));
+        }
+        let h: f64 = std::env::var("VOXEL").ok().and_then(|s| s.parse().ok()).unwrap_or(0.08);
+        for (name, v, t) in all {
+            let t0 = std::time::Instant::now();
+            let (rv, rt) = crate::voxel::solid(&v, &t, h);
+            let t1 = t0.elapsed().as_secs_f64();
+            let d = check::diagnose(&rv, &rt, None);
+            eprintln!("{name:24} {:6} tris -> {:7}: {:.2} s, check {:.2} s, valid {} shells {}", t.len(), rt.len(), t1, t0.elapsed().as_secs_f64() - t1, d.valid(), d.shells);
+            if !d.valid() {
+                eprintln!("    {d:?}");
+            }
+        }
+    }
+
+    /// Dressed figures, timed (`cargo test --release -p makers --lib dressed -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn outfits_make_valid_parts() {
+        let outfits: &[&[(&str, &str)]] = &[
+            &[("top", "peasant_tunic"), ("legs", "peasant_trousers"), ("feet", "peasant_shoes"), ("hair", "long"), ("hand_right", "sword"), ("belt", "belt")],
+            &[("top", "tshirt"), ("coat", "suit_jacket"), ("legs", "jeans"), ("feet", "sneakers"), ("hat", "straw_hat"), ("hair", "swept"), ("hand_left", "pistol"), ("hip_right", "pistol"), ("back", "rucksack")],
+            &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "robe"), ("legs", "witch_skirt"), ("feet", "boots"), ("hat", "witch_hat"), ("hair", "witch_hair"), ("hand_right", "greatsword"), ("back", "cape"), ("hip_left", "pouch")],
+            &[("body", "mannequin_female"), ("pose", "Pistol_Aim_Neutral"), ("coat", "spacesuit"), ("legs", "space_legs"), ("feet", "space_boots"), ("hat", "space_helmet"), ("hand_right", "blaster"), ("back", "wings")],
+            &[("head_swap", "modular_head"), ("top", "ranger_tunic"), ("legs", "ranger_trousers"), ("feet", "ranger_boots"), ("hat", "hood"), ("belt", "ranger_belt"), ("hand_left", "bow"), ("back", "bat_wings"), ("parts", "one")],
+        ];
+        let only: Option<usize> = std::env::var("OUTFIT").ok().and_then(|s| s.parse().ok());
+        for (i, o) in outfits.iter().enumerate() {
+            if only.is_some_and(|k| k != i) {
+                continue;
+            }
+            let t0 = std::time::Instant::now();
+            match crate::build("figure", &values(o), &Inputs::default()) {
+                Ok((parts, _)) => {
+                    let bad: Vec<&str> = parts.iter().filter(|p| !check::diagnose(&p.v, &p.f, None).valid()).map(|p| p.name.as_str()).collect();
+                    eprintln!("{:.1} s, {} parts, invalid: {bad:?} -- {o:?}", t0.elapsed().as_secs_f64(), parts.len());
+                }
+                Err(e) => eprintln!("{:.1} s FAILED {e} -- {o:?}", t0.elapsed().as_secs_f64()),
+            }
+        }
     }
 }
 
@@ -188,8 +478,8 @@ mod survey {
     fn which_poses_fail() {
         let mut bad = vec![];
         for (id, _) in figures::animations().unwrap() {
-            for (body, base) in [("male", "25"), ("male", "none"), ("female", "25"), ("female", "none"), ("mannequin", "25"), ("mannequin", "none")] {
-                let v = Map::from_iter([("pose".to_string(), json!(id)), ("base".to_string(), json!(base)), ("body".to_string(), json!(body))]);
+            for (body, base) in [("male", "25"), ("male", "none"), ("female", "25"), ("female", "none"), ("mannequin", "25"), ("mannequin", "none"), ("mannequin_female", "25"), ("mannequin_female", "none")] {
+                let v = Map::from_iter([("pose".to_string(), json!(id)), ("base".to_string(), json!(base)), ("body".to_string(), json!(body)), ("parts".to_string(), json!("one"))]);
                 if let Err(e) = crate::build("figure", &v, &Inputs::default()) {
                     bad.push(format!("{id} {body} base {base}: {e}"));
                 }

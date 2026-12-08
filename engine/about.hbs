@@ -25,12 +25,15 @@ Copyright (c) 2026 stepmesh contributors
 
 (The full MIT licence text is under "MIT License" below.)
 
-## Quaternius figures (the Miniatures bodies)
+## Quaternius figures (the Miniatures bodies, poses and items)
 
 The figure bodies (engine/crates/figures/assets) are "Universal Base Characters" and the
-mannequin of the "Universal Animation Library", and the figure poses (poses.bin) moments of the
-animations of the "Universal Animation Library" 1 and 2, by Quaternius (https://quaternius.com), released
-under CC0 1.0 Universal (public domain dedication,
+mannequins of the "Universal Animation Library" 1 and 2; the figure poses (poses.bin) are moments of
+the animations of the "Universal Animation Library" 1 and 2; the clothes, hair, hats and gear
+(wear.bin) are from "Modular Character Outfits - Fantasy", "Ultimate Modular Men", "Ultimate
+Modular Women", the Universal Base Characters hairstyles, "Ultimate RPG Items Pack", "Ultimate Gun
+Pack", "Survival Pack" and "Sci-Fi Essentials Kit"; all by Quaternius (https://quaternius.com),
+released under CC0 1.0 Universal (public domain dedication,
 https://creativecommons.org/publicdomain/zero/1.0/). No notice is required; credited with thanks.
 
 ## Rust libraries built into 3DTools.exe

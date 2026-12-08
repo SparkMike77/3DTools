@@ -1,11 +1,19 @@
 The models in this folder are derived from "Universal Base Characters" (body_male.glb,
-body_female.glb) and the mannequin of the "Universal Animation Library" (body_mannequin.glb) by
-Quaternius - https://quaternius.com - licensed CC0 1.0 Universal (public domain dedication):
+body_female.glb) and the mannequins of the "Universal Animation Library" (body_mannequin.glb) and
+"Universal Animation Library 2" (body_mannequin_female.glb) by Quaternius - https://quaternius.com -
+licensed CC0 1.0 Universal (public domain dedication):
 https://creativecommons.org/publicdomain/zero/1.0/
 
-They were taken from the CoD Character Generator's packed copies and stripped to the skinned body
-mesh and its skeleton by strip.py (no textures, eyes or eyebrows).
+The male, female and male mannequin bodies were taken from the CoD Character Generator's packed
+copies, the female mannequin from Mannequin_F.glb of the Universal Animation Library 2; all stripped
+to the skinned body mesh and its skeleton by strip.py (no textures, eyes or eyebrows).
 
 poses.bin holds moments (every 5 %) of the animations of the "Universal Animation Library" and
 "Universal Animation Library 2" by Quaternius, also CC0 1.0, made by extract_poses.py from their
 UAL1_Standard.glb and UAL2_Standard.glb.
+
+wear.bin holds clothes, hair, hats, packs and props, also by Quaternius and CC0 1.0, made by
+extract_wear.py from his "Modular Character Outfits - Fantasy" (standard), "Ultimate Modular Men",
+"Ultimate Modular Women", the hairstyles of "Universal Base Characters", "Ultimate RPG Items Pack",
+"Ultimate Gun Pack", "Survival Pack" and "Sci-Fi Essentials Kit" (standard): meshes, rigs and skin
+weights only, welded and quantized; no textures or materials.

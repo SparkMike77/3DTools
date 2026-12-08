@@ -225,15 +225,26 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   angle, backlash), the pinion's collar taking the 24 mm shaft with an M3 set screw. *Cycloidal*: pin ring (printed pins or dowels)
   on a NEMA 17 floor, the lobed disc, eccentric cam and output plate, checked for fit and printability.
 - **Miniatures** (toolbar): *Figure*: a human figure for tabletop games from Quaternius's CC0 rigged
-  base bodies (male, female, mannequin), reshaped per vertex about its bones (height; weight through
-  the body mass index, most at the waist and in front; muscle), its skeleton posed (shoulder and hip
-  span, head and hand size for heroic proportions; standing with the arms at the sides, A- or T-pose, or
-  any of 84 poses: a moment, every 5 %, of an animation of Quaternius's CC0 Universal Animation
-  Library 1 and 2, same skeleton), at 28 / 32 / 35 /
-  54 / 75 mm scale (feet to eyes of a man 1.8 m tall) or 1 : N, on a bevelled round base (25 to 60 mm)
-  or none, merged into one solid. Folds that skinning leaves in deep creases (knuckles above all)
-  are smoothed open first; a merge that, rounded back to floats, still leaves triangles crossing is
-  retried with the vertices nudged a fraction of a micron. The `figures` crate does the bodies.
+  base bodies (male, female, male and female mannequins), reshaped per vertex about its bones
+  (height; weight through the body mass index, most at the waist and in front; muscle), its skeleton
+  posed (shoulder and hip span, head and hand size for heroic proportions; standing with the arms at
+  the sides, A- or T-pose, or any of 84 poses: a moment, every 5 %, of an animation of Quaternius's
+  CC0 Universal Animation Library 1 and 2, same skeleton), at 28 / 32 / 35 / 54 / 75 mm scale (feet
+  to eyes of a man 1.8 m tall) or 1 : N, on a bevelled round base (25 to 60 mm) or none. Dressed and
+  equipped from Quaternius's CC0 packs: a shirt, a jacket or robe, trousers or a skirt, shoes, a hat,
+  hood or mask, hair, a beard, a pack, cape or wings, a belt, something on each hip and in each hand
+  (the hand closes into a fist round it). Worn items are moved from the skeleton they were made on
+  onto the body's (bone by bone; hats, hair and shoes by the box the head or foot fills), reshaped
+  with it, pushed out of it straight out from their bones, tucked over what they cover, made solid
+  where they are open shells, and posed with it; carried ones ride on the hand, hip or back. The head
+  can be another (a modular character's, or a head scan: sized to the head, cut at the neck). Each
+  item comes out as its own part in its own colour, or everything as one solid. A bare figure is
+  merged exactly (folds that skinning leaves in deep creases smoothed open first; a merge that,
+  rounded back to floats, still leaves triangles crossing retried with the vertices nudged a fraction
+  of a micron); a dressed one, whose parts cross themselves and each other in every way clothes can,
+  is rebuilt from what it encloses (a non-zero winding number on a grid 1/420 of its height, exact
+  crossings along every grid line, made well-composed, as a surface net, simplified). The `figures`
+  crate does the bodies and items, `makers/src/voxel.rs` the rebuilding.
 - **Texture:** wraps a printable surface pattern around the selected objects: knurl, hex, bumps,
   ribs, stone, wood grain, or your own picture tiled across it (white raised, black flat). Size of
   one tile, depth, turn; **From the sides** projects it along X, Y and Z (any shape), **Wrap around**

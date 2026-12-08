@@ -1,8 +1,12 @@
-"""Make the figure bodies in this folder from Quaternius's models (CC0), as the CoD Character
-Generator packs them: the skinned body mesh only (positions, joints, weights, triangles), its
-skin and the node tree. Textures, materials, normals, UVs and the eyes and eyebrows are dropped.
+"""Make a figure body in this folder from one of Quaternius's models (CC0): the skinned body mesh
+only (positions, joints, weights, triangles; every primitive of it merged into one), its skin and
+the node tree. Textures, materials, normals, UVs and the eyes and eyebrows are dropped.
 
-    python strip.py <folder with body_male.glb, body_female.glb, body_mannequin.glb>
+    python strip.py <source .glb> <name>
+
+The sources: body_male.glb, body_female.glb and body_mannequin.glb as the CoD Character Generator
+packs them (Universal Base Characters, Universal Animation Library), and Mannequin_F.glb of the
+Universal Animation Library 2 (written as body_mannequin_female.glb).
 """
 import json, struct, sys
 from pathlib import Path
@@ -19,35 +23,58 @@ def read(path):
     return j, b[28 + n:28 + n + m]
 
 
+def values(j, bin_, i):
+    """Accessor i as a list of tuples (normalized integers left as they are: weights are rescaled)."""
+    a = j['accessors'][i]
+    v = j['bufferViews'][a['bufferView']]
+    f = CT[a['componentType']]
+    n = NC[a['type']]
+    size = struct.calcsize(f) * n
+    stride = v.get('byteStride', size)
+    start = v.get('byteOffset', 0) + a.get('byteOffset', 0)
+    out = [struct.unpack_from(f'<{n}{f}', bin_, start + k * stride) for k in range(a['count'])]
+    if a.get('normalized') and f != 'f':
+        top = {'b': 127, 'B': 255, 'h': 32767, 'H': 65535}[f]
+        out = [tuple(x / top for x in t) for t in out]
+    return out
+
+
 def strip(src, dst):
     j, bin_ = read(src)
     # the body: the skinned mesh with the most vertices
     skinned = [n for n in j['nodes'] if 'mesh' in n and 'skin' in n]
-    body = max(skinned, key=lambda n: j['accessors'][j['meshes'][n['mesh']]['primitives'][0]['attributes']['POSITION']]['count'])
-    prim = j['meshes'][body['mesh']]['primitives'][0]
+    count = lambda n: sum(j['accessors'][p['attributes']['POSITION']]['count'] for p in j['meshes'][n['mesh']]['primitives'])
+    body = max(skinned, key=count)
+    pos, jnt, wgt, idx = [], [], [], []
+    for p in j['meshes'][body['mesh']]['primitives']:
+        base = len(pos)
+        pos += values(j, bin_, p['attributes']['POSITION'])
+        jnt += values(j, bin_, p['attributes']['JOINTS_0'])
+        wgt += values(j, bin_, p['attributes']['WEIGHTS_0'])
+        idx += [i[0] + base for i in values(j, bin_, p['indices'])]
     out = bytearray()
     views, accessors = [], []
 
-    def copy(i):
-        a = j['accessors'][i]
-        v = j['bufferViews'][a['bufferView']]
-        size = struct.calcsize(CT[a['componentType']]) * NC[a['type']]
-        stride = v.get('byteStride', size)
-        start = v.get('byteOffset', 0) + a.get('byteOffset', 0)
-        data = b''.join(bin_[start + k * stride:start + k * stride + size] for k in range(a['count']))
+    def put(data, ct, typ, count, extra=None):
         while len(out) % 4:
             out.append(0)
         views.append({'buffer': 0, 'byteOffset': len(out), 'byteLength': len(data)})
         out.extend(data)
-        a2 = {k: a[k] for k in ('componentType', 'count', 'type', 'normalized', 'min', 'max') if k in a}
-        a2['bufferView'] = len(views) - 1
-        accessors.append(a2)
+        a = {'bufferView': len(views) - 1, 'componentType': ct, 'count': count, 'type': typ, **(extra or {})}
+        accessors.append(a)
         return len(accessors) - 1
 
-    attrs = {k: copy(prim['attributes'][k]) for k in ('POSITION', 'JOINTS_0', 'WEIGHTS_0')}
-    indices = copy(prim['indices'])
+    lo = [min(p[k] for p in pos) for k in range(3)]
+    hi = [max(p[k] for p in pos) for k in range(3)]
+    attrs = {
+        'POSITION': put(b''.join(struct.pack('<3f', *p) for p in pos), 5126, 'VEC3', len(pos), {'min': lo, 'max': hi}),
+        'JOINTS_0': put(b''.join(struct.pack('<4H', *map(int, t)) for t in jnt), 5123, 'VEC4', len(jnt)),
+        'WEIGHTS_0': put(b''.join(struct.pack('<4f', *t) for t in wgt), 5126, 'VEC4', len(wgt)),
+    }
+    indices = put(b''.join(struct.pack('<I', i) for i in idx), 5125, 'SCALAR', len(idx))
     skin = j['skins'][body['skin']]
-    skin2 = {'joints': skin['joints'], 'inverseBindMatrices': copy(skin['inverseBindMatrices'])}
+    ibm = values(j, bin_, skin['inverseBindMatrices'])
+    skin2 = {'joints': skin['joints'], 'inverseBindMatrices': put(b''.join(struct.pack('<16f', *m) for m in ibm), 5126, 'MAT4', len(ibm))}
     if 'skeleton' in skin:
         skin2['skeleton'] = skin['skeleton']
     keep = ('name', 'children', 'translation', 'rotation', 'scale', 'matrix')
@@ -56,7 +83,7 @@ def strip(src, dst):
     doc = {
         'asset': {'version': '2.0', 'generator': '3DTools figures/assets/strip.py',
                   'copyright': 'Quaternius (CC0 1.0) - Universal Base Characters / Universal Animation Library'},
-        'scene': 0, 'scenes': j['scenes'], 'nodes': nodes,
+        'scene': j.get('scene', 0), 'scenes': j['scenes'], 'nodes': nodes,
         'meshes': [{'name': j['meshes'][body['mesh']].get('name', 'body'),
                     'primitives': [{'attributes': attrs, 'indices': indices}]}],
         'skins': [skin2], 'accessors': accessors, 'bufferViews': views,
@@ -71,7 +98,6 @@ def strip(src, dst):
 
 
 if __name__ == '__main__':
-    here = Path(__file__).parent
-    for name in ('body_male', 'body_female', 'body_mannequin'):
-        strip(Path(sys.argv[1]) / f'{name}.glb', here / f'{name}.glb')
-        print(name, (here / f'{name}.glb').stat().st_size)
+    dst = Path(__file__).parent / f'{sys.argv[2]}.glb'
+    strip(sys.argv[1], dst)
+    print(dst.name, dst.stat().st_size)

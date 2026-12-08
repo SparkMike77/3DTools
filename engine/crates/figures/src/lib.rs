@@ -23,6 +23,10 @@
 pub mod glb;
 pub mod math;
 pub mod poses;
+pub mod wear;
+mod dress;
+
+pub use wear::Slot;
 
 use std::sync::OnceLock;
 
@@ -33,16 +37,18 @@ pub enum Body {
     Male,
     Female,
     Mannequin,
+    MannequinFemale,
 }
 
 impl Body {
-    pub const ALL: [Body; 3] = [Body::Male, Body::Female, Body::Mannequin];
+    pub const ALL: [Body; 4] = [Body::Male, Body::Female, Body::Mannequin, Body::MannequinFemale];
 
     pub fn id(self) -> &'static str {
         match self {
             Body::Male => "male",
             Body::Female => "female",
             Body::Mannequin => "mannequin",
+            Body::MannequinFemale => "mannequin_female",
         }
     }
 
@@ -50,11 +56,17 @@ impl Body {
         Body::ALL.into_iter().find(|b| b.id() == id)
     }
 
+    /// Made as a woman: wears the women's cut of clothes made in both.
+    pub fn female(self) -> bool {
+        matches!(self, Body::Female | Body::MannequinFemale)
+    }
+
     fn glb(self) -> &'static [u8] {
         match self {
             Body::Male => include_bytes!("../assets/body_male.glb"),
             Body::Female => include_bytes!("../assets/body_female.glb"),
             Body::Mannequin => include_bytes!("../assets/body_mannequin.glb"),
+            Body::MannequinFemale => include_bytes!("../assets/body_mannequin_female.glb"),
         }
     }
 
@@ -62,7 +74,7 @@ impl Body {
     fn modelled_muscle(self) -> f64 {
         match self {
             Body::Male | Body::Female => 1.0,
-            Body::Mannequin => 0.5,
+            Body::Mannequin | Body::MannequinFemale => 0.5,
         }
     }
 }
@@ -83,12 +95,36 @@ pub struct Build {
     pub head: f64,
     pub hands: f64,
     pub pose: Pose,
+    /// What it wears and carries: an item (by id, see [`wear::items`]) per slot.
+    pub wear: Vec<(Slot, String)>,
+    /// Its head, or another in its place.
+    pub head_swap: HeadSwap,
+    /// The least thickness (metres, at the character's size) an open shell (a sleeve, a hat's
+    /// brim, a cape) is made solid with.
+    pub thickness: f64,
 }
 
 impl Default for Build {
     fn default() -> Self {
-        Build { body: Body::Male, height: 1.75, weight: 75.0, muscle: 0.5, shoulders: 1.0, hips: 1.0, head: 1.0, hands: 1.0, pose: Pose::Standing { arms_down: 75.0 } }
+        Build {
+            body: Body::Male, height: 1.75, weight: 75.0, muscle: 0.5, shoulders: 1.0, hips: 1.0, head: 1.0, hands: 1.0,
+            pose: Pose::Standing { arms_down: 75.0 }, wear: Vec::new(), head_swap: HeadSwap::Own, thickness: 0.01,
+        }
     }
+}
+
+/// A head in place of the body's own.
+#[derive(Clone, Debug, Default)]
+pub enum HeadSwap {
+    #[default]
+    Own,
+    /// One of the heads of wear.bin (slot "head" of the data).
+    Item(String),
+    /// A mesh (a head scan): Y up, the face toward +Z, any size. It is tilted `tilt` degrees
+    /// (positive: the face down) and turned `turn` degrees about the vertical, sized so its head is
+    /// `size` times as wide as the body's own, its top where the body's crown is (raised by
+    /// `lift`, metres) and cut off at the middle of the neck.
+    Scan { positions: Vec<V3>, triangles: Vec<[u32; 3]>, size: f64, turn: f64, tilt: f64, lift: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,8 +149,18 @@ pub fn animations() -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
-/// A figure's surface: metres, Y up, facing +Z, feet on y = 0, centred between the feet.
+/// A figure's surface: metres, Y up, facing +Z, feet on y = 0, centred between the feet. The
+/// body (with its head, or the one in its place) and, apart, each item it wears or carries.
 pub struct Figure {
+    pub positions: Vec<V3>,
+    pub triangles: Vec<[u32; 3]>,
+    pub parts: Vec<Part>,
+}
+
+/// An item on the figure, in the figure's frame. Closed, but it may pass through itself and the body.
+pub struct Part {
+    pub slot: Slot,
+    pub name: String,
     pub positions: Vec<V3>,
     pub triangles: Vec<[u32; 3]>,
 }
@@ -172,10 +218,13 @@ struct Template {
     /// as one), and the neighbours of each such first vertex across the surface.
     same: Vec<u32>,
     neighbours: Vec<Vec<u32>>,
+    /// The boxes (rest pose) the head and the left foot fill: what hats, hair and shoes are fitted to.
+    head_box: (V3, V3),
+    foot_box: (V3, V3),
 }
 
 fn template(body: Body) -> Result<&'static Template, String> {
-    static CACHE: [OnceLock<Result<Template, String>>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    static CACHE: [OnceLock<Result<Template, String>>; 4] = [const { OnceLock::new() }; 4];
     let i = Body::ALL.iter().position(|&b| b == body).unwrap();
     CACHE[i].get_or_init(|| load(body.glb())).as_ref().map_err(Clone::clone)
 }
@@ -244,10 +293,31 @@ fn load(bytes: &[u8]) -> Result<Template, String> {
             }
         }
     }
+    let names: Vec<String> = s.joints.iter().map(|&n| s.nodes[n].name.clone()).collect();
+    let dominant = |sk: &[(u16, f64); 4]| names[sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize].as_str();
+    let fit = |pick: &dyn Fn(&str, V3) -> bool| {
+        let mut b = ([f64::MAX; 3], [f64::MIN; 3]);
+        for (p, sk) in positions.iter().zip(&s.skin) {
+            if pick(dominant(sk), *p) {
+                for k in 0..3 {
+                    b.0[k] = b.0[k].min(p[k]);
+                    b.1[k] = b.1[k].max(p[k]);
+                }
+            }
+        }
+        b
+    };
+    let head_box = fit(&|n, _| n == "Head");
+    let foot_box = fit(&|n, p| (n == "foot_l" || n == "ball_l") && p[0] > 0.0);
+    if head_box.0[0] > head_box.1[0] || foot_box.0[0] > foot_box.1[0] {
+        return Err("the body has no head or no left foot to fit things to".into());
+    }
     Ok(Template {
+        head_box,
+        foot_box,
         same,
         neighbours,
-        names: s.joints.iter().map(|&n| s.nodes[n].name.clone()).collect(),
+        names,
         parent: joint_parent,
         children,
         base,
@@ -288,6 +358,11 @@ fn girths(t: &Template, b: &Build) -> Vec<Girth> {
 
 /// The rest-pose vertices with each bone's cross-section changed (see the module notes).
 fn reshape(t: &Template, girth: &[Girth]) -> Vec<V3> {
+    reshape_points(t, girth, &t.positions, &t.skin)
+}
+
+/// Any points skinned to the body's bones (rest pose) reshaped as the body is.
+fn reshape_points(t: &Template, girth: &[Girth], points: &[V3], skin: &[[(u16, f64); 4]]) -> Vec<V3> {
     // per bone: origin, unit axis (bones run along their local +Y), and the side and forward
     // directions across it; None for bones lying sideways (collarbones, T-posed arms), which
     // change evenly
@@ -297,7 +372,7 @@ fn reshape(t: &Template, girth: &[Girth]) -> Vec<V3> {
         let fwd = unit(sub([0.0, 0.0, 1.0], scale(axis, axis[2])));
         (m.origin(), axis, (norm(side) > 0.5).then(|| (unit(side), fwd)))
     }).collect();
-    t.positions.iter().zip(&t.skin).map(|(&p, sk)| {
+    points.iter().zip(skin).map(|(&p, sk)| {
         let mut acc = [0.0; 3];
         let mut total = 0.0;
         for &(j, w) in sk.iter().filter(|&&(_, w)| w > 0.0) {
@@ -381,32 +456,112 @@ fn pose(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
     }
     let mut world: Vec<Mat4> = (0..t.names.len()).map(|j| resolve(j, t, &local, &mut world, 0)).collect();
     if let Pose::Standing { arms_down } = pose {
-        let subtree = |j: usize| {
-            let mut out = vec![j];
-            let mut k = 0;
-            while k < out.len() {
-                out.extend(t.children[out[k]].iter().copied());
-                k += 1;
-            }
-            out
-        };
         for (side, sign) in [("l", 1.0), ("r", -1.0)] {
             if let Some(j) = find(&format!("upperarm_{side}")) {
                 // the figure faces +Z: turning about it brings the left arm (+X) down to -Y
                 let e = Mat4::rotation([0.0, 0.0, 1.0], -sign * arms_down.to_radians()).about(world[j].origin());
-                for i in subtree(j) {
+                for i in subtree(t, j) {
                     world[i] = e.mul(&world[i]);
                 }
             }
         }
     }
+    for (side, slot) in [("l", Slot::HandLeft), ("r", Slot::HandRight)] {
+        if b.wear.iter().any(|(s, _)| *s == slot) {
+            fist(t, &mut world, side);
+        }
+    }
     Ok(world)
+}
+
+/// Joint `j` and every joint below it.
+fn subtree(t: &Template, j: usize) -> Vec<usize> {
+    let mut out = vec![j];
+    let mut k = 0;
+    while k < out.len() {
+        out.extend(t.children[out[k]].iter().copied());
+        k += 1;
+    }
+    out
+}
+
+/// A hand's frame in `world` (posed joints): the wrist, the way the fingers point, the way the
+/// knuckles run from the little finger to the index finger, the way the palm faces, and the
+/// hand's length (wrist to knuckles).
+pub(crate) struct Hand {
+    pub wrist: V3,
+    pub fingers: V3,
+    pub across: V3,
+    pub palm: V3,
+    pub length: f64,
+}
+
+pub(crate) fn hand(t: &Template, world: &[Mat4], side: &str) -> Option<Hand> {
+    let find = |n: &str| t.names.iter().position(|x| *x == format!("{n}_{side}"));
+    let (h, m, i, p) = (find("hand")?, find("middle_01")?, find("index_01")?, find("pinky_01")?);
+    let frame = |w: &[Mat4]| {
+        let wrist = w[h].origin();
+        let f = sub(w[m].origin(), wrist);
+        let fingers = unit(f);
+        let a = sub(w[i].origin(), w[p].origin());
+        let across = unit(sub(a, scale(fingers, dot(a, fingers))));
+        let c = cross(fingers, across);
+        (wrist, fingers, across, c, norm(f))
+    };
+    // which way the palm faces, from the rest pose: down (the models are made in a T-pose)
+    let (_, _, _, c_rest, _) = frame(&t.rest);
+    let s = if c_rest[1] < 0.0 { 1.0 } else { -1.0 };
+    let (wrist, fingers, across, c, length) = frame(world);
+    Some(Hand { wrist, fingers, across, palm: scale(c, s), length })
+}
+
+pub(crate) fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// The fingers of hand `side` closed into a fist, whatever the pose had them doing: each finger
+/// joint bent a set angle from the bone before it, toward the palm; the thumb a little.
+fn fist(t: &Template, world: &mut [Mat4], side: &str) {
+    let Some(h) = hand(t, world, side) else { return };
+    let find = |n: String| t.names.iter().position(|x| *x == n);
+    let bend = |d: V3, angle: f64| {
+        let axis = unit(cross(d, h.palm));
+        Mat4::rotation(axis, angle.to_radians()).point(d)
+    };
+    let chain = |joints: &[(String, f64)], mut before: V3, world: &mut [Mat4]| {
+        for w in joints.windows(2) {
+            let (Some(j), Some(next)) = (find(w[0].0.clone()), find(w[1].0.clone())) else { return };
+            let now = unit(sub(world[next].origin(), world[j].origin()));
+            let want = bend(before, w[0].1);
+            let r = wear::turn(now, want).about(world[j].origin());
+            for i in subtree(t, j) {
+                world[i] = r.mul(&world[i]);
+            }
+            before = want;
+        }
+    };
+    for finger in ["index", "middle", "ring", "pinky"] {
+        let joints: Vec<(String, f64)> = [(1, 55.0), (2, 85.0), (3, 60.0)].iter().map(|&(k, a)| (format!("{finger}_0{k}_{side}"), a))
+            .chain(std::iter::once((format!("{finger}_04_leaf_{side}"), 0.0))).collect();
+        chain(&joints, h.fingers, world);
+    }
+    if let (Some(t1), Some(t2)) = (find(format!("thumb_01_{side}")), find(format!("thumb_02_{side}"))) {
+        let before = unit(sub(world[t2].origin(), world[t1].origin()));
+        let joints: Vec<(String, f64)> = [(2, 30.0), (3, 30.0)].iter().map(|&(k, a)| (format!("thumb_0{k}_{side}"), a))
+            .chain(std::iter::once((format!("thumb_04_leaf_{side}"), 0.0))).collect();
+        chain(&joints, before, world);
+    }
 }
 
 /// The vertices `shaped` (rest pose, reshaped) moved with the joints from rest to `posed`.
 fn skin(t: &Template, shaped: &[V3], posed: &[Mat4]) -> Vec<V3> {
+    skin_points(t, shaped, &t.skin, posed)
+}
+
+/// Any points skinned to the body's bones moved with them from rest to `posed`.
+fn skin_points(t: &Template, points: &[V3], skin: &[[(u16, f64); 4]], posed: &[Mat4]) -> Vec<V3> {
     let moves: Vec<Mat4> = posed.iter().zip(&t.rest).map(|(p, r)| p.mul(&r.inverse())).collect();
-    shaped.iter().zip(&t.skin).map(|(&p, sk)| {
+    points.iter().zip(skin).map(|(&p, sk)| {
         let total: f64 = sk.iter().filter(|&&(_, w)| w > 0.0).map(|&(_, w)| w).sum();
         if total <= 0.0 {
             return p;
@@ -416,7 +571,10 @@ fn skin(t: &Template, shaped: &[V3], posed: &[Mat4]) -> Vec<V3> {
 }
 
 fn tri_normal(v: &[V3], t: [u32; 3]) -> V3 {
-    let (a, b, c) = (v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]);
+    tri_normal_points(v[t[0] as usize], v[t[1] as usize], v[t[2] as usize])
+}
+
+pub(crate) fn tri_normal_points(a: V3, b: V3, c: V3) -> V3 {
     let (u, w) = (sub(b, a), sub(c, a));
     [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
 }
@@ -491,15 +649,19 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
         return Err("height and weight must be more than 0".into());
     }
     let t = template(b.body)?;
-    let shaped = reshape(t, &girths(t, b));
+    let girth = girths(t, b);
+    let shaped = reshape(t, &girth);
     // the scale: standing, the figure is the character's height
     let standing = skin(t, &shaped, &pose(t, b, &Pose::Standing { arms_down: 75.0 })?);
     let (lo, hi) = span_y(&standing);
     let k = b.height / (hi - lo);
     let posed = pose(t, b, &b.pose)?;
     let mut positions = unfold(t, &shaped, &posed, skin(t, &shaped, &posed));
-    // on the ground, centred between the feet when they are on it, otherwise on the middle
-    let (lo, _) = span_y(&positions);
+    let mut triangles = t.triangles.clone();
+    let mut parts = dress::dress(t, b, &girth, &shaped, &posed, k, &mut positions, &mut triangles)?;
+    // on the ground (the body's or its shoes' lowest point), centred between the feet when they
+    // are on it, otherwise on the middle
+    let lo = parts.iter().filter(|p| p.slot == Slot::Feet).fold(span_y(&positions).0, |lo, p| lo.min(span_y(&p.positions).0));
     let feet: Vec<V3> = ["foot_l", "foot_r"].iter().filter_map(|n| t.names.iter().position(|x| x == n)).map(|j| posed[j].origin()).collect();
     let centre = if feet.len() == 2 && feet.iter().all(|f| (f[1] - lo) * k < 0.15 * b.height) {
         scale(add(feet[0], feet[1]), 0.5)
@@ -507,10 +669,12 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
         let (x0, x1, z0, z1) = positions.iter().fold((f64::MAX, f64::MIN, f64::MAX, f64::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0]), a.2.min(p[2]), a.3.max(p[2])));
         [(x0 + x1) / 2.0, 0.0, (z0 + z1) / 2.0]
     };
-    for p in &mut positions {
-        *p = [(p[0] - centre[0]) * k, (p[1] - lo) * k, (p[2] - centre[2]) * k];
+    let place = |p: &mut V3| *p = [(p[0] - centre[0]) * k, (p[1] - lo) * k, (p[2] - centre[2]) * k];
+    positions.iter_mut().for_each(place);
+    for part in &mut parts {
+        part.positions.iter_mut().for_each(place);
     }
-    Ok(Figure { positions, triangles: t.triangles.clone() })
+    Ok(Figure { positions, triangles, parts })
 }
 
 #[cfg(test)]
@@ -584,6 +748,81 @@ mod tests {
         let idle = figure(&Build { pose: Pose::Animation { name: "Idle_Loop".into(), moment: 0.0 }, ..Build::default() }).unwrap();
         let (_, h) = span_y(&idle.positions);
         assert!((h - 1.75).abs() < 0.08, "standing idle is {h} m");
+    }
+
+    fn far(_: &Figure, part: &Part, p: V3) -> f64 {
+        part.positions.iter().map(|q| norm(sub(*q, p))).fold(f64::MAX, f64::min)
+    }
+
+    /// Every item of every slot goes on (bodies taken in turn, posed): finite, closed by
+    /// construction (no rim left), on the figure.
+    #[test]
+    fn every_item_goes_on() {
+        let mut k = 0;
+        for slot in Slot::ALL {
+            for (id, _) in wear::items(slot) {
+                let body = Body::ALL[k % Body::ALL.len()];
+                k += 1;
+                let b = Build { body, pose: Pose::Animation { name: "Idle_Loop".into(), moment: 0.3 }, wear: vec![(slot, id.clone())], ..Build::default() };
+                let f = figure(&b).unwrap_or_else(|e| panic!("{slot:?} {id} on {body:?}: {e}"));
+                assert_eq!(f.parts.len(), 1, "{slot:?} {id}");
+                let p = &f.parts[0];
+                assert!(p.positions.iter().all(|q| q.iter().all(|c| c.is_finite())), "{slot:?} {id}");
+                // (a few source meshes have edges three faces share, where an open edge can end:
+                // the solid is made from what the surface encloses, which a pinhole does not upset)
+                assert!(wear::rim(&p.triangles).len() <= 8, "{slot:?} {id} is left open");
+                // within reach of the body: no item flies off
+                let (lo, hi) = span_y(&p.positions);
+                assert!(lo > -0.05 && hi < 2.4, "{slot:?} {id}: {lo}..{hi}");
+            }
+        }
+    }
+
+    /// What is held stays in the hand, whatever the pose.
+    #[test]
+    fn held_items_stay_in_the_hand() {
+        let t = template(Body::Male).unwrap();
+        for pose in ["Sword_Idle", "Pistol_Aim_Neutral", "Jog_Fwd_Loop"] {
+            let b = Build { pose: Pose::Animation { name: pose.into(), moment: 0.5 }, wear: vec![(Slot::HandRight, "sword".into()), (Slot::HandLeft, "pistol".into())], ..Build::default() };
+            let f = figure(&b).unwrap();
+            for part in &f.parts {
+                let side = if part.slot == Slot::HandRight { "r" } else { "l" };
+                // the middle of the body's hand (its vertices skinned most to the hand bone), posed
+                let hand: Vec<V3> = t.skin.iter().zip(&f.positions)
+                    .filter(|(sk, _)| t.names[sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize] == format!("hand_{side}"))
+                    .map(|x| *x.1).collect();
+                let mid = scale(hand.iter().fold([0.0; 3], |a, p| add(a, *p)), 1.0 / hand.len() as f64);
+                let d = far(&f, part, mid);
+                assert!(d < 0.05, "{pose}: {} is {d} m from the hand", part.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_held_item_closes_the_hand() {
+        let t = template(Body::Male).unwrap();
+        let open = Build::default();
+        let gripping = Build { wear: vec![(Slot::HandRight, "sword".into())], ..Build::default() };
+        let tip = |b: &Build| {
+            let w = pose(t, b, &b.pose).unwrap();
+            let h = hand(t, &w, "r").unwrap();
+            let j = t.names.iter().position(|n| n == "middle_03_r").unwrap();
+            // how far the fingertip is toward the palm
+            dot(sub(w[j].origin(), h.wrist), h.palm)
+        };
+        assert!(tip(&gripping) > tip(&open) + 0.02, "{} vs {}", tip(&gripping), tip(&open));
+    }
+
+    #[test]
+    fn another_head_takes_the_heads_place() {
+        let b = Build { head_swap: HeadSwap::Item("modular_head".into()), ..Build::default() };
+        let own = figure(&Build::default()).unwrap();
+        let other = figure(&b).unwrap();
+        // as tall (the new head's crown where the old one's was), the body closed again
+        let (_, h0) = span_y(&own.positions);
+        let (_, h1) = span_y(&other.positions);
+        assert!((h0 - h1).abs() < 0.03, "{h0} vs {h1}");
+        assert!(other.triangles.len() != own.triangles.len());
     }
 
     #[test]

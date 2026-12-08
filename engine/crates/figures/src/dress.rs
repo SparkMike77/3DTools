@@ -1,0 +1,561 @@
+//! Putting a figure's items on it (see [`crate::wear`]) and its head in place of the body's own.
+
+use crate::math::{Mat4, V3, add, norm, scale, sub};
+use crate::wear::{self, Collider, Slot};
+use crate::{Build, Girth, HeadSwap, Part, Template, cross, hand, reshape_points, skin_points};
+
+/// How far each layer stands off what it is pushed out of (metres, rest pose).
+fn clearance(slot: Slot) -> f64 {
+    match slot {
+        Slot::Hair | Slot::Beard => 0.002,
+        Slot::Coat | Slot::Back => 0.006,
+        Slot::Hat => 0.005,
+        _ => 0.004,
+    }
+}
+
+fn joint(t: &Template, name: &str) -> Result<usize, String> {
+    t.names.iter().position(|n| n == name).ok_or_else(|| format!("the body has no joint {name}"))
+}
+
+fn head_weight(t: &Template, sk: &[(u16, f64); 4]) -> f64 {
+    let total: f64 = sk.iter().map(|x| x.1).sum();
+    sk.iter().filter(|x| t.names[x.0 as usize] == "Head").map(|x| x.1).sum::<f64>() / total.max(1e-12)
+}
+
+/// What the figure wears and carries, posed (and, with another head, the body's own head taken
+/// off `body` and the new one put on). `k`: metres of the character per metre of the model.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], posed: &[Mat4], k: f64,
+                    body: &mut Vec<V3>, body_tris: &mut Vec<[u32; 3]>) -> Result<Vec<Part>, String> {
+    let female = b.body.female();
+    let target = wear::Target {
+        names: &t.names,
+        joints: t.rest.iter().map(Mat4::origin).collect(),
+        head: t.head_box,
+        foot: t.foot_box,
+    };
+    let swap = !matches!(b.head_swap, HeadSwap::Own);
+    let mut collider = Collider::new(0.03);
+    collider.add(shaped, &t.triangles, &|i| !(swap && head_weight(t, &t.skin[i]) >= 0.5));
+
+    if swap {
+        let (mut v, mut tris, mut sk) = match &b.head_swap {
+            HeadSwap::Item(id) => {
+                let w = wear::data()?;
+                let item = w.items.iter().find(|i| i.slot == "head" && i.id == *id).ok_or_else(|| format!("no head '{id}'"))?;
+                let rig = &w.rigs[item.rig.ok_or("a head that is not rigged")?];
+                let (v, sk) = wear::retarget(item, rig, &target);
+                (v, item.triangles.clone(), sk)
+            }
+            HeadSwap::Scan { positions, triangles, size, turn, tilt, lift } => scan_head(t, positions, triangles, *size, *turn, *tilt, *lift)?,
+            HeadSwap::Own => unreachable!(),
+        };
+        for (m, from) in wear::cap(&mut v, &mut tris) {
+            sk.push(sk[from as usize]);
+            debug_assert_eq!(sk.len() - 1, m as usize);
+        }
+        collider.add(&v, &tris, &|_| true);
+        let head = skin_points(t, &v, &sk, posed);
+        behead(t, body, body_tris);
+        let at = body.len() as u32;
+        body.extend(head);
+        body_tris.extend(tris.iter().map(|tr| tr.map(|i| i + at)));
+    }
+
+    let mut posed_collider = Collider::new(0.03);
+    posed_collider.add(body, body_tris, &|_| true);
+    let mut order: Vec<&(Slot, String)> = b.wear.iter().collect();
+    order.sort_by_key(|(s, _)| s.layer());
+    let mut parts = Vec::new();
+    let depth = b.thickness.max(0.003);
+    for (slot, id) in order {
+        let (slot, id) = (*slot, id.as_str());
+        let (label, mut v, tris, sk) = match (slot, id) {
+            (Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight, _) => continue,
+            (Slot::Back, "wings" | "bat_wings") => continue,
+            (Slot::Back, "cape") => {
+                let (v, tris, sk) = cape(t, &collider)?;
+                ("Cape".to_string(), v, tris, sk)
+            }
+            (Slot::Belt, "belt") => {
+                let (v, tris, sk) = belt(t, &collider, depth)?;
+                ("Plain belt".to_string(), v, tris, sk)
+            }
+            _ => {
+                let w = wear::data()?;
+                let item = w.item(slot, id, female).ok_or_else(|| format!("no {} '{id}'", slot.label().to_lowercase()))?;
+                let Some(rig) = item.rig else { continue }; // carried (below)
+                let (v, mut sk) = wear::retarget(item, &w.rigs[rig], &target);
+                arms_follow(t, &v, &mut sk);
+                let v = reshape_points(t, girth, &v, &sk);
+                (item.label.clone(), v, item.triangles.clone(), sk)
+            }
+        };
+        // out of the body and what is under it: at rest, and again posed (the item's skin is
+        // not quite the body's, so posing can bring the body through it)
+        let (mut tris, mut sk) = (tris, sk);
+        if matches!(slot, Slot::Top | Slot::Coat | Slot::Legs) {
+            wear::refine(&mut v, &mut tris, &mut sk, 0.03);
+        }
+        let out = outward(t, &t.rest, head_mid(&t.head_box), &v, &sk);
+        wear::push_out(&mut v, &tris, &collider, clearance(slot), &out);
+        collider.add(&v, &tris, &|_| true);
+        let mut v = skin_points(t, &v, &sk, posed);
+        let posed_head = moved(t, posed, joint(t, "Head")?).point(head_mid(&t.head_box));
+        let out = outward(t, posed, posed_head, &v, &sk);
+        wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
+        posed_collider.add(&v, &tris, &|_| true);
+        parts.push(Part { slot, name: label, positions: v, triangles: tris });
+    }
+    // what each item covers tucked under it: the body under all of them (moved in, it can fold
+    // through itself where it bends: whoever makes it a solid has to settle that), each item under
+    // those worn over it
+    {
+        let covers: Vec<(&[V3], &[[u32; 3]])> = parts.iter().map(|p| (p.positions.as_slice(), p.triangles.as_slice())).collect();
+        let facing = wear::normals(body, body_tris);
+        wear::tuck(body, &facing, &covers, 0.003);
+    }
+    for i in 0..parts.len() {
+        let layer = parts[i].slot.layer();
+        let (under, over) = parts.split_at_mut(i + 1);
+        let covers: Vec<(&[V3], &[[u32; 3]])> = over.iter().filter(|p| p.slot.layer() > layer).map(|p| (p.positions.as_slice(), p.triangles.as_slice())).collect();
+        let facing = wear::normals(&under[i].positions, &under[i].triangles);
+        wear::tuck(&mut under[i].positions, &facing, &covers, 0.003);
+    }
+    for p in &mut parts {
+        wear::thicken(&mut p.positions, &mut p.triangles, &mut Vec::new(), depth);
+        wear::cap(&mut p.positions, &mut p.triangles);
+    }
+
+    // carried: rigid, at the character's own size (k metres of it to the model's metre)
+    for (slot, id) in &b.wear {
+        let slot = *slot;
+        let place: Option<(Mat4, bool)>;
+        let (label, mut v, mut tris) = match slot {
+            Slot::Back if matches!(id.as_str(), "wings" | "bat_wings") => {
+                let (v, tris) = wings(id == "bat_wings", b.thickness.max(0.012));
+                place = Some((back_frame(t, &collider, posed, 0.06)?, false));
+                (if id == "wings" { "Feathered wings" } else { "Bat wings" }.to_string(), v, tris)
+            }
+            Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight | Slot::Back if !matches!(id.as_str(), "cape") => {
+                let w = wear::data()?;
+                let item = w.item(slot, id, female).ok_or_else(|| format!("no {} item '{id}'", slot.label().to_lowercase()))?;
+                if item.rig.is_some() {
+                    continue; // a worn back item (done above)
+                }
+                let mut v: Vec<V3> = item.positions.iter().map(|p| scale(*p, 1.0 / k)).collect();
+                let mut tris = item.triangles.clone();
+                if matches!(slot, Slot::HipLeft | Slot::HipRight) {
+                    if matches!(id.as_str(), "pistol" | "revolver") {
+                        holster(&mut v, &mut tris, 0.004 / k);
+                    }
+                    // a long blade hangs tilted back, as from a scabbard's frog
+                    let (lo, hi) = bounds(&v);
+                    if (hi[1] - lo[1]) * k > 0.35 {
+                        let r = Mat4::rotation([1.0, 0.0, 0.0], 25f64.to_radians());
+                        v.iter_mut().for_each(|p| *p = r.point(*p));
+                    }
+                }
+                place = Some(match slot {
+                    Slot::HandLeft | Slot::HandRight => (hand_frame(t, posed, if slot == Slot::HandLeft { "l" } else { "r" })?, false),
+                    Slot::HipLeft => (hip_frame(t, &collider, posed, 1.0)?, false),
+                    Slot::HipRight => (hip_frame(t, &collider, posed, -1.0)?, true),
+                    _ => (back_frame(t, &collider, posed, 0.0)?, false),
+                });
+                (item.label.clone(), v, tris)
+            }
+            _ => continue,
+        };
+        // an open prop (a gun's open details) made solid like the clothes
+        wear::thicken(&mut v, &mut tris, &mut Vec::new(), depth * 0.5);
+        wear::cap(&mut v, &mut tris);
+        let Some((m, mirror)) = place else { continue };
+        if mirror {
+            for p in &mut v {
+                p[0] = -p[0];
+            }
+            for tr in &mut tris {
+                tr.swap(1, 2);
+            }
+        }
+        let positions = v.iter().map(|p| m.point(*p)).collect();
+        parts.push(Part { slot, name: label, positions, triangles: tris });
+    }
+    Ok(parts)
+}
+
+/// Each point's way out from the bone it hangs on most (square out from the line of the bone's
+/// segment, joint to next joint; from the middle of the head for the head), with the joints at
+/// `world`.
+fn outward(t: &Template, world: &[Mat4], head_mid: V3, v: &[V3], skin: &[[(u16, f64); 4]]) -> Vec<V3> {
+    let segs: Vec<(V3, V3)> = t.names.iter().enumerate().map(|(j, n)| {
+        let a = world[j].origin();
+        if n == "Head" {
+            return (head_mid, head_mid);
+        }
+        let b = wear::segment_end(n).and_then(|e| t.names.iter().position(|x| *x == e)).map_or(a, |e| world[e].origin());
+        (a, b)
+    }).collect();
+    v.iter().zip(skin).map(|(p, sk)| {
+        let j = sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize;
+        let (a, b) = segs[j];
+        let ab = sub(b, a);
+        let l2 = crate::math::dot(ab, ab);
+        // square out from the bone's line, not toward its ends (a collar skinned to the upper
+        // spine, above the neck joint, goes out sideways, not up into the head)
+        let s = if l2 > 1e-12 { crate::math::dot(sub(*p, a), ab) / l2 } else { 0.0 };
+        let d = sub(*p, add(a, scale(ab, s)));
+        if norm(d) > 1e-6 { scale(d, 1.0 / norm(d)) } else { [0.0; 3] }
+    }).collect()
+}
+
+/// What lies out along an arm in the rest pose (a T-pose: at chest height, only the arms reach
+/// out past the shoulders) skinned to that arm: a pauldron or a wide sleeve some items skin to the shoulder or
+/// the spine would otherwise stay out level when the arms come down.
+fn arms_follow(t: &Template, v: &[V3], skin: &mut [[(u16, f64); 4]]) {
+    let at = |n: &str| t.names.iter().position(|x| x == n);
+    // only at chest height and up: below, wide hips and skirts reach out as far
+    let chest = at("spine_02").map_or(f64::MAX, |j| t.rest[j].origin()[1]);
+    for side in ["l", "r"] {
+        let (Some(up), Some(low)) = (at(&format!("upperarm_{side}")), at(&format!("lowerarm_{side}"))) else { continue };
+        let (ux, lx) = (t.rest[up].origin()[0].abs(), t.rest[low].origin()[0].abs());
+        let sign = t.rest[up].origin()[0].signum();
+        for (p, sk) in v.iter().zip(skin.iter_mut()) {
+            let x = p[0] * sign;
+            if x <= ux + 0.02 || p[1] < chest {
+                continue;
+            }
+            let dominant = t.names[sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize].as_str();
+            let on_arm = ["upperarm", "lowerarm", "hand", "index", "middle", "ring", "pinky", "thumb"].iter().any(|n| dominant.starts_with(n));
+            if !on_arm {
+                *sk = [((if x < lx { up } else { low }) as u16, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)];
+            }
+        }
+    }
+}
+
+/// The body's own head taken off: the triangles mostly skinned to the head, and the hole capped.
+fn behead(t: &Template, body: &mut Vec<V3>, tris: &mut Vec<[u32; 3]>) {
+    // as one surface: the copies of a vertex along texture seams as the first of them
+    *tris = tris.iter()
+        .map(|tr| tr.map(|i| t.same.get(i as usize).copied().unwrap_or(i)))
+        .filter(|tr| tr.iter().map(|&i| head_weight(t, &t.skin[i as usize])).sum::<f64>() / 3.0 < 0.5)
+        .collect();
+    wear::cap(body, tris);
+}
+
+/// A head scan fitted in place of the body's head (rest pose): see [`HeadSwap::Scan`].
+#[allow(clippy::type_complexity)]
+fn scan_head(t: &Template, positions: &[V3], triangles: &[[u32; 3]], size: f64, turn: f64, tilt: f64, lift: f64)
+             -> Result<(Vec<V3>, Vec<[u32; 3]>, Vec<[(u16, f64); 4]>), String> {
+    if positions.is_empty() || triangles.is_empty() {
+        return Err("the head scan has no surface".into());
+    }
+    // nodded about the left-right axis (the face toward +Z goes down for a positive tilt), then turned
+    let r = Mat4::rotation([0.0, 1.0, 0.0], turn.to_radians()).mul(&Mat4::rotation([1.0, 0.0, 0.0], tilt.to_radians()));
+    let v: Vec<V3> = positions.iter().map(|p| r.point(*p)).collect();
+    let (lo, hi) = bounds(&v);
+    let height = hi[1] - lo[1];
+    // the head's width: the widest it is from the crown down to where it narrows into a neck (a
+    // bust scan widens again into shoulders below that)
+    let slabs = 50;
+    let mut widest: f64 = 0.0;
+    let mut narrowed = false;
+    let mut neck_y = lo[1];
+    for i in 0..slabs {
+        let y1 = hi[1] - height * i as f64 / slabs as f64;
+        let y0 = y1 - height / slabs as f64;
+        let xs: Vec<f64> = v.iter().filter(|p| p[1] >= y0 && p[1] <= y1).map(|p| p[0]).collect();
+        if xs.is_empty() {
+            continue;
+        }
+        let w = xs.iter().cloned().fold(f64::MIN, f64::max) - xs.iter().cloned().fold(f64::MAX, f64::min);
+        if narrowed && w > widest * 1.15 {
+            neck_y = y1;
+            break;
+        }
+        if w < widest * 0.8 {
+            narrowed = true;
+        }
+        widest = widest.max(w);
+    }
+    if widest <= 0.0 {
+        return Err("the head scan is flat".into());
+    }
+    let head = &t.head_box;
+    let s = (head.1[0] - head.0[0]) * size / widest;
+    // the middle of the head (above the neck), over the middle of the body's head
+    let top: Vec<&V3> = v.iter().filter(|p| p[1] >= neck_y.max(hi[1] - 1.3 * widest)).collect();
+    let (tl, th) = bounds_of(top.iter().copied());
+    let mid = [(tl[0] + th[0]) / 2.0, hi[1], (tl[2] + th[2]) / 2.0];
+    let to = [(head.0[0] + head.1[0]) / 2.0, head.1[1] + lift, (head.0[2] + head.1[2]) / 2.0];
+    let mut v: Vec<V3> = v.iter().map(|p| add(to, scale(sub(*p, mid), s))).collect();
+    // cut at the middle of the neck
+    let neck = t.rest[joint(t, "neck_01")?].origin()[1];
+    let head_j = t.rest[joint(t, "Head")?].origin()[1];
+    let cut = neck + (head_j - neck) * 0.3;
+    let mut tris: Vec<[u32; 3]> = triangles.iter().filter(|tr| tr.iter().all(|&i| (i as usize) < v.len() && v[i as usize][1] >= cut)).copied().collect();
+    if tris.is_empty() {
+        return Err("nothing of the head scan is above the neck".into());
+    }
+    compact(&mut v, &mut tris);
+    let (hn, nn) = (joint(t, "Head")? as u16, joint(t, "neck_01")? as u16);
+    let sk = v.iter().map(|p| {
+        let a = ((p[1] - neck) / (head_j - neck).max(1e-6)).clamp(0.0, 1.0);
+        [(hn, a), (nn, 1.0 - a), (0, 0.0), (0, 0.0)]
+    }).collect();
+    Ok((v, tris, sk))
+}
+
+fn head_mid(b: &(V3, V3)) -> V3 {
+    scale(add(b.0, b.1), 0.5)
+}
+
+fn bounds(v: &[V3]) -> (V3, V3) {
+    bounds_of(v.iter())
+}
+
+fn bounds_of<'a>(v: impl Iterator<Item = &'a V3>) -> (V3, V3) {
+    let mut b = ([f64::MAX; 3], [f64::MIN; 3]);
+    for p in v {
+        for k in 0..3 {
+            b.0[k] = b.0[k].min(p[k]);
+            b.1[k] = b.1[k].max(p[k]);
+        }
+    }
+    b
+}
+
+/// Vertices no triangle uses dropped.
+fn compact(v: &mut Vec<V3>, tris: &mut [[u32; 3]]) {
+    let mut new = vec![u32::MAX; v.len()];
+    let mut out = Vec::new();
+    for tr in tris.iter_mut() {
+        for i in tr.iter_mut() {
+            if new[*i as usize] == u32::MAX {
+                new[*i as usize] = out.len() as u32;
+                out.push(v[*i as usize]);
+            }
+            *i = new[*i as usize];
+        }
+    }
+    *v = out;
+}
+
+/// Where a held item goes: its grip in the fist, +Y out past the thumb, +Z the way the fingers point.
+fn hand_frame(t: &Template, posed: &[Mat4], side: &str) -> Result<Mat4, String> {
+    let h = hand(t, posed, side).ok_or("the body has no hands")?;
+    let grip = add(add(h.wrist, scale(h.fingers, 0.62 * h.length)), scale(h.palm, 0.32 * h.length));
+    Ok(frame(cross(h.across, h.fingers), h.across, h.fingers, grip))
+}
+
+fn frame(x: V3, y: V3, z: V3, o: V3) -> Mat4 {
+    Mat4([x[0], x[1], x[2], 0., y[0], y[1], y[2], 0., z[0], z[1], z[2], 0., o[0], o[1], o[2], 1.])
+}
+
+/// The move of joint `j` from rest to posed.
+fn moved(t: &Template, posed: &[Mat4], j: usize) -> Mat4 {
+    posed[j].mul(&t.rest[j].inverse())
+}
+
+/// Where a hip item hangs (`side` 1 left, -1 right): on the outside of the hip at the belt,
+/// moving with the pelvis.
+fn hip_frame(t: &Template, c: &Collider, posed: &[Mat4], side: f64) -> Result<Mat4, String> {
+    let p = joint(t, "pelvis")?;
+    let o = t.rest[p].origin();
+    let y = o[1] + 0.03;
+    let x = c.points.iter().filter(|q| (q[1] - y).abs() < 0.03 && (q[2] - o[2]).abs() < 0.08 && q[0] * side > 0.0)
+        .map(|q| q[0] * side).fold(0.12, f64::max);
+    let at = [x * side + 0.004 * side, y, o[2]];
+    Ok(moved(t, posed, p).mul(&Mat4::translation(at)))
+}
+
+/// Where a back item goes: on the back between the shoulder blades, `up` above it, moving with
+/// the upper spine.
+fn back_frame(t: &Template, c: &Collider, posed: &[Mat4], up: f64) -> Result<Mat4, String> {
+    let j = joint(t, "spine_03")?;
+    let o = t.rest[j].origin();
+    let y = o[1] + 0.02 + up;
+    let z = c.points.iter().filter(|q| q[0].abs() < 0.06 && (q[1] - y).abs() < 0.04 && q[2] < o[2])
+        .map(|q| q[2]).fold(o[2] - 0.08, f64::min);
+    Ok(moved(t, posed, j).mul(&Mat4::translation([0.0, y, z - 0.004])))
+}
+
+/// A holster round the barrel of a pistol hung muzzle down: a box over its lower two thirds.
+fn holster(v: &mut Vec<V3>, tris: &mut Vec<[u32; 3]>, gap: f64) {
+    let (lo, hi) = bounds(v);
+    let top = lo[1] + (hi[1] - lo[1]) * 0.62;
+    let inside: Vec<&V3> = v.iter().filter(|p| p[1] <= top).collect();
+    let (l, h) = bounds_of(inside.into_iter());
+    let (bv, bt) = wear::cuboid([l[0].max(0.0), l[1] - gap, l[2] - gap], [h[0] + gap, top, h[2] + gap]);
+    let at = v.len() as u32;
+    v.extend(bv);
+    tris.extend(bt.into_iter().map(|tr| tr.map(|i| i + at)));
+}
+
+/// A cape hanging from the shoulders down the back to the calves (rest pose), skinned to the
+/// back above the hips and to the pelvis below.
+#[allow(clippy::type_complexity)]
+fn cape(t: &Template, c: &Collider) -> Result<(Vec<V3>, Vec<[u32; 3]>, Vec<[(u16, f64); 4]>), String> {
+    let at = |n: &str| -> Result<V3, String> { Ok(t.rest[joint(t, n)?].origin()) };
+    let (neck, pelvis, calf, foot, arm) = (at("neck_01")?, at("pelvis")?, at("calf_l")?, at("foot_l")?, at("upperarm_l")?);
+    let top = neck[1] - 0.02;
+    let bottom = calf[1] + (foot[1] - calf[1]) * 0.45;
+    let w_top = arm[0].abs() * 1.6;
+    let w_bottom = w_top * 1.7;
+    let (cols, rows) = (17usize, 26usize);
+    let mut v = Vec::new();
+    let mut last = vec![f64::MAX; cols];
+    for r in 0..rows {
+        let f = r as f64 / (rows - 1) as f64;
+        let y = top + (bottom - top) * f;
+        let w = w_top + (w_bottom - w_top) * f.sqrt();
+        for (ci, l) in last.iter_mut().enumerate() {
+            let u = ci as f64 / (cols - 1) as f64 * 2.0 - 1.0;
+            let x = u * w / 2.0;
+            let behind = c.near([x, y, pelvis[2] - 0.15], 0.25).into_iter()
+                .filter(|&i| (c.points[i][0] - x).abs() < 0.05 && (c.points[i][1] - y).abs() < 0.05 && c.points[i][2] < pelvis[2] + 0.05)
+                .map(|i| c.points[i][2]).fold(f64::MAX, f64::min);
+            // hangs straight down from what it last lay on; round at the shoulders
+            let mut z = if behind < f64::MAX { behind - 0.012 } else { *l };
+            z = z.min(*l);
+            if *l == f64::MAX && z == f64::MAX {
+                z = pelvis[2] - 0.15;
+            }
+            *l = z;
+            let drop = (1.0 - u * u) * 0.02 * f;
+            v.push([x, y, z - drop]);
+        }
+    }
+    let mut tris = Vec::new();
+    for r in 0..rows - 1 {
+        for ci in 0..cols - 1 {
+            let a = (r * cols + ci) as u32;
+            let (b, cc, d) = (a + 1, a + cols as u32, a + cols as u32 + 1);
+            // facing out of the back (-Z)
+            tris.push([a, cc, b]);
+            tris.push([b, cc, d]);
+        }
+    }
+    let ids = ["spine_03", "spine_02", "spine_01", "pelvis"].map(|n| joint(t, n).map(|j| j as u16));
+    let [s3, s2, s1, pv] = [ids[0].clone()?, ids[1].clone()?, ids[2].clone()?, ids[3].clone()?];
+    let at_y = |n: &str| t.rest[joint(t, n).unwrap()].origin()[1];
+    let (y3, y2, y1, yp) = (at_y("spine_03"), at_y("spine_02"), at_y("spine_01"), pelvis[1]);
+    let sk = v.iter().map(|p| {
+        let y = p[1];
+        let blend = |hi: (u16, f64), lo: (u16, f64)| {
+            let a = ((y - lo.1) / (hi.1 - lo.1)).clamp(0.0, 1.0);
+            [(hi.0, a), (lo.0, 1.0 - a), (0, 0.0), (0, 0.0)]
+        };
+        if y >= y3 { [(s3, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)] }
+        else if y >= y2 { blend((s3, y3), (s2, y2)) }
+        else if y >= y1 { blend((s2, y2), (s1, y1)) }
+        else if y >= yp { blend((s1, y1), (pv, yp)) }
+        else { [(pv, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)] }
+    }).collect();
+    Ok((v, tris, sk))
+}
+
+/// A plain belt round the hips at the top of the pelvis, over whatever is worn there, with a
+/// buckle in front; skinned to the pelvis.
+#[allow(clippy::type_complexity)]
+fn belt(t: &Template, c: &Collider, depth: f64) -> Result<(Vec<V3>, Vec<[u32; 3]>, Vec<[(u16, f64); 4]>), String> {
+    let pv = joint(t, "pelvis")?;
+    let o = t.rest[pv].origin();
+    let y = o[1] + 0.035;
+    let h = 0.045;
+    let n = 48;
+    let thick = depth.max(0.006);
+    let band: Vec<V3> = c.points.iter().filter(|q| (q[1] - y).abs() < h / 2.0 + 0.01).copied().collect();
+    let mut radius = vec![0.0f64; n];
+    for (i, r) in radius.iter_mut().enumerate() {
+        let a = std::f64::consts::TAU * i as f64 / n as f64;
+        let d = [a.sin(), 0.0, a.cos()];
+        for q in &band {
+            let rel = [q[0] - o[0], 0.0, q[2] - o[2]];
+            let along = rel[0] * d[0] + rel[2] * d[2];
+            let off = norm(sub(rel, scale(d, along)));
+            if along > 0.0 && off < 0.025 {
+                *r = r.max(along);
+            }
+        }
+    }
+    let mean = radius.iter().sum::<f64>() / n as f64;
+    for r in &mut radius {
+        if *r <= 0.0 {
+            *r = mean.max(0.1);
+        }
+        *r += 0.004;
+    }
+    let mut v = Vec::new();
+    for (i, r) in radius.iter().enumerate() {
+        let a = std::f64::consts::TAU * i as f64 / n as f64;
+        let d = [a.sin(), 0.0, a.cos()];
+        for (rr, yy) in [(r + thick, y + h / 2.0), (r + thick, y - h / 2.0), (r - 0.01, y - h / 2.0), (r - 0.01, y + h / 2.0)] {
+            v.push([o[0] + d[0] * rr, yy, o[2] + d[2] * rr]);
+        }
+    }
+    let mut tris = Vec::new();
+    for i in 0..n as u32 {
+        let j = (i + 1) % n as u32;
+        for k in 0..4u32 {
+            let k2 = (k + 1) % 4;
+            let (a, b, c2, d) = (i * 4 + k, i * 4 + k2, j * 4 + k, j * 4 + k2);
+            tris.push([a, b, d]);
+            tris.push([a, d, c2]);
+        }
+    }
+    // a buckle in front
+    let front = radius[0] + thick;
+    let (bv, bt) = wear::cuboid([o[0] - 0.035, y - h / 2.0 - 0.008, o[2] + front - 0.01], [o[0] + 0.035, y + h / 2.0 + 0.008, o[2] + front + thick * 0.8 + 0.004]);
+    let at = v.len() as u32;
+    v.extend(bv);
+    tris.extend(bt.into_iter().map(|tr| tr.map(|i| i + at)));
+    let sk = vec![[(pv as u16, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]; v.len()];
+    Ok((v, tris, sk))
+}
+
+/// A pair of wings in the frame of the back (see `back_frame`): each a flat outline made a slab,
+/// rooted at a shoulder blade, swept back and up.
+fn wings(bat: bool, depth: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let mut outline: Vec<[f64; 2]> = if bat {
+        vec![[0.0, 0.06], [0.3, 0.32], [0.62, 0.52], [0.95, 0.6], [0.88, 0.38], [0.82, 0.1], [0.7, -0.22], [0.6, -0.02], [0.5, -0.32], [0.38, -0.06], [0.26, -0.38], [0.14, -0.1], [0.04, -0.12]]
+    } else {
+        // the leading edge out to the tip, then feathers back along the trailing edge
+        let mut o = vec![[0.0, 0.08], [0.25, 0.34], [0.55, 0.55], [0.92, 0.66], [1.0, 0.6]];
+        let feathers = 9;
+        for i in 0..feathers {
+            let f = i as f64 / (feathers - 1) as f64;
+            // feather tips sweep from beyond the tip down toward the root
+            let tip = [1.0 - 0.85 * f, 0.5 - 1.05 * f.powf(0.8)];
+            let notch = [tip[0] - 0.02, tip[1] + 0.09];
+            o.push(tip);
+            if i + 1 < feathers {
+                o.push(notch);
+            }
+        }
+        o.push([0.05, -0.2]);
+        o
+    };
+    let area: f64 = (0..outline.len()).map(|i| {
+        let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
+        a[0] * b[1] - b[0] * a[1]
+    }).sum();
+    if area < 0.0 {
+        outline.reverse();
+    }
+    let (one, tris) = wear::slab(&outline, depth);
+    let mut v = Vec::new();
+    let mut t = Vec::new();
+    for side in [1.0, -1.0] {
+        // swept back 30 degrees and raised 15 at the root, 6 cm out from the spine, 0.85 m span
+        let sweep = Mat4::rotation([0.0, 1.0, 0.0], side * 30f64.to_radians());
+        let raise = Mat4::rotation([0.0, 0.0, 1.0], side * 15f64.to_radians());
+        let m = Mat4::translation([side * 0.06, 0.0, -0.03]).mul(&sweep).mul(&raise).mul(&Mat4::scaling(0.85));
+        let at = v.len() as u32;
+        v.extend(one.iter().map(|p| m.point([p[0] * side, p[1], p[2]])));
+        t.extend(tris.iter().map(|tr| if side > 0.0 { tr.map(|i| i + at) } else { [tr[0] + at, tr[2] + at, tr[1] + at] }));
+    }
+    (v, t)
+}

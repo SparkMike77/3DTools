@@ -31,6 +31,7 @@ mod pcb;
 mod pulley;
 mod terrain;
 mod vase;
+pub mod voxel;
 
 /// One setting.
 #[derive(Clone, Debug)]
@@ -328,6 +329,11 @@ mod tests {
         for m in makers().iter().filter(|m| !needs_input.contains(&m.id)) {
             let mut variants = vec![Map::new()];
             for p in &m.params {
+                // the figure's items each take seconds to fit and rebuild: they have their own
+                // tests (miniatures); a head scan needs a file
+                if m.id == "figure" && (figures::Slot::from_id(p.key).is_some() || p.key == "head_swap") {
+                    continue;
+                }
                 match p.kind {
                     "choice" => for (c, _) in p.choices.as_ref().unwrap() {
                         if *c != p.default {

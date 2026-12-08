@@ -42,11 +42,19 @@ pub struct Solid {
     pub v: Vec<P3>,
     pub f: Vec<[u32; 3]>,
     pub name: String,
+    /// The colour (0xRRGGBB) the editor shows it in; None: the editor picks.
+    pub color: Option<u32>,
 }
 
 impl Solid {
     pub fn new(v: Vec<P3>, f: Vec<[u32; 3]>, name: &str) -> Self {
-        Solid { v, f, name: name.to_string() }
+        Solid { v, f, name: name.to_string(), color: None }
+    }
+
+    /// The same solid, shown in colour `rgb` (0xRRGGBB).
+    pub fn colored(mut self, rgb: u32) -> Self {
+        self.color = Some(rgb);
+        self
     }
 
     /// Six times the signed volume (positive when the faces point outward).

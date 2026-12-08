@@ -56,12 +56,19 @@ const TOPICS = [
           <b>right-angle capstan drive</b> (the motor lying down, its shaft pointing at the drum through a bevel pair, the
           plate with an upright wall for the motor); and a
           <b>cycloidal drive</b> (10:1 to 40:1 in one stage), all laid out assembled.</li>
-        <li><b>Miniatures ▾</b>: a human <b>figure</b> for tabletop games (male, female or a mannequin), shaped to the
+        <li><b>Miniatures ▾</b>: a human <b>figure</b> for tabletop games (male, female, or a male or female mannequin), shaped to the
           character's <b>height</b> and <b>weight</b> (the body mass index sets how much girth it carries, most at the
           waist), <b>muscle</b>, shoulder and hip span, and head and hand size (heroic proportions); standing (arms at the
           sides, A-pose or T-pose) or in any of 84 <b>poses</b> caught from Quaternius's animations (sword and shield,
           pistol, spells, crouching, kneeling, sitting, fallen, zombie…), at the <b>moment</b> through it you choose; at 28, 32, 35, 54 or 75 mm scale (feet to eyes of a man 1.8 m tall) or 1 : N, on a
-          round base of 25 to 60 mm or none; one solid, ready to print.</li>
+          round base of 25 to 60 mm or none. Dress and equip it: a <b>shirt or top</b>, a <b>jacket, coat or robe</b>,
+          <b>trousers or a skirt</b>, <b>shoes or boots</b>, a <b>hat, hood or mask</b>, <b>hair</b> and a <b>beard</b>, a
+          <b>pack, cape or wings</b> on the back, a <b>belt</b>, something hung on <b>each hip</b> (a pouch, a knife, a
+          holstered pistol…) and something held in <b>each hand</b> (swords, axes, a bow, guns, a torch, a book…), the hand
+          closing into a fist round it. Clothes are fitted to the body (its height, weight and muscle) and follow it into
+          any pose; what is carried keeps its place on the hand, hip or back. The <b>head</b> can be swapped for another,
+          or for a <b>head scan</b> (STL, OBJ or 3MF, Z up and facing the front), sized to the head and cut at the neck.
+          Each item comes out as its own part in its own colour, so you can see them apart (or choose one solid to print).</li>
         <li><b>Text</b> (<kbd>T</kbd>).</li>
         <li><b>Duplicate</b> (one cylinder becoming two, or <kbd>Ctrl</kbd>+<kbd>D</kbd>) copies the selected object.</li>
       </ul>`,
@@ -164,9 +171,11 @@ const TOPICS = [
       <h4>Data</h4>
       <ul>
         <li><b>Figures</b>: the bodies of the Miniatures figures are <a href="https://quaternius.com">Quaternius</a>'s
-          "Universal Base Characters" (male and female) and the mannequin of his "Universal Animation Library", and
-          the poses are moments of the animations of his Universal Animation Library 1 and 2, all CC0 (public domain);
-          reshaped and posed by 3DTools.</li>
+          "Universal Base Characters" (male and female) and the mannequins of his "Universal Animation Library" 1 and 2;
+          the poses are moments of the animations of his Universal Animation Library 1 and 2; the clothes, hair, hats and
+          gear are from his "Modular Character Outfits - Fantasy", "Ultimate Modular Men", "Ultimate Modular Women",
+          Universal Base Characters hairstyles, "Ultimate RPG Items", "Ultimate Gun Pack", "Survival Pack" and "Sci-Fi
+          Essentials Kit"; all CC0 (public domain); reshaped, fitted and posed by 3DTools.</li>
         <li><b>Terrain Tiles</b> (<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles on AWS</a>,
           made by Mapzen with <a href="https://github.com/tilezen/joerd">Tilezen joerd</a>, MIT): elevation for the terrain
           and map puzzle makers. As its <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">attribution

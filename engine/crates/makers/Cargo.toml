@@ -21,4 +21,6 @@ ureq = { version = "3.5", default-features = false, features = ["native-tls-no-d
 repair = { path = "../repair" }
 check = { path = "../check" }
 figures = { path = "../figures" }
+meshio = { path = "../meshio" }
+simplify = { path = "../simplify" }
 

@@ -42,7 +42,11 @@ Python output before that was removed.
   bodies (`assets/`, packed by `assets/strip.py`), reshaped per vertex about their bones (weight,
   muscle) and posed by their skeleton (linear blend skinning): standing, or a moment of any of the
   Universal Animation Library 1 and 2's animations (`assets/poses.bin`, made by
-  `assets/extract_poses.py`), scaled so it stands at a height.
+  `assets/extract_poses.py`), scaled so it stands at a height; and what they wear and carry
+  (`assets/wear.bin`, made by `assets/extract_wear.py` from Quaternius's CC0 outfit, character and
+  prop packs): clothes, hair and hats retargeted from their own skeletons, fitted and posed with the
+  body (`wear.rs`, `dress.rs`), props on the hands, hips and back, a cape, wings, a belt; and another
+  head in place of the body's (a modular character's or a scan). `examples/look.rs` renders one.
 - **`sidecar`**: the engine process: the editor's commands as JSON lines on stdin / stdout, the
   meshes it works on held there, and a memory limit (a Windows job object). Its `tests/` drive it
   the way the editor does. Also a program of its own, `tools3d-sidecar`.

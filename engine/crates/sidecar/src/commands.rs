@@ -587,7 +587,11 @@ fn make(e: &mut Engine, a: &mut Args) -> Res {
     let (meshes, used) = makers::build(&maker, &values, &inputs)?;
     let mut out = Vec::new();
     for (i, m) in meshes.into_iter().enumerate() {
+        let color = m.color;
         let mut res = e.store(mesh_of(m));
+        if let Some(c) = color {
+            res.insert("color".into(), json!(c));
+        }
         let mut recipe = json!({"kind": "maker", "maker": maker, "params": used, "part": i});
         if let Some(s) = &shapes {
             recipe["shapes"] = s.clone();

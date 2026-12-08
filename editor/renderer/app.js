@@ -1666,7 +1666,8 @@ async function runMaker(m, params, old = null, newShapes = null) {
     const id = old?.recipe.batch || `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const byIndex = new Map(batch.map((p) => [p.recipe.part, p]));
     const made = res.map((r, i) => {
-      const part = Part.fromEngine(r, { matrix: translation(...r.center), color: byIndex.get(i)?.color });
+      // a maker may colour its parts (a figure and each thing it wears); otherwise each keeps the colour it had
+      const part = Part.fromEngine(r, { matrix: translation(...r.center), color: r.color ?? byIndex.get(i)?.color });
       part.recipe = { ...r.recipe, batch: id };
       return part;
     });
