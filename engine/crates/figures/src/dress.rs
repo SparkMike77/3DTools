@@ -23,29 +23,66 @@ fn head_weight(t: &Template, sk: &[(u16, f64); 4]) -> f64 {
     sk.iter().filter(|x| t.names[x.0 as usize] == "Head").map(|x| x.1).sum::<f64>() / total.max(1e-12)
 }
 
-/// What the figure wears and carries, posed (and, with another head, the body's own head taken
-/// off `body` and the new one put on). `k`: metres of the character per metre of the model.
+/// The parts of the body an outfit's piece takes the place of (by the bones they hang on).
+fn region(slot: Slot) -> &'static [&'static str] {
+    match slot {
+        Slot::Top => &["spine_01", "spine_02", "spine_03", "clavicle", "upperarm", "lowerarm", "hand", "finger"],
+        Slot::Legs => &["pelvis", "thigh", "calf"],
+        Slot::Feet => &["foot", "ball", "ball_leaf"],
+        _ => &[],
+    }
+}
+
+/// Each joint of `rig` as the body's, if the body is on that very skeleton (items made on it go
+/// on as they are).
+fn same_rig(t: &Template, rig: &wear::Rig) -> Option<Vec<u16>> {
+    if t.body.rig()? != rig.name {
+        return None;
+    }
+    rig.joints.iter().map(|(n, _)| t.own.iter().position(|x| x == n).map(|j| j as u16)).collect()
+}
+
+/// An item (worn or a piece) on the body's skeleton at rest: as it is, on the skeleton it was
+/// made on; otherwise moved onto it (see [`wear::retarget`]).
+fn on_body(t: &Template, w: &wear::Wear, item: &wear::Item, target: &wear::Target) -> Result<(Vec<V3>, Vec<[(u16, f64); 4]>, bool), String> {
+    let rig = &w.rigs[item.rig.ok_or_else(|| format!("{} is not worn", item.label))?];
+    if let Some(map) = same_rig(t, rig) {
+        let skin = item.skin.iter().map(|sk| sk.map(|(j, x)| (map[j as usize], x))).collect();
+        return Ok((item.positions.clone(), skin, true));
+    }
+    let (v, sk) = wear::retarget(item, rig, target);
+    Ok((v, sk, false))
+}
+
+/// What the figure wears and carries, posed. A modular character's body is its pieces (head,
+/// body, legs, feet: the head comes back in `body`, the rest as parts); an outfit's pieces take the
+/// place of the parts of a base body they cover (taken off `body`); with another head, the body's
+/// own is taken off `body` and the new one put on. Worn items go on over all that, carried ones
+/// on the hands, hips and back. `k`: metres of the character per metre of the model.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], posed: &[Mat4], k: f64,
                     body: &mut Vec<V3>, body_tris: &mut Vec<[u32; 3]>) -> Result<Vec<Part>, String> {
     let female = b.body.female();
+    let family = t.body.family();
+    let w = wear::data()?;
     let target = wear::Target {
         names: &t.names,
         joints: t.rest.iter().map(Mat4::origin).collect(),
         head: t.head_box,
         foot: t.foot_box,
     };
-    let swap = !matches!(b.head_swap, HeadSwap::Own);
+    let modular = family != wear::Family::Base;
+    let swap = !modular && !matches!(b.head_swap, HeadSwap::Own);
     let mut collider = Collider::new(0.03);
-    collider.add(shaped, &t.triangles, &|i| !(swap && head_weight(t, &t.skin[i]) >= 0.5));
+    if !modular {
+        collider.add(shaped, &t.triangles, &|i| !(swap && head_weight(t, &t.skin[i]) >= 0.5));
+    }
 
     if swap {
         let (mut v, mut tris, mut sk) = match &b.head_swap {
             HeadSwap::Item(id) => {
-                let w = wear::data()?;
-                let item = w.items.iter().find(|i| i.slot == "head" && i.id == *id).ok_or_else(|| format!("no head '{id}'"))?;
-                let rig = &w.rigs[item.rig.ok_or("a head that is not rigged")?];
-                let (v, sk) = wear::retarget(item, rig, &target);
+                let item = w.items.iter().find(|i| i.slot == "mhead" && i.id == *id && i.variant == "m").ok_or_else(|| format!("no head '{id}'"))?;
+                let (v, sk, _) = on_body(t, w, item, &target)?;
                 (v, item.triangles.clone(), sk)
             }
             HeadSwap::Scan { positions, triangles, size, turn, tilt, lift } => scan_head(t, positions, triangles, *size, *turn, *tilt, *lift)?,
@@ -63,17 +100,75 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         body_tris.extend(tris.iter().map(|tr| tr.map(|i| i + at)));
     }
 
+    // the body's pieces: each as it was made to be worn (no fitting), closed where it meets the next
+    let mut parts = Vec::new();
+    let piece_slots: Vec<Slot> = if modular { vec![Slot::Head, Slot::Top, Slot::Legs, Slot::Feet] } else if b.body.takes_outfits() {
+        b.wear.iter().map(|(s, _)| *s).filter(|s| matches!(s, Slot::Top | Slot::Legs | Slot::Feet)).collect()
+    } else {
+        Vec::new()
+    };
+    let mut covered: Vec<&str> = Vec::new();
+    let mut bare: Vec<(Vec<V3>, Vec<[u32; 3]>)> = Vec::new();
+    for slot in piece_slots {
+        let id = b.wear.iter().find(|(s, _)| *s == slot).map(|x| x.1.as_str()).filter(|id| *id != "none").unwrap_or(b.body.default_piece());
+        let item = w.item(slot, id, female, family).ok_or_else(|| format!("no {} '{id}'", slot.label().to_lowercase()))?;
+        if !item.piece {
+            continue;
+        }
+        let (v, sk, _) = on_body(t, w, item, &target)?;
+        let v = reshape_points(t, girth, &v, &sk);
+        // what it is made of, and the bare skin it shows (which goes with the body), each closed
+        let (cloth, skin) = item.triangles.split_at(item.skin_from);
+        let mut made = Vec::new();
+        for tris in [cloth, skin] {
+            let (mut pv, mut pt, mut ps) = submesh(&v, &sk, tris);
+            for (_, from) in wear::cap(&mut pv, &mut pt) {
+                ps.push(ps[from as usize]);
+            }
+            collider.add(&pv, &pt, &|_| true);
+            made.push((skin_points(t, &pv, &ps, posed), pt));
+        }
+        let (skin_v, skin_t) = made.pop().unwrap();
+        let (cloth_v, cloth_t) = made.pop().unwrap();
+        bare.push((skin_v, skin_t));
+        if !cloth_t.is_empty() {
+            let what = match slot { Slot::Head => "hair", Slot::Top => "top", Slot::Legs => "legs", _ => "feet" };
+            let name = if modular { format!("{} {what}", item.label) } else { item.label.clone() };
+            parts.push(Part { slot, name, positions: cloth_v, triangles: cloth_t });
+        }
+        if slot != Slot::Head {
+            covered.extend(region(slot));
+        }
+    }
+    if modular {
+        // a modular character's body is its pieces' bare skin
+        body.clear();
+        body_tris.clear();
+    } else if !covered.is_empty() {
+        uncover(t, body, body_tris, &covered);
+    }
+    for (v, tr) in bare {
+        let at = body.len() as u32;
+        body.extend(v);
+        body_tris.extend(tr.into_iter().map(|x| x.map(|i| i + at)));
+    }
+
+    // worn over all that: fitted to it
     let mut outs: Vec<Vec<V3>> = Vec::new();
+    let first_worn = parts.len();
     let mut posed_collider = Collider::new(0.03);
     posed_collider.add(body, body_tris, &|_| true);
+    for p in &parts {
+        posed_collider.add(&p.positions, &p.triangles, &|_| true);
+    }
     let mut order: Vec<&(Slot, String)> = b.wear.iter().collect();
     order.sort_by_key(|(s, _)| s.layer());
-    let mut parts = Vec::new();
     let depth = b.thickness.max(0.003);
     for (slot, id) in order {
         let (slot, id) = (*slot, id.as_str());
         let (label, mut v, tris, sk) = match (slot, id) {
-            (Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight, _) => continue,
+            (Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight | Slot::Head, _) => continue,
+            (Slot::Top | Slot::Legs | Slot::Feet, _) => continue,
             (Slot::Back, "wings" | "bat_wings") => continue,
             (Slot::Back, "cape") => {
                 let (v, tris, sk) = cape(t, &collider)?;
@@ -84,21 +179,21 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 ("Plain belt".to_string(), v, tris, sk)
             }
             _ => {
-                let w = wear::data()?;
-                let item = w.item(slot, id, female).ok_or_else(|| format!("no {} '{id}'", slot.label().to_lowercase()))?;
-                let Some(rig) = item.rig else { continue }; // carried (below)
-                let (v, mut sk) = wear::retarget(item, &w.rigs[rig], &target);
-                arms_follow(t, &v, &mut sk);
+                let item = w.item(slot, id, female, family).ok_or_else(|| format!("no {} '{id}'", slot.label().to_lowercase()))?;
+                if item.rig.is_none() || item.piece {
+                    continue; // carried (below), or a piece (above)
+                }
+                let (v, mut sk, same) = on_body(t, w, item, &target)?;
+                if !same {
+                    arms_follow(t, &v, &mut sk);
+                }
                 let v = reshape_points(t, girth, &v, &sk);
                 (item.label.clone(), v, item.triangles.clone(), sk)
             }
         };
-        // out of the body and what is under it: at rest, and again posed (the item's skin is
-        // not quite the body's, so posing can bring the body through it)
-        let (mut tris, mut sk) = (tris, sk);
-        if matches!(slot, Slot::Top | Slot::Coat | Slot::Legs) {
-            wear::refine(&mut v, &mut tris, &mut sk, 0.03);
-        }
+        // out of what is under it: at rest, and again posed (the item's skin is not quite the
+        // body's, so posing can bring the body through it); smoothed, and out again
+        let (tris, sk) = (tris, sk);
         let out = outward(t, &t.rest, head_mid(&t.head_box), &v, &sk);
         wear::push_out(&mut v, &tris, &collider, clearance(slot), &out);
         collider.add(&v, &tris, &|_| true);
@@ -106,8 +201,6 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         let posed_head = moved(t, posed, joint(t, "Head")?).point(head_mid(&t.head_box));
         let out = outward(t, posed, posed_head, &v, &sk);
         wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
-        // smoothed (pushing and posing leave creases and jags, between the legs most), then out
-        // of the body again
         wear::smooth(&mut v, &tris, 6);
         wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
         // facing out from the body (some models come with their faces turned in): by a vote of
@@ -124,22 +217,15 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         outs.push(out);
         parts.push(Part { slot, name: label, positions: v, triangles: tris });
     }
-    // what each item covers tucked under it: the body under all of them (moved in, it can fold
-    // through itself where it bends: whoever makes it a solid has to settle that), each item under
-    // those worn over it
-    {
-        let covers: Vec<(&[V3], &[[u32; 3]])> = parts.iter().map(|p| (p.positions.as_slice(), p.triangles.as_slice())).collect();
-        let facing = wear::normals(body, body_tris);
-        wear::tuck(body, &facing, &covers, 0.003);
-    }
-    for i in 0..parts.len() {
+    // each worn item tucked under those worn over it
+    for i in first_worn..parts.len() {
         let layer = parts[i].slot.layer();
         let (under, over) = parts.split_at_mut(i + 1);
         let covers: Vec<(&[V3], &[[u32; 3]])> = over.iter().filter(|p| p.slot.layer() > layer).map(|p| (p.positions.as_slice(), p.triangles.as_slice())).collect();
         let facing = wear::normals(&under[i].positions, &under[i].triangles);
         wear::tuck(&mut under[i].positions, &facing, &covers, 0.003);
     }
-    for (p, out) in parts.iter_mut().zip(&outs) {
+    for (p, out) in parts[first_worn..].iter_mut().zip(&outs) {
         if wear::rim(&p.triangles).is_empty() {
             // closed, but maybe a shell too thin to print (a hood): a copy of it with what faces
             // away from the body moved in by the least wall, kept with it (together they enclose
@@ -162,8 +248,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 (if id == "wings" { "Feathered wings" } else { "Bat wings" }.to_string(), v, tris)
             }
             Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight | Slot::Back if !matches!(id.as_str(), "cape") => {
-                let w = wear::data()?;
-                let item = w.item(slot, id, female).ok_or_else(|| format!("no {} item '{id}'", slot.label().to_lowercase()))?;
+                let item = w.item(slot, id, female, family).ok_or_else(|| format!("no {} item '{id}'", slot.label().to_lowercase()))?;
                 if item.rig.is_some() {
                     continue; // a worn back item (done above)
                 }
@@ -256,6 +341,37 @@ fn arms_follow(t: &Template, v: &[V3], skin: &mut [[(u16, f64); 4]]) {
             }
         }
     }
+}
+
+/// The vertices `tris` use (with their skin), and `tris` renumbered to them.
+#[allow(clippy::type_complexity)]
+fn submesh(v: &[V3], sk: &[[(u16, f64); 4]], tris: &[[u32; 3]]) -> (Vec<V3>, Vec<[u32; 3]>, Vec<[(u16, f64); 4]>) {
+    let mut new = vec![u32::MAX; v.len()];
+    let (mut ov, mut os) = (Vec::new(), Vec::new());
+    let ot = tris.iter().map(|tr| tr.map(|i| {
+        if new[i as usize] == u32::MAX {
+            new[i as usize] = ov.len() as u32;
+            ov.push(v[i as usize]);
+            os.push(sk[i as usize]);
+        }
+        new[i as usize]
+    })).collect();
+    (ov, ot, os)
+}
+
+/// The parts of the body pieces of an outfit cover taken off it (its triangles whose corners all
+/// hang on those bones most), and the holes closed: the pieces are what shows there.
+fn uncover(t: &Template, body: &mut Vec<V3>, tris: &mut Vec<[u32; 3]>, bones: &[&str]) {
+    let gone = |i: u32| -> bool {
+        let Some(sk) = t.skin.get(i as usize) else { return false };
+        let j = sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize;
+        bones.contains(&crate::base_name(&t.names[j]))
+    };
+    *tris = tris.iter()
+        .map(|tr| tr.map(|i| t.same.get(i as usize).copied().unwrap_or(i)))
+        .filter(|tr| !tr.iter().all(|&i| gone(i)))
+        .collect();
+    wear::cap(body, tris);
 }
 
 /// The body's own head taken off: the triangles mostly skinned to the head, and the hole capped.

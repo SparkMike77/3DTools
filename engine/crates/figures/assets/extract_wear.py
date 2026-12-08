@@ -7,7 +7,8 @@ Read from it: "Modular Character Outfits - Fantasy[Standard]", "Ultimate Modular
 "Ultimate Modular Women - April 2022-2026", "Universal Base Characters[Standard]" (hairstyles),
 "Ultimate RPG Items Pack - Aug 2019-2026", "Ultimate Gun Pack - July 2019-2026",
 "Survival Pack - Sept 2020-2026", "Sci-Fi Essentials Kit[Standard]", and body_male.glb and
-body_female.glb of this folder (where the base characters' heads and feet are).
+body_female.glb of this folder (where the base characters' heads and feet are). Also writes
+body_modular_men.glb and body_modular_women.glb: a modular character each, as a figure body.
 
 Two kinds of item:
 
@@ -25,14 +26,17 @@ Materials, textures, normals and UVs are dropped; positions are welded and quant
 over each item's box.
 
 wear.bin, little-endian, strings as u8 length + UTF-8:
-    b"FWEA", u32 version (1)
+    b"FWEA", u32 version (3)
     u32 rigs, each: str name, u16 joints, each (str name, 3 x f32 rest position),
                     6 x f32 head box (min, max), 6 x f32 left foot box (min, max)
     u32 items, each: str id, str label, str slot, str variant ("" any body, "m", "f"),
-                     u8 kind (0 worn, 1 carried), [u16 rig if worn],
+                     u8 kind (0 worn over the body, 1 carried, 2 a piece of a body: it takes
+                     the place of that part), [u16 rig if worn or a piece],
                      u32 vertices V, 3 x f32 min, 3 x f32 max, V x 3 x u16 position,
                      u32 triangles T, T x 3 x u32 corner,
-                     [V x (4 x u8 joint, 4 x u8 weight x 255) if worn]
+                     [V x (4 x u8 joint, 4 x u8 weight x 255) if worn or a piece],
+                     [u32 S if a piece: its triangles from S on are bare skin (hands, a face),
+                      which goes with the body; the ones before, what it is made of]
 """
 import json, math, struct, sys, base64
 from pathlib import Path
@@ -112,6 +116,14 @@ def invert_point(m):
 SKIN = ('Skin', 'Eye', 'Eyebrows', 'MI_Regular_Male', 'MI_Regular_Female')
 
 
+def is_skin(mat):
+    return any(mat.startswith(x) for x in SKIN)
+
+
+def ALL(mat):
+    return True
+
+
 def not_skin(mat):
     return not any(mat.startswith(s) for s in SKIN)
 
@@ -135,80 +147,39 @@ W = lambda name, piece, mats=not_skin: ('modular_women', f'{WOMEN}/{name}.gltf',
 H = lambda name: ('ubc_female', f'{HAIR}/{name}.gltf', lambda n: True, lambda m: True)
 
 WORN = [
-    # Shirt / top
-    ('peasant_tunic', 'Peasant tunic', 'top', {'m': [F('Male_Peasant_Body'), F('Male_Peasant_Arms')], 'f': [F('Female_Peasant_Body'), F('Female_Peasant_Arms')]}),
-    ('ranger_tunic', 'Ranger tunic', 'top', {'m': [F('Male_Ranger_Body', nodes=named('Male_Ranger_Body')), F('Male_Ranger_Arms')],
-                                             'f': [F('Female_Ranger_Body', nodes=named('Female_Ranger_Body')), F('Female_Ranger_Arms')]}),
-    ('tshirt', 'T-shirt', 'top', {'m': [M('Casual_2', '_Body')], 'f': [W('Casual', '_Body')]}),
-    ('short_sleeves', 'Short-sleeved shirt', 'top', {'m': [M('Adventurer', '_Body')], 'f': [W('Soldier', '_Body')]}),
-    ('tank_top', 'Tank top', 'top', {'m': [M('Beach', '_Body')], 'f': [W('Formal', '_Body')]}),
-    ('long_sleeves', 'Long-sleeved shirt', 'top', {'': [M('Farmer', '_Body')]}),
-    ('crop_top', 'Crop top', 'top', {'': [W('Punk', '_Body')]}),
-    # Jacket / coat / robe
-    ('suit_jacket', 'Suit jacket', 'coat', {'m': [M('Suit', '_Body')], 'f': [W('Suit', '_Body')]}),
-    ('hoodie', 'Hoodie', 'coat', {'': [M('Casual_Hoodie', '_Body')]}),
-    ('vest', 'Sleeveless jacket', 'coat', {'': [M('Punk', '_Body')]}),
-    ('royal', 'Royal tunic and pauldrons', 'coat', {'': [M('King', '_Body')]}),
-    ('tactical', 'Tactical jacket and gloves', 'coat', {'': [M('Swat', '_Body')]}),
-    ('spacesuit', 'Space suit', 'coat', {'': [M('Spacesuit', '_Body')]}),
-    ('scifi', 'Sci-fi bodysuit', 'coat', {'': [W('SciFi', '_Body')]}),
-    ('robe', 'Witch robe', 'coat', {'': [W('Witch', '_Body')]}),
+    # pieces of the base characters' own outfits: each takes the place of that part of the body
+    # (kind 2), with the skin it shows (the hands of the arms)
+    ('peasant_tunic', 'Peasant tunic', 'top', {'m': [F('Male_Peasant_Body', ALL), F('Male_Peasant_Arms', ALL)], 'f': [F('Female_Peasant_Body', ALL), F('Female_Peasant_Arms', ALL)]}),
+    ('ranger_tunic', 'Ranger tunic', 'top', {'m': [F('Male_Ranger_Body', ALL, named('Male_Ranger_Body')), F('Male_Ranger_Arms', ALL)],
+                                             'f': [F('Female_Ranger_Body', ALL, named('Female_Ranger_Body')), F('Female_Ranger_Arms', ALL)]}),
+    ('peasant_trousers', 'Peasant trousers', 'legs', {'m': [F('Male_Peasant_Legs', ALL)], 'f': [F('Female_Peasant_Legs', ALL)]}),
+    ('ranger_trousers', 'Ranger trousers', 'legs', {'m': [F('Male_Ranger_Legs', ALL)], 'f': [F('Female_Ranger_Legs', ALL)]}),
+    ('peasant_shoes', 'Peasant shoes', 'feet', {'m': [F('Male_Peasant_Feet', ALL)], 'f': [F('Female_Peasant_Feet', ALL)]}),
+    ('ranger_boots', 'Ranger boots', 'feet', {'m': [F('Male_Ranger_Feet_Boots', ALL)], 'f': [F('Female_Ranger_Feet', ALL)]}),
+    # worn over them
     ('pauldrons', 'Ranger pauldrons', 'coat', {'m': [F('Male_Ranger_Acc_Pauldron')], 'f': [F('Female_Ranger_Acc_Pauldrons')]}),
-    # Trousers / legs
-    ('peasant_trousers', 'Peasant trousers', 'legs', {'m': [F('Male_Peasant_Legs')], 'f': [F('Female_Peasant_Legs')]}),
-    ('ranger_trousers', 'Ranger trousers', 'legs', {'m': [F('Male_Ranger_Legs')], 'f': [F('Female_Ranger_Legs')]}),
-    ('jeans', 'Jeans', 'legs', {'m': [M('Casual_2', '_Legs')], 'f': [W('Casual', '_Legs')]}),
-    ('cargo', 'Cargo trousers', 'legs', {'m': [M('Adventurer', '_Legs')], 'f': [W('Soldier', '_Legs')]}),
-    ('suit_trousers', 'Suit trousers', 'legs', {'m': [M('Suit', '_Legs')], 'f': [W('Suit', '_Legs')]}),
-    ('shorts', 'Shorts', 'legs', {'': [M('Beach', '_Legs')]}),
-    ('armoured_legs', 'Armoured legs', 'legs', {'': [M('King', '_Legs')]}),
-    ('tactical_trousers', 'Tactical trousers', 'legs', {'': [M('Swat', '_Legs')]}),
-    ('space_legs', 'Space suit legs', 'legs', {'': [M('Spacesuit', '_Legs')]}),
-    ('skirt', 'Skirt', 'legs', {'': [W('Formal', '_Legs')]}),
-    ('witch_skirt', 'Witch skirt', 'legs', {'': [W('Witch', '_Legs')]}),
-    # Shoes / boots
-    ('peasant_shoes', 'Peasant shoes', 'feet', {'m': [F('Male_Peasant_Feet')], 'f': [F('Female_Peasant_Feet')]}),
-    ('ranger_boots', 'Ranger boots', 'feet', {'m': [F('Male_Ranger_Feet_Boots')], 'f': [F('Female_Ranger_Feet')]}),
-    ('sneakers', 'Sneakers', 'feet', {'m': [M('Casual_2', '_Feet')], 'f': [W('Casual', '_Feet')]}),
-    ('boots', 'Boots', 'feet', {'m': [M('Adventurer', '_Feet')], 'f': [W('Adventurer', '_Feet')]}),
-    ('dress_shoes', 'Dress shoes', 'feet', {'m': [M('Suit', '_Feet')], 'f': [W('Suit', '_Feet')]}),
-    ('work_boots', 'Work boots', 'feet', {'m': [M('Worker', '_Feet')], 'f': [W('Worker', '_Feet')]}),
-    ('armoured_boots', 'Armoured boots', 'feet', {'': [M('King', '_Feet')]}),
-    ('space_boots', 'Space boots', 'feet', {'': [M('Spacesuit', '_Feet')]}),
-    # Hat / hood / mask
     ('hood', 'Ranger hood', 'hat', {'m': [F('Male_Ranger_Head_Hood')], 'f': [F('Female_Ranger_Head_Hood')]}),
-    ('straw_hat', 'Straw hat', 'hat', {'': [M('Farmer', '_Head', only('Beige', 'Red'))]}),
-    ('crown', 'Crown', 'hat', {'': [M('King', '_Head', only('Gold'))]}),
-    ('hard_hat', 'Hard hat', 'hat', {'': [M('Worker', '_Head', only('Worker_Yellow'))]}),
-    ('witch_hat', 'Witch hat', 'hat', {'': [W('Witch', '_Head', only('Purple', 'Gold'))]}),
-    ('balaclava', 'Balaclava and headset', 'hat', {'': [M('Swat', '_Head', lambda m: True)]}),
-    ('space_helmet', 'Space helmet', 'hat', {'': [M('Spacesuit', '_Head', lambda m: True)]}),
-    # Hair
+    ('ranger_belt', 'Ranger belts', 'belt', {'m': [F('Male_Ranger_Body', nodes=ends('Belt_1', 'Belt_2'))], 'f': [F('Female_Ranger_Body', nodes=ends('Belt_1', 'Belt_2'))]}),
+    # hair and beards of the base characters
     ('buzzed', 'Buzzed', 'hair', {'': [H('Hair_Buzzed')]}),
     ('buzzed_soft', 'Buzzed, soft', 'hair', {'': [H('Hair_BuzzedFemale')]}),
     ('parted', 'Short, parted', 'hair', {'': [H('Hair_SimpleParted')]}),
     ('long', 'Long', 'hair', {'': [H('Hair_Long')]}),
     ('buns', 'Buns', 'hair', {'': [H('Hair_Buns')]}),
-    ('swept', 'Short, swept', 'hair', {'': [M('Suit', '_Head', only('Hair'))]}),
-    ('messy', 'Short, tied back', 'hair', {'': [M('Casual_2', '_Head', only('Hair'))]}),
-    ('king', 'Long, with beard', 'hair', {'': [M('King', '_Head', only('Hair_White'))]}),
-    ('mohawk', 'Mohawk', 'hair', {'': [W('Punk', '_Head', only('Pink', 'Hair_Brown'))]}),
-    ('bob', 'Bob', 'hair', {'': [W('Casual', '_Head', only('Hair_Brown', 'Hair_Blond'))]}),
-    ('straight', 'Long, tied back', 'hair', {'': [W('Medieval', '_Head', only('White'))]}),
-    ('ponytail', 'Shoulder length', 'hair', {'': [W('Soldier', '_Head', only('Hair_Brown'))]}),
-    ('witch_hair', 'Long, loose', 'hair', {'': [W('Witch', '_Head', only('Hair_Black'))]}),
-    ('scifi_hair', 'Side-swept', 'hair', {'': [W('SciFi', '_Head', only('Hair_Black'))]}),
-    # Beard
     ('beard', 'Beard', 'beard', {'': [H('Hair_Beard')]}),
-    ('moustache', 'Moustache', 'beard', {'': [M('Worker', '_Head', only('Moustache'))]}),
-    # Back
+    # the modular characters' own pack: worn over the body (its back)
     ('adventurer_pack', 'Adventurer backpack', 'back', {'': [M('Adventurer', 'Backpack', lambda m: True)]}),
-    # Belt
-    ('ranger_belt', 'Ranger belts', 'belt', {'m': [F('Male_Ranger_Body', nodes=ends('Belt_1', 'Belt_2'))], 'f': [F('Female_Ranger_Body', nodes=ends('Belt_1', 'Belt_2'))]}),
-    # Heads that can stand in for the body's own
-    ('modular_head', 'Modular man', 'head', {'': [M('Suit', '_Head', only('Skin', 'Eye', 'Eyebrows'))]}),
-    ('modular_head_round', 'Modular man, round', 'head', {'': [M('Worker', '_Head', only('Skin', 'Eye', 'Eyebrows'))]}),
 ]
+
+# the modular characters: every piece of every one, to make a modular body of (kind 2, slots
+# mhead, mtop, mlegs, mfeet; variant m: the men's pack, f: the women's)
+MEN_CHARACTERS = [('Adventurer', 'Adventurer'), ('Beach', 'Beach'), ('Casual_2', 'Casual'), ('Casual_Hoodie', 'Hoodie'), ('Farmer', 'Farmer'),
+                  ('King', 'King'), ('Punk', 'Punk'), ('Spacesuit', 'Space suit'), ('Suit', 'Suit'), ('Swat', 'SWAT'), ('Worker', 'Worker')]
+WOMEN_CHARACTERS = [('Adventurer', 'Adventurer'), ('Casual', 'Casual'), ('Formal', 'Formal'), ('Medieval', 'Medieval'), ('Punk', 'Punk'),
+                    ('SciFi', 'Sci-fi'), ('Soldier', 'Soldier'), ('Suit', 'Suit'), ('Witch', 'Witch'), ('Worker', 'Worker')]
+PIECES = [('mhead', '_Head'), ('mtop', '_Body'), ('mlegs', '_Legs|_Pants'), ('mfeet', '_Feet')]
+# the modular bodies made of one character each (the one a body starts out as)
+MODULAR_BODIES = [('body_modular_men', MEN, 'Casual_2'), ('body_modular_women', WOMEN, 'Casual')]
 
 # --- carried items ------------------------------------------------------------------------------
 
@@ -314,7 +285,7 @@ def box(vs):
 
 # --- welding, packing ---------------------------------------------------------------------------
 
-def weld(vs, fs, skin=None):
+def weld(vs, fs, skin=None, tags=None):
     key = {}
     remap, out_v, out_s = [], [], []
     for i, p in enumerate(vs):
@@ -341,6 +312,14 @@ def weld(vs, fs, skin=None):
         else:
             first[key][1] = 0
     tris = [tuple(v[0]) for v in first.values() if v[1]]
+    if tags is not None:
+        tag_of = {}
+        for t, g in zip(fs, tags):
+            a, b, c = (remap[i] for i in t)
+            tag_of.setdefault(tuple(sorted((a, b, c))), g)
+        tris.sort(key=lambda t: tag_of.get(tuple(sorted(t)), 0))
+        split = sum(1 for t in tris if tag_of.get(tuple(sorted(t)), 0) == 0)
+        return out_v, tris, (out_s if skin is not None else None), split
     return out_v, tris, (out_s if skin is not None else None)
 
 
@@ -448,7 +427,7 @@ def rigs(root, here):
 def write(root, here):
     rig_list = rigs(root, here)
     rig_index = {r[0]: i for i, r in enumerate(rig_list)}
-    blob = bytearray(b'FWEA' + struct.pack('<I', 1))
+    blob = bytearray(b'FWEA' + struct.pack('<I', 3))
     blob += struct.pack('<I', len(rig_list))
     for name, joints, head, foot in rig_list:
         blob += s(name) + struct.pack('<H', len(joints))
@@ -458,7 +437,7 @@ def write(root, here):
     items = []
     for wid, label, slot, variants in WORN:
         for variant, sources in variants.items():
-            vs, fs, skin = [], [], []
+            vs, fs, skin, tags = [], [], [], []
             rig = None
             for rig_name, path, want, mats in sources:
                 rig = rig_name
@@ -471,18 +450,42 @@ def write(root, here):
                     js = g.acc(p['attributes']['JOINTS_0'])
                     ws = g.acc(p['attributes']['WEIGHTS_0'])
                     skin += [(tuple(int(x) for x in j), w) for j, w in zip(js, ws)]
-                    fs += [tuple(i[0] + base for i in tri) for tri in zip(*[iter(g.acc(p['indices']))] * 3)]
+                    tri = [tuple(i[0] + base for i in tri) for tri in zip(*[iter(g.acc(p['indices']))] * 3)]
+                    fs += tri
+                    tags += [1 if is_skin(mat) else 0] * len(tri)
             if not vs:
                 raise SystemExit(f'{wid} {variant}: nothing found')
-            vs, fs, skin = weld(vs, fs, skin)
-            items.append((wid, label, slot, variant, 0, rig_index[rig], vs, fs, skin))
+            vs, fs, skin, split = weld(vs, fs, skin, tags)
+            kind = 2 if slot in ('top', 'legs', 'feet') else 0
+            items.append((wid, label, slot, variant, kind, rig_index[rig], vs, fs, skin, split))
+    for variant, folder, chars, rig in (('m', MEN, MEN_CHARACTERS, 'modular_men'), ('f', WOMEN, WOMEN_CHARACTERS, 'modular_women')):
+        canon = [n for n, _ in rig_list[rig_index[rig]][1]]
+        for file, label in chars:
+            g = Gltf(root / folder / f'{file}.gltf')
+            names = [g.nodes[i]['name'] for i in g.j['skins'][0]['joints']]
+            remap = [canon.index(n) for n in names]
+            for slot, piece in PIECES:
+                vs, fs, skin, tags = [], [], [], []
+                for _, mat, p in g.pieces(ends(*piece.split('|'))):
+                    base = len(vs)
+                    vs += g.acc(p['attributes']['POSITION'])
+                    js = g.acc(p['attributes']['JOINTS_0'])
+                    ws = g.acc(p['attributes']['WEIGHTS_0'])
+                    skin += [(tuple(remap[int(x)] for x in j), w) for j, w in zip(js, ws)]
+                    tri = [tuple(i[0] + base for i in tri) for tri in zip(*[iter(g.acc(p['indices']))] * 3)]
+                    fs += tri
+                    tags += [1 if is_skin(mat) else 0] * len(tri)
+                if not vs:
+                    raise SystemExit(f'{file}: no {piece}')
+                vs, fs, skin, split = weld(vs, fs, skin, tags)
+                items.append((file.lower(), label, slot, variant, 2, rig_index[rig], vs, fs, skin, split))
     for wid, label, path, up, fwd, grip, length in HELD:
         vs, fs = read_obj(root / path)
         x, y, z = frame(axis(up), axis(fwd))
         lo, hi = box(vs)
         k = length / max(h - l for l, h in zip(lo, hi))
         vs, fs, _ = weld(to_frame(vs, grip, (x, y, z), k), fs)
-        items.append((wid, label, 'hand', '', 1, None, vs, fs, None))
+        items.append((wid, label, 'hand', '', 1, None, vs, fs, None, len(fs)))
     for wid, label, path, out_axis, up, length in HIP:
         vs, fs = read_obj(root / path)
         y = axis(up)
@@ -500,7 +503,7 @@ def write(root, here):
         origin = (llo[0], lhi[1], (llo[2] + lhi[2]) / 2)
         local = [tuple(p[i] - origin[i] for i in range(3)) for p in local]
         local, fs, _ = weld(local, fs)
-        items.append((wid, label, 'hip', '', 1, None, local, fs, None))
+        items.append((wid, label, 'hip', '', 1, None, local, fs, None, len(fs)))
     for wid, label, path, toward, up, height in BACK:
         vs, fs = read_obj(root / path)
         y = axis(up)
@@ -513,18 +516,132 @@ def write(root, here):
         origin = ((llo[0] + lhi[0]) / 2, lhi[1] - (lhi[1] - llo[1]) / 3, lhi[2])
         local = [tuple(p[i] - origin[i] for i in range(3)) for p in local]
         local, fs, _ = weld(local, fs)
-        items.append((wid, label, 'back', '', 1, None, local, fs, None))
+        items.append((wid, label, 'back', '', 1, None, local, fs, None, len(fs)))
     blob += struct.pack('<I', len(items))
-    for wid, label, slot, variant, kind, rig, vs, fs, skin in items:
+    for wid, label, slot, variant, kind, rig, vs, fs, skin, split in items:
         blob += s(wid) + s(label) + s(slot) + s(variant) + struct.pack('<B', kind)
-        if kind == 0:
+        if kind != 1:
             blob += struct.pack('<H', rig)
         blob += pack_mesh(vs, fs)
-        if kind == 0:
+        if kind != 1:
             blob += pack_skin(skin)
+        if kind == 2:
+            blob += struct.pack('<I', split)
     (here / 'wear.bin').write_bytes(bytes(blob))
     print('wear.bin', len(blob), 'bytes,', len(items), 'items')
 
 
+# --- the modular bodies ----------------------------------------------------------------------------
+
+def mat_mul(a, b):
+    """Column-major 4x4 product."""
+    return [sum(a[r + 4 * k] * b[k + 4 * c] for k in range(4)) for c in range(4) for r in range(4)]
+
+
+def mat_inv(m):
+    a = [[m[r + 4 * c] for c in range(4)] + [1.0 if r == k else 0.0 for k in range(4)] for r in range(4)]
+    for c in range(4):
+        p = max(range(c, 4), key=lambda r: abs(a[r][c]))
+        a[c], a[p] = a[p], a[c]
+        d = a[c][c]
+        a[c] = [x / d for x in a[c]]
+        for r in range(4):
+            if r != c:
+                f = a[r][c]
+                a[r] = [x - f * y for x, y in zip(a[r], a[c])]
+    return [a[r][4 + c] for c in range(4) for r in range(4)]
+
+
+def trs(m):
+    """Translation, rotation (x, y, z, w) and scale of a column-major matrix without shear."""
+    t = [m[12], m[13], m[14]]
+    cols = [m[0:3], m[4:7], m[8:11]]
+    sc = [math.sqrt(sum(x * x for x in c)) for c in cols]
+    r = [[cols[c][k] / sc[c] for c in range(3)] for k in range(3)]   # r[row][col]
+    tr = r[0][0] + r[1][1] + r[2][2]
+    if tr > 0:
+        q = math.sqrt(tr + 1.0) * 2
+        x, y, z, w = (r[2][1] - r[1][2]) / q, (r[0][2] - r[2][0]) / q, (r[1][0] - r[0][1]) / q, 0.25 * q
+    elif r[0][0] > r[1][1] and r[0][0] > r[2][2]:
+        q = math.sqrt(1.0 + r[0][0] - r[1][1] - r[2][2]) * 2
+        x, y, z, w = 0.25 * q, (r[0][1] + r[1][0]) / q, (r[0][2] + r[2][0]) / q, (r[2][1] - r[1][2]) / q
+    elif r[1][1] > r[2][2]:
+        q = math.sqrt(1.0 + r[1][1] - r[0][0] - r[2][2]) * 2
+        x, y, z, w = (r[0][1] + r[1][0]) / q, 0.25 * q, (r[1][2] + r[2][1]) / q, (r[0][2] - r[2][0]) / q
+    else:
+        q = math.sqrt(1.0 + r[2][2] - r[0][0] - r[1][1]) * 2
+        x, y, z, w = (r[0][2] + r[2][0]) / q, (r[1][2] + r[2][1]) / q, 0.25 * q, (r[1][0] - r[0][1]) / q
+    return t, [x, y, z, w], sc
+
+
+def modular_body(path, dst):
+    """A modular character as a figure body: its head, body, legs and feet as one skinned mesh,
+    its skeleton's joints set to their bind pose (the files hold an animation's first frame)."""
+    g = Gltf(path)
+    skin = g.j['skins'][0]
+    ibm = g.acc(skin['inverseBindMatrices'])
+    bind = {j: mat_inv(list(m)) for j, m in zip(skin['joints'], ibm)}
+    parent = {}
+    for i, n in enumerate(g.nodes):
+        for c in n.get('children', []):
+            parent[c] = i
+    pos, jnt, wgt, idx = [], [], [], []
+    for _, _, p in g.pieces(ends('_Head', '_Body', '_Legs', '_Pants', '_Feet')):
+        base = len(pos)
+        pos += g.acc(p['attributes']['POSITION'])
+        jnt += g.acc(p['attributes']['JOINTS_0'])
+        wgt += g.acc(p['attributes']['WEIGHTS_0'])
+        idx += [i[0] + base for i in g.acc(p['indices'])]
+    keep = ('name', 'children')
+    nodes = [{k: n[k] for k in keep if k in n} for n in g.nodes]
+    for i, n in enumerate(g.nodes):
+        if i in bind:
+            p = parent.get(i)
+            local = mat_mul(mat_inv(bind[p]), bind[i]) if p in bind else bind[i]
+            t, r, sc = trs(local)
+            nodes[i].update(translation=t, rotation=r, scale=sc)
+        else:
+            for k in ('translation', 'rotation', 'scale', 'matrix'):
+                if k in n:
+                    nodes[i][k] = n[k]
+    body = next(i for i, n in enumerate(g.nodes) if 'mesh' in n and 'skin' in n and any(n['name'].endswith(e) for e in ('_Body',)))
+    out = bytearray()
+    views, accessors = [], []
+
+    def put(data, ct, typ, count, extra=None):
+        while len(out) % 4:
+            out.append(0)
+        views.append({'buffer': 0, 'byteOffset': len(out), 'byteLength': len(data)})
+        out.extend(data)
+        accessors.append({'bufferView': len(views) - 1, 'componentType': ct, 'count': count, 'type': typ, **(extra or {})})
+        return len(accessors) - 1
+
+    lo, hi = box(pos)
+    attrs = {
+        'POSITION': put(b''.join(struct.pack('<3f', *p) for p in pos), 5126, 'VEC3', len(pos), {'min': lo, 'max': hi}),
+        'JOINTS_0': put(b''.join(struct.pack('<4H', *map(int, t)) for t in jnt), 5123, 'VEC4', len(jnt)),
+        'WEIGHTS_0': put(b''.join(struct.pack('<4f', *t) for t in wgt), 5126, 'VEC4', len(wgt)),
+    }
+    indices = put(b''.join(struct.pack('<I', i) for i in idx), 5125, 'SCALAR', len(idx))
+    skin2 = {'joints': skin['joints'], 'inverseBindMatrices': put(b''.join(struct.pack('<16f', *m) for m in ibm), 5126, 'MAT4', len(ibm))}
+    nodes[body].update(mesh=0, skin=0)
+    doc = {
+        'asset': {'version': '2.0', 'generator': '3DTools figures/assets/extract_wear.py',
+                  'copyright': 'Quaternius (CC0 1.0) - Ultimate Modular Men / Women'},
+        'scene': 0, 'scenes': g.j['scenes'], 'nodes': nodes,
+        'meshes': [{'name': 'body', 'primitives': [{'attributes': attrs, 'indices': indices}]}],
+        'skins': [skin2], 'accessors': accessors, 'bufferViews': views, 'buffers': [{'byteLength': len(out)}],
+    }
+    text = json.dumps(doc, separators=(',', ':')).encode()
+    text += b' ' * (-len(text) % 4)
+    out += b'\0' * (-len(out) % 4)
+    total = 12 + 8 + len(text) + 8 + len(out)
+    Path(dst).write_bytes(struct.pack('<III', 0x46546C67, 2, total) + struct.pack('<II', len(text), 0x4E4F534A) + text
+                          + struct.pack('<II', len(out), 0x004E4942) + bytes(out))
+    print(Path(dst).name, Path(dst).stat().st_size)
+
+
 if __name__ == '__main__':
     write(Path(sys.argv[1]), Path(__file__).parent)
+    for name, folder, file in MODULAR_BODIES:
+        modular_body(Path(sys.argv[1]) / folder / f'{file}.gltf', Path(__file__).parent / f'{name}.glb')

@@ -56,18 +56,21 @@ const TOPICS = [
           <b>right-angle capstan drive</b> (the motor lying down, its shaft pointing at the drum through a bevel pair, the
           plate with an upright wall for the motor); and a
           <b>cycloidal drive</b> (10:1 to 40:1 in one stage), all laid out assembled.</li>
-        <li><b>Miniatures ▾</b>: a human <b>figure</b> for tabletop games (male, female, or a male or female mannequin), shaped to the
+        <li><b>Miniatures ▾</b>: a human <b>figure</b> for tabletop games (male, female, a male or female mannequin, or a modular man or woman), shaped to the
           character's <b>height</b> and <b>weight</b> (the body mass index sets how much girth it carries, most at the
           waist), <b>muscle</b>, shoulder and hip span, and head and hand size (heroic proportions); standing (arms at the
           sides, A-pose or T-pose) or in any of 84 <b>poses</b> caught from Quaternius's animations (sword and shield,
           pistol, spells, crouching, kneeling, sitting, fallen, zombie…), at the <b>moment</b> through it you choose; at 28, 32, 35, 54 or 75 mm scale (feet to eyes of a man 1.8 m tall) or 1 : N, on a
-          round base of 25 to 60 mm or none. Dress and equip it: a <b>shirt or top</b>, a <b>jacket, coat or robe</b>,
-          <b>trousers or a skirt</b>, <b>shoes or boots</b>, a <b>hat, hood or mask</b>, <b>hair</b> and a <b>beard</b>, a
-          <b>pack, cape or wings</b> on the back, a <b>belt</b>, something hung on <b>each hip</b> (a pouch, a knife, a
-          holstered pistol…) and something held in <b>each hand</b> (swords, axes, a bow, guns, a torch, a book…), the hand
-          closing into a fist round it. Clothes are fitted to the body (its height, weight and muscle) and follow it into
-          any pose; what is carried keeps its place on the hand, hip or back. The <b>head</b> can be swapped for another,
-          or for a <b>head scan</b> (STL, OBJ or 3MF, Z up and facing the front), sized to the head and cut at the neck.
+          round base of 25 to 60 mm or none. Dress and equip it. The male and female bodies wear the fantasy outfits as
+          whole pieces that <b>replace</b> that part of the body (a <b>tunic</b>, <b>trousers</b>, <b>shoes or boots</b>, as
+          they were modelled, with no stacking), plus pauldrons, a <b>hood</b>, <b>hair</b>, a <b>beard</b> and a
+          <b>belt</b>. The <b>modular</b> man and woman are built from their own <b>head</b>, <b>top</b>, <b>legs</b> and
+          <b>feet</b> pieces (a witch, a king, a space suit…, the head with its hat or hair on), mixed as you like. Every body
+          takes a <b>pack, cape or wings</b> on the back, something hung on <b>each hip</b> (a pouch, a knife, a holstered
+          pistol…) and something held in <b>each hand</b> (swords, axes, a bow, guns, a torch, a book…), the hand closing
+          into a fist round it. Everything follows the body into any pose. The male and female <b>head</b> can be swapped for
+          a modular man's or for a <b>head scan</b> (STL, OBJ or 3MF, Z up and facing the front), sized to the head and cut
+          at the neck.
           Each item comes out as its own part in its own colour, so you can see them apart (or choose one solid to print).</li>
         <li><b>Text</b> (<kbd>T</kbd>).</li>
         <li><b>Duplicate</b> (one cylinder becoming two, or <kbd>Ctrl</kbd>+<kbd>D</kbd>) copies the selected object.</li>

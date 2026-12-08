@@ -26,7 +26,7 @@ pub mod poses;
 pub mod wear;
 mod dress;
 
-pub use wear::Slot;
+pub use wear::{Family, Slot};
 
 use std::sync::OnceLock;
 
@@ -38,10 +38,13 @@ pub enum Body {
     Female,
     Mannequin,
     MannequinFemale,
+    /// Quaternius's modular characters: bodies made of their own pieces (head, body, legs, feet).
+    ModularMan,
+    ModularWoman,
 }
 
 impl Body {
-    pub const ALL: [Body; 4] = [Body::Male, Body::Female, Body::Mannequin, Body::MannequinFemale];
+    pub const ALL: [Body; 6] = [Body::Male, Body::Female, Body::Mannequin, Body::MannequinFemale, Body::ModularMan, Body::ModularWoman];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -49,6 +52,8 @@ impl Body {
             Body::Female => "female",
             Body::Mannequin => "mannequin",
             Body::MannequinFemale => "mannequin_female",
+            Body::ModularMan => "modular_man",
+            Body::ModularWoman => "modular_woman",
         }
     }
 
@@ -58,7 +63,40 @@ impl Body {
 
     /// Made as a woman: wears the women's cut of clothes made in both.
     pub fn female(self) -> bool {
-        matches!(self, Body::Female | Body::MannequinFemale)
+        matches!(self, Body::Female | Body::MannequinFemale | Body::ModularWoman)
+    }
+
+    /// The wardrobe it takes.
+    pub fn family(self) -> Family {
+        match self {
+            Body::ModularMan => Family::ModularMen,
+            Body::ModularWoman => Family::ModularWomen,
+            _ => Family::Base,
+        }
+    }
+
+    /// Whether the base characters' outfits (cut for the male and female bodies) fit it.
+    pub fn takes_outfits(self) -> bool {
+        matches!(self, Body::Male | Body::Female)
+    }
+
+    /// The rig its skeleton is in wear.bin, for items made on it (which need no moving onto it).
+    pub(crate) fn rig(self) -> Option<&'static str> {
+        match self {
+            Body::Female => Some("ubc_female"),
+            Body::ModularMan => Some("modular_men"),
+            Body::ModularWoman => Some("modular_women"),
+            _ => None,
+        }
+    }
+
+    /// The piece of each part a modular body is made of unless another is chosen: the character
+    /// its body file is.
+    pub fn default_piece(self) -> &'static str {
+        match self {
+            Body::ModularMan => "casual_2",
+            _ => "casual",
+        }
     }
 
     fn glb(self) -> &'static [u8] {
@@ -67,6 +105,8 @@ impl Body {
             Body::Female => include_bytes!("../assets/body_female.glb"),
             Body::Mannequin => include_bytes!("../assets/body_mannequin.glb"),
             Body::MannequinFemale => include_bytes!("../assets/body_mannequin_female.glb"),
+            Body::ModularMan => include_bytes!("../assets/body_modular_men.glb"),
+            Body::ModularWoman => include_bytes!("../assets/body_modular_women.glb"),
         }
     }
 
@@ -74,7 +114,7 @@ impl Body {
     fn modelled_muscle(self) -> f64 {
         match self {
             Body::Male | Body::Female => 1.0,
-            Body::Mannequin | Body::MannequinFemale => 0.5,
+            Body::Mannequin | Body::MannequinFemale | Body::ModularMan | Body::ModularWoman => 0.5,
         }
     }
 }
@@ -204,6 +244,10 @@ fn lookup(table: &[(&str, f64)], key: &str) -> Option<f64> {
 
 /// A model read and measured once.
 struct Template {
+    /// The body it is.
+    body: Body,
+    /// The joints' names in the model (`names` has them as the bodies call them).
+    own: Vec<String>,
     names: Vec<String>,
     /// Per joint: its parent and children (joint indices), what it hangs from when its parent is
     /// not a joint (the armature's transform), its own rest transform (translation, rotation,
@@ -227,9 +271,9 @@ struct Template {
 }
 
 fn template(body: Body) -> Result<&'static Template, String> {
-    static CACHE: [OnceLock<Result<Template, String>>; 4] = [const { OnceLock::new() }; 4];
+    static CACHE: [OnceLock<Result<Template, String>>; 6] = [const { OnceLock::new() }; 6];
     let i = Body::ALL.iter().position(|&b| b == body).unwrap();
-    CACHE[i].get_or_init(|| load(body.glb())).as_ref().map_err(Clone::clone)
+    CACHE[i].get_or_init(|| load(body.glb()).map(|mut t| { t.body = body; t })).as_ref().map_err(Clone::clone)
 }
 
 fn load(bytes: &[u8]) -> Result<Template, String> {
@@ -296,7 +340,15 @@ fn load(bytes: &[u8]) -> Result<Template, String> {
             }
         }
     }
-    let names: Vec<String> = s.joints.iter().map(|&n| s.nodes[n].name.clone()).collect();
+    // the joints by the bodies' names (a modular character's "UpperArm.L" as "upperarm_l"), so
+    // everything that finds a joint by name finds it on any body; the first to take a name keeps
+    // it ("Body" and "Hips" both stand for the pelvis)
+    let mut names: Vec<String> = Vec::new();
+    for &n in &s.joints {
+        let own = &s.nodes[n].name;
+        let mapped = wear::body_joint(own);
+        names.push(if names.contains(&mapped) || own == "Body" { own.clone() } else { mapped });
+    }
     let dominant = |sk: &[(u16, f64); 4]| names[sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize].as_str();
     let fit = |pick: &dyn Fn(&str, V3) -> bool| {
         let mut b = ([f64::MAX; 3], [f64::MIN; 3]);
@@ -316,6 +368,8 @@ fn load(bytes: &[u8]) -> Result<Template, String> {
         return Err("the body has no head or no left foot to fit things to".into());
     }
     Ok(Template {
+        body: Body::Male,
+        own: s.joints.iter().map(|&n| s.nodes[n].name.clone()).collect(),
         head_box,
         foot_box,
         same,
@@ -408,6 +462,74 @@ fn reshape_points(t: &Template, girth: &[Girth], points: &[V3], skin: &[[(u16, f
 
 /// The posed world transform of every joint (see the module notes).
 fn pose(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
+    if t.body.family() != Family::Base {
+        // a modular character: posed as the male body is, its own bones turned as his are
+        let u = template(Body::Male)?;
+        let ub = Build { body: Body::Male, shoulders: 1.0, hips: 1.0, ..b.clone() };
+        let posed = pose_of(u, &ub, pose)?;
+        return Ok(transfer(t, u, &posed, b));
+    }
+    pose_of(t, b, pose)
+}
+
+/// A skeleton posed as another (with the same joint names, both made in a T-pose facing +Z) is:
+/// each joint turned from rest as its namesake is (a joint without one as its parent), each bone
+/// keeping its own length, the whole moved as the other's pelvis is (in proportion to the
+/// heights of the two pelvises). Shoulder and hip span move the arms and legs out first.
+fn transfer(t: &Template, u: &Template, posed: &[Mat4], b: &Build) -> Vec<Mat4> {
+    let n = t.names.len();
+    let mut rest: Vec<V3> = t.rest.iter().map(Mat4::origin).collect();
+    for side in ["l", "r"] {
+        for (bone, k) in [("upperarm", b.shoulders), ("thigh", b.hips)] {
+            if let Some(j) = t.names.iter().position(|x| *x == format!("{bone}_{side}")) {
+                let dx = t.rest[j].origin()[0] * (k - 1.0);
+                for i in subtree(t, j) {
+                    rest[i][0] += dx;
+                }
+            }
+        }
+    }
+    let linear = |m: &Mat4| { let mut m = *m; m.0[12] = 0.0; m.0[13] = 0.0; m.0[14] = 0.0; m };
+    let turn: Vec<Option<Mat4>> = t.names.iter().map(|name| {
+        let k = u.names.iter().position(|x| x == name)?;
+        Some(linear(&posed[k].mul(&u.rest[k].inverse())))
+    }).collect();
+    let pelvis = |tt: &Template| tt.names.iter().position(|x| x == "pelvis");
+    let shift = match (pelvis(u), pelvis(t)) {
+        (Some(pu), Some(pt)) => {
+            let k = t.rest[pt].origin()[1] / u.rest[pu].origin()[1].max(1e-6);
+            scale(sub(posed[pu].origin(), u.rest[pu].origin()), k)
+        }
+        _ => [0.0; 3],
+    };
+    let mut world: Vec<Option<(V3, Mat4)>> = vec![None; n];
+    fn place(j: usize, t: &Template, rest: &[V3], turn: &[Option<Mat4>], shift: V3, world: &mut Vec<Option<(V3, Mat4)>>, depth: usize) -> (V3, Mat4) {
+        if let Some(w) = world[j] {
+            return w;
+        }
+        let out = match t.parent[j] {
+            Some(p) if depth < 256 => {
+                let (pp, pd) = place(p, t, rest, turn, shift, world, depth + 1);
+                let d = turn[j].unwrap_or(pd);
+                (add(pp, pd.point(sub(rest[j], rest[p]))), d)
+            }
+            _ => (add(rest[j], shift), turn[j].unwrap_or(Mat4::IDENTITY)),
+        };
+        world[j] = Some(out);
+        out
+    }
+    (0..n).map(|j| {
+        let (p, d) = place(j, t, &rest, &turn, shift, &mut world, 0);
+        let mut m = d.mul(&linear(&t.rest[j]));
+        m.0[12] = p[0];
+        m.0[13] = p[1];
+        m.0[14] = p[2];
+        m
+    }).collect()
+}
+
+/// [`pose`] for a body of the base characters' skeleton (the poses' own).
+fn pose_of(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
     let find = |name: &str| t.names.iter().position(|n| n == name);
     let parent_world = |j: usize| t.parent[j].map_or(t.base[j], |p| t.rest[p]);
     let mut local = t.local.clone();
@@ -675,7 +797,9 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
     // rounded: the body as one surface (the copies of a vertex along texture seams as the first),
     // and what it wears, subdivided (carried things keep their crisp shapes)
     if b.smoothing > 0 {
-        let welded: Vec<[u32; 3]> = triangles.iter().map(|tr| tr.map(|i| t.same.get(i as usize).copied().unwrap_or(i))).collect();
+        // (a modular body is its pieces, welded already)
+        let modular = t.body.family() != Family::Base;
+        let welded: Vec<[u32; 3]> = triangles.iter().map(|tr| tr.map(|i| if modular { i } else { t.same.get(i as usize).copied().unwrap_or(i) })).collect();
         let (mut v, mut tr) = (positions.clone(), welded);
         for _ in 0..b.smoothing {
             (v, tr) = wear::loop_subdivide(&v, &tr);
@@ -703,8 +827,13 @@ mod tests {
     fn every_body_reads_with_its_skeleton() {
         for body in Body::ALL {
             let t = template(body).unwrap();
-            assert_eq!(t.names.len(), 65, "{body:?}");
-            assert!(t.triangles.len() > 10_000, "{body:?}");
+            // (the modular characters' rig has no twist bones; the joints the poses move are named alike)
+            assert!(t.names.len() >= 60, "{body:?}: {} joints", t.names.len());
+            for n in ["pelvis", "spine_03", "Head", "hand_l", "hand_r", "foot_l", "foot_r"] {
+                assert!(t.names.iter().any(|x| x == n), "{body:?} has no {n}");
+            }
+            let least = if body.family() == Family::Base { 10_000 } else { 2_000 };
+            assert!(t.triangles.len() > least, "{body:?}: {} triangles", t.triangles.len());
             let h = t.positions.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
             assert!((1.7..1.9).contains(&h), "{body:?} is {h} m tall at rest");
         }
@@ -714,9 +843,16 @@ mod tests {
     fn a_figure_is_as_tall_as_asked_with_its_feet_on_the_ground() {
         for body in Body::ALL {
             let f = figure(&Build { body, height: 1.6, ..Build::default() }).unwrap();
-            let (lo, hi) = f.positions.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
-            assert!(lo.abs() < 1e-9 && (hi - 1.6).abs() < 1e-9, "{body:?}: {lo}..{hi}");
+            let (lo, hi) = whole(&f);
+            // (a modular character's height is its own with its hair, as its pieces make it)
+            let off = if body.family() == Family::Base { 1e-9 } else { 0.03 };
+            assert!(lo.abs() < 1e-9 && (hi - 1.6).abs() < off, "{body:?}: {lo}..{hi}");
         }
+    }
+
+    /// The height span of the body and everything it is made of or wears.
+    fn whole(f: &Figure) -> (f64, f64) {
+        f.parts.iter().fold(span_y(&f.positions), |(lo, hi), p| { let (a, b) = span_y(&p.positions); (lo.min(a), hi.max(b)) })
     }
 
     fn width(f: &Figure) -> f64 {
@@ -750,7 +886,7 @@ mod tests {
                 for moment in [0.0, 0.5, 1.0] {
                     let f = figure(&Build { body, pose: Pose::Animation { name: name.clone(), moment }, ..Build::default() }).unwrap();
                     assert!(f.positions.iter().all(|p| p.iter().all(|c| c.is_finite())), "{body:?} {name}");
-                    let (lo, hi) = span_y(&f.positions);
+                    let (lo, hi) = whole(&f);
                     assert!(lo.abs() < 1e-9 && hi < 2.6, "{body:?} {name} {moment}: {lo}..{hi}");
                 }
             }
@@ -772,26 +908,36 @@ mod tests {
         part.positions.iter().map(|q| norm(sub(*q, p))).fold(f64::MAX, f64::min)
     }
 
-    /// Every item of every slot goes on (bodies taken in turn, posed): finite, closed by
-    /// construction (no rim left), on the figure.
+    /// Every item a body is offered goes on (bodies taken in turn, posed): finite, closed by
+    /// construction (no rim left), on the figure. A modular body's pieces are its own parts.
     #[test]
     fn every_item_goes_on() {
-        let mut k = 0;
-        for slot in Slot::ALL {
-            for (id, _) in wear::items(slot) {
-                let body = Body::ALL[k % Body::ALL.len()];
-                k += 1;
-                let b = Build { body, pose: Pose::Animation { name: "Idle_Loop".into(), moment: 0.3 }, wear: vec![(slot, id.clone())], ..Build::default() };
-                let f = figure(&b).unwrap_or_else(|e| panic!("{slot:?} {id} on {body:?}: {e}"));
-                assert_eq!(f.parts.len(), 1, "{slot:?} {id}");
-                let p = &f.parts[0];
-                assert!(p.positions.iter().all(|q| q.iter().all(|c| c.is_finite())), "{slot:?} {id}");
-                // (a few source meshes have edges three faces share, where an open edge can end:
-                // the solid is made from what the surface encloses, which a pinhole does not upset)
-                assert!(wear::rim(&p.triangles).len() <= 8, "{slot:?} {id} is left open");
-                // within reach of the body: no item flies off
-                let (lo, hi) = span_y(&p.positions);
-                assert!(lo > -0.05 && hi < 2.4, "{slot:?} {id}: {lo}..{hi}");
+        for body in Body::ALL {
+            let family = body.family();
+            for slot in Slot::ALL {
+                let offered = match slot {
+                    Slot::Head => family != Family::Base,
+                    Slot::Top | Slot::Legs | Slot::Feet => body.takes_outfits() || family != Family::Base,
+                    Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt => family == Family::Base,
+                    _ => true,
+                };
+                if !offered {
+                    continue;
+                }
+                for (id, _) in wear::items(slot, family) {
+                    let b = Build { body, pose: Pose::Animation { name: "Idle_Loop".into(), moment: 0.3 }, wear: vec![(slot, id.clone())], ..Build::default() };
+                    let f = figure(&b).unwrap_or_else(|e| panic!("{slot:?} {id} on {body:?}: {e}"));
+                    let mine: Vec<&Part> = f.parts.iter().filter(|p| p.slot == slot).collect();
+                    for p in mine {
+                        assert!(p.positions.iter().all(|q| q.iter().all(|c| c.is_finite())), "{slot:?} {id} on {body:?}");
+                        // (a few source meshes have edges three faces share, where an open edge can end:
+                        // the solid is made from what the surface encloses, which a pinhole does not upset)
+                        assert!(wear::rim(&p.triangles).len() <= 8, "{slot:?} {id} on {body:?} is left open");
+                        // within reach of the body: no item flies off
+                        let (lo, hi) = span_y(&p.positions);
+                        assert!(lo > -0.05 && hi < 2.4, "{slot:?} {id} on {body:?}: {lo}..{hi}");
+                    }
+                }
             }
         }
     }
@@ -833,7 +979,7 @@ mod tests {
 
     #[test]
     fn another_head_takes_the_heads_place() {
-        let b = Build { head_swap: HeadSwap::Item("modular_head".into()), ..Build::default() };
+        let b = Build { head_swap: HeadSwap::Item("suit".into()), ..Build::default() };
         let own = figure(&Build::default()).unwrap();
         let other = figure(&b).unwrap();
         // as tall (the new head's crown where the old one's was), the body closed again

@@ -21,7 +21,18 @@ const SINK: f64 = 0.4;
 const STANDING: &[(&str, &str, f64)] = &[("stand", "Standing, arms at the sides", 75.0), ("a_pose", "A-pose", 45.0), ("t_pose", "T-pose", 0.0)];
 
 /// Heads that can stand in for the body's own, besides a scan.
-const HEADS: &[(&str, &str)] = &[("own", "The body's own"), ("modular_head", "Modular man"), ("modular_head_round", "Modular man, round"), ("scan", "A head scan (file)")];
+const HEADS: &[(&str, &str)] = &[("own", "The body's own"), ("suit", "Modular man"), ("scan", "A head scan (file)")];
+
+/// The bodies that take the base characters' outfits, and those that take worn items at all (the
+/// modular characters wear their own pieces).
+const OUTFITTED: &[&str] = &["male", "female"];
+const BASE_BODIES: &[&str] = &["male", "female", "mannequin", "mannequin_female"];
+
+/// A modular body's pieces: the setting, the body, the slot.
+const PIECES: &[(&str, &str, Slot)] = &[
+    ("m_head", "modular_man", Slot::Head), ("m_top", "modular_man", Slot::Top), ("m_legs", "modular_man", Slot::Legs), ("m_feet", "modular_man", Slot::Feet),
+    ("w_head", "modular_woman", Slot::Head), ("w_top", "modular_woman", Slot::Top), ("w_legs", "modular_woman", Slot::Legs), ("w_feet", "modular_woman", Slot::Feet),
+];
 
 /// The colour each part is shown in: the body a skin tone, the base grey, each slot its own.
 const BODY_COLOUR: u32 = 0xd9c3a5;
@@ -29,6 +40,8 @@ const BASE_COLOUR: u32 = 0x8c8c92;
 
 fn colour(slot: Slot) -> u32 {
     match slot {
+        // a modular character's hair or headgear (its face goes with the body)
+        Slot::Head => 0xe8b830,
         Slot::Top => 0xd9574a,
         Slot::Coat => 0x4a78d0,
         Slot::Legs => 0x4f9e5b,
@@ -60,7 +73,8 @@ pub fn makers() -> Vec<Maker> {
         Param::num("moment", "Moment", 50.0, 0.0, 100.0, 5.0).unit("%").show(json!({"pose": moving})).slider()
             .help("How far through the animation the figure is caught: 0 its start, 100 its end"),
         // the body
-        Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin"), ("mannequin_female", "Mannequin, female")])
+        Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin"), ("mannequin_female", "Mannequin, female"), ("modular_man", "Modular man"), ("modular_woman", "Modular woman")])
+            .help("The base characters (male, female) wear their own Peasant and Ranger outfits; the modular man and woman are made of a character's head, body, legs and feet, each from any of their pack's characters; mannequins wear only hair, a hood and gear")
             .dropdown().section("Body"),
         Param::num("height", "Height", 175.0, 80.0, 260.0, 1.0).unit("cm").slider().section("Body").help("The character's own height, feet to crown"),
         Param::num("weight", "Weight", 75.0, 25.0, 300.0, 1.0).unit("kg").slider().section("Body")
@@ -71,10 +85,10 @@ pub fn makers() -> Vec<Maker> {
         Param::num("head", "Head size", 100.0, 80.0, 150.0, 1.0).unit("%").slider().section("Body")
             .help("Miniatures often have heads and hands larger than life (heroic proportions), which print and paint better"),
         Param::num("hands", "Hands", 100.0, 80.0, 150.0, 1.0).unit("%").slider().section("Body"),
-        Param::choice("head_swap", "Head", "own", HEADS).dropdown().section("Body")
+        Param::choice("head_swap", "Head", "own", HEADS).dropdown().section("Body").show(json!({"body": BASE_BODIES}))
             .help("Another head in place of the body's own: a modular character's, or a head scan (STL, OBJ or 3MF; Z up, facing -Y as 3DTools shows it). The scan is sized to the head and cut off at the middle of the neck"),
     ];
-    let mut file = Param::new("head_file", "Head scan", "file", json!(null)).show(scan()).section("Body")
+    let mut file = Param::new("head_file", "Head scan", "file", json!(null)).show(json!({"head_swap": ["scan"], "body": BASE_BODIES})).section("Body")
         .help("The head scan: STL, OBJ or 3MF, Z up and facing -Y (the front view), any size. Clean it up first if it needs it (Makers > Head scan...)");
     file.extensions = Some(vec!["stl", "obj", "3mf"]);
     params.push(file);
@@ -86,12 +100,30 @@ pub fn makers() -> Vec<Maker> {
         .help("Nods the scan forward (positive) or back, for a scan whose face is not level"));
     params.push(Param::num("head_lift", "Scan raise", 0.0, -20.0, 20.0, 0.5).unit("cm").show(scan()).slider().section("Body")
         .help("Raises (or lowers) the scan from where it is put: its top on the crown of the body's head"));
-    // what it wears, then what it carries
+    // what it wears: a modular body's pieces, the base characters' outfits and what goes over
+    // them; then what it carries
+    for &(key, body, slot) in PIECES {
+        let family = Body::from_id(body).map(Body::family).unwrap_or(figures::Family::Base);
+        let choices: Vec<(serde_json::Value, String)> = figures::wear::items(slot, family).into_iter().map(|(id, label)| (json!(id), label)).collect();
+        let default = Body::from_id(body).map(Body::default_piece).unwrap_or("casual");
+        params.push(Param { choices: Some(choices), ..Param::new(key, slot.label(), "choice", json!(default)) }.dropdown().section("Clothing")
+            .show(json!({"body": [body]})).help("Any of the pack's characters' pieces: they are made to fit together"));
+    }
     for slot in Slot::ALL {
+        if slot == Slot::Head {
+            continue;
+        }
         let mut choices: Vec<(serde_json::Value, String)> = vec![(json!("none"), "None".to_string())];
-        choices.extend(figures::wear::items(slot).into_iter().map(|(id, label)| (json!(id), label)));
-        let section = if matches!(slot, Slot::Back | Slot::HipLeft | Slot::HipRight | Slot::HandLeft | Slot::HandRight) { "Gear" } else { "Clothing" };
-        params.push(Param { choices: Some(choices), ..Param::new(slot.id(), slot.label(), "choice", json!("none")) }.dropdown().section(section).help(slot_help(slot)));
+        choices.extend(figures::wear::items(slot, figures::Family::Base).into_iter().map(|(id, label)| (json!(id), label)));
+        let gear = matches!(slot, Slot::Back | Slot::HipLeft | Slot::HipRight | Slot::HandLeft | Slot::HandRight);
+        let mut p = Param { choices: Some(choices), ..Param::new(slot.id(), slot.label(), "choice", json!("none")) }.dropdown()
+            .section(if gear { "Gear" } else { "Clothing" }).help(slot_help(slot));
+        if matches!(slot, Slot::Top | Slot::Legs | Slot::Feet) {
+            p = p.show(json!({"body": OUTFITTED}));
+        } else if !gear {
+            p = p.show(json!({"body": BASE_BODIES}));
+        }
+        params.push(p);
     }
     // gear in the order it reads best: the back, the hips, the hands
     let order = |p: &Param| match p.section { "Gear" => 2, "Clothing" => 1, "Body" => 0, _ => -1 };
@@ -148,7 +180,9 @@ fn scan(path: &str) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>), String> {
 
 fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     let k = mm_per_metre(v);
+    let body = Body::from_id(v.s("body")).ok_or("unknown body")?;
     let head_swap = match v.s("head_swap") {
+        _ if body.family() != figures::Family::Base => HeadSwap::Own,
         "own" => HeadSwap::Own,
         "scan" => {
             let (positions, triangles) = scan(v.s("head_file"))?;
@@ -156,9 +190,26 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         }
         id => HeadSwap::Item(id.to_string()),
     };
-    let wear: Vec<(Slot, String)> = Slot::ALL.iter().filter(|s| v.s(s.id()) != "none" && !v.s(s.id()).is_empty()).map(|s| (*s, v.s(s.id()).to_string())).collect();
+    let mut wear: Vec<(Slot, String)> = Vec::new();
+    for slot in Slot::ALL {
+        let offered = match slot {
+            Slot::Head => false,
+            Slot::Top | Slot::Legs | Slot::Feet => body.takes_outfits(),
+            Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt => body.family() == figures::Family::Base,
+            _ => true,
+        };
+        let id = v.s(slot.id());
+        if offered && id != "none" && !id.is_empty() {
+            wear.push((slot, id.to_string()));
+        }
+    }
+    for &(key, b, slot) in PIECES {
+        if b == body.id() {
+            wear.push((slot, v.s(key).to_string()));
+        }
+    }
     let build = Build {
-        body: Body::from_id(v.s("body")).ok_or("unknown body")?,
+        body,
         height: v.f("height") / 100.0,
         weight: v.f("weight"),
         muscle: v.f("muscle") / 100.0,
@@ -226,8 +277,13 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         let (rv, rt) = crate::voxel::layered(&all, one_grid, smooth, true).pop().unwrap_or_default();
         return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
     }
+    // the bare body last: where anything worn or carried passes into it, the body keeps its shape
+    // (a hood or a collar must not cut into the face, a grip into the hand); what it wears covers it
+    parts.rotate_left(1);
     let surfaces: Vec<(&[[f64; 3]], &[[u32; 3]])> = parts.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())).collect();
-    let made = crate::voxel::layered(&surfaces, grid, smooth, false);
+    let mut made = crate::voxel::layered(&surfaces, grid, smooth, false);
+    parts.rotate_right(1);
+    made.rotate_right(1);
     let mut out = Vec::new();
     for ((name, rgb, _, _), (rv, rt)) in parts.iter().zip(made) {
         // an item wholly covered by others (a beard under a mask) has nothing left to show
@@ -235,7 +291,8 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
             out.push(Solid::new(rv, rt, name).colored(*rgb));
         }
     }
-    if out.first().is_none_or(|s| s.name != "Figure") {
+    // (a modular character in a space suit and helmet shows no skin: no body part)
+    if out.is_empty() {
         return Err("the figure came out empty".into());
     }
     if let Some((bv, bt)) = disc {
@@ -349,8 +406,8 @@ mod tests {
     #[test]
     fn a_dressed_figure_comes_apart_in_coloured_valid_parts() {
         let v = Map::from_iter([
-            ("body", "female"), ("pose", "Sword_Idle"), ("top", "tshirt"), ("legs", "peasant_trousers"), ("feet", "boots"),
-            ("hair", "bob"), ("hat", "hood"), ("belt", "belt"), ("hip_left", "pouch"), ("hand_right", "sword"), ("back", "cape"),
+            ("body", "female"), ("pose", "Sword_Idle"), ("top", "ranger_tunic"), ("legs", "peasant_trousers"), ("feet", "ranger_boots"),
+            ("hair", "long"), ("hat", "hood"), ("belt", "ranger_belt"), ("hip_left", "pouch"), ("hand_right", "sword"), ("back", "cape"),
         ].map(|(k, v)| (k.to_string(), json!(v))));
         let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
         let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
@@ -382,23 +439,32 @@ mod dressed {
     #[ignore]
     fn every_item_makes_valid_parts() {
         let mut bad = Vec::new();
-        for slot in Slot::ALL {
-            for (id, label) in figures::wear::items(slot) {
+        let mut cases: Vec<(String, String, String, String)> = Vec::new();
+        for slot in Slot::ALL.into_iter().filter(|s| *s != Slot::Head) {
+            for (id, label) in figures::wear::items(slot, figures::Family::Base) {
                 for body in ["male", "female"] {
-                    let t0 = std::time::Instant::now();
-                    let v = values(&[("body", body), (slot.id(), &id), ("base", "none")]);
-                    match crate::build("figure", &v, &Inputs::default()) {
-                        Ok((parts, _)) => {
-                            let invalid: Vec<&str> = parts.iter().filter(|p| !check::diagnose(&p.v, &p.f, None).valid()).map(|p| p.name.as_str()).collect();
-                            let tris: usize = parts.iter().skip(1).map(|p| p.f.len()).sum();
-                            eprintln!("{:5.1} s {:10} {body:6} {label:28} {} parts {tris} triangles {invalid:?}", t0.elapsed().as_secs_f64(), slot.id(), parts.len());
-                            if !invalid.is_empty() || parts.len() != 2 {
-                                bad.push(format!("{} {id} {body}: {} parts, invalid {invalid:?}", slot.id(), parts.len()));
-                            }
-                        }
-                        Err(e) => bad.push(format!("{} {id} {body}: {e}", slot.id())),
+                    cases.push((body.into(), slot.id().into(), id.clone(), label.clone()));
+                }
+            }
+        }
+        for &(key, body, slot) in PIECES {
+            let family = Body::from_id(body).unwrap().family();
+            for (id, label) in figures::wear::items(slot, family) {
+                cases.push((body.into(), key.into(), id, label));
+            }
+        }
+        for (body, key, id, label) in cases {
+            let t0 = std::time::Instant::now();
+            let v = values(&[("body", &body), (&key, &id), ("base", "none")]);
+            match crate::build("figure", &v, &Inputs::default()) {
+                Ok((parts, _)) => {
+                    let invalid: Vec<&str> = parts.iter().filter(|p| !check::diagnose(&p.v, &p.f, None).valid()).map(|p| p.name.as_str()).collect();
+                    eprintln!("{:5.1} s {body:14} {key:10} {label:28} {} parts {invalid:?}", t0.elapsed().as_secs_f64(), parts.len());
+                    if !invalid.is_empty() {
+                        bad.push(format!("{body} {key} {id}: invalid {invalid:?}"));
                     }
                 }
+                Err(e) => bad.push(format!("{body} {key} {id}: {e}")),
             }
         }
         eprintln!("{} bad:

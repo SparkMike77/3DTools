@@ -19,6 +19,8 @@ use crate::math::{Mat4, V3, add, dot, norm, scale, sub, unit};
 /// Where an item goes on the figure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slot {
+    /// A modular character's head (with its hair or headgear), in place of the body's.
+    Head,
     Top,
     Coat,
     Legs,
@@ -35,10 +37,11 @@ pub enum Slot {
 }
 
 impl Slot {
-    pub const ALL: [Slot; 13] = [Slot::Top, Slot::Coat, Slot::Legs, Slot::Feet, Slot::Hat, Slot::Hair, Slot::Beard, Slot::Back, Slot::Belt, Slot::HipLeft, Slot::HipRight, Slot::HandLeft, Slot::HandRight];
+    pub const ALL: [Slot; 14] = [Slot::Head, Slot::Top, Slot::Coat, Slot::Legs, Slot::Feet, Slot::Hat, Slot::Hair, Slot::Beard, Slot::Back, Slot::Belt, Slot::HipLeft, Slot::HipRight, Slot::HandLeft, Slot::HandRight];
 
     pub fn id(self) -> &'static str {
         match self {
+            Slot::Head => "head_piece",
             Slot::Top => "top",
             Slot::Coat => "coat",
             Slot::Legs => "legs",
@@ -57,6 +60,7 @@ impl Slot {
 
     pub fn label(self) -> &'static str {
         match self {
+            Slot::Head => "Head",
             Slot::Top => "Shirt / top",
             Slot::Coat => "Jacket / coat / robe",
             Slot::Legs => "Trousers / skirt",
@@ -77,18 +81,24 @@ impl Slot {
         Slot::ALL.into_iter().find(|s| s.id() == id)
     }
 
-    /// The name items of this slot have in wear.bin.
-    fn data(self) -> &'static str {
-        match self {
-            Slot::HipLeft | Slot::HipRight => "hip",
-            Slot::HandLeft | Slot::HandRight => "hand",
-            s => s.id(),
+    /// The name items of this slot have in wear.bin, for a body of `family`: a modular
+    /// character's pieces are its own (mhead, mtop, mlegs, mfeet).
+    fn data(self, family: Family) -> &'static str {
+        match (self, family) {
+            (Slot::Head, _) => "mhead",
+            (Slot::Top, Family::ModularMen | Family::ModularWomen) => "mtop",
+            (Slot::Legs, Family::ModularMen | Family::ModularWomen) => "mlegs",
+            (Slot::Feet, Family::ModularMen | Family::ModularWomen) => "mfeet",
+            (Slot::HipLeft | Slot::HipRight, _) => "hip",
+            (Slot::HandLeft | Slot::HandRight, _) => "hand",
+            (s, _) => s.id(),
         }
     }
 
     /// Worn over what: the order worn items are put on, each pushed out of those before it.
     pub(crate) fn layer(self) -> u8 {
         match self {
+            Slot::Head => 0,
             Slot::Feet => 0,
             Slot::Legs => 1,
             Slot::Top => 2,
@@ -110,18 +120,39 @@ pub(crate) const MADE: &[(&str, &str, &str)] = &[
     ("belt", "belt", "Plain belt"),
 ];
 
-/// Every item a slot offers: (id, label), in the order the packs list them.
-pub fn items(slot: Slot) -> Vec<(String, String)> {
+/// Which wardrobe a body takes: the base characters' (their outfits are cut for them), or one of
+/// the modular characters' packs (a body of their own pieces).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    Base,
+    ModularMen,
+    ModularWomen,
+}
+
+impl Family {
+    /// The variant of an item a body of this family takes, if it must be that one.
+    fn variant(self) -> Option<&'static str> {
+        match self {
+            Family::Base => None,
+            Family::ModularMen => Some("m"),
+            Family::ModularWomen => Some("f"),
+        }
+    }
+}
+
+/// Every item a slot offers a body of `family`: (id, label), in the order the packs list them.
+pub fn items(slot: Slot, family: Family) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
+    let data_slot = slot.data(family);
     if let Ok(w) = data() {
-        for it in w.items.iter().filter(|i| i.slot == slot.data()) {
+        for it in w.items.iter().filter(|i| i.slot == data_slot && family.variant().is_none_or(|v| i.variant == v || i.variant.is_empty())) {
             if !out.iter().any(|(id, _)| *id == it.id) {
                 out.push((it.id.clone(), it.label.clone()));
             }
         }
     }
     for (s, id, label) in MADE {
-        if *s == slot.data() {
+        if *s == data_slot {
             out.push((id.to_string(), label.to_string()));
         }
     }
@@ -145,6 +176,10 @@ pub(crate) struct Item {
     pub variant: String,
     /// Worn on this rig (None: carried).
     pub rig: Option<usize>,
+    /// A piece of a body: it takes the place of that part of it (worn items go over it).
+    pub piece: bool,
+    /// A piece's triangles from this one on are bare skin (hands, a face): they go with the body.
+    pub skin_from: usize,
     pub positions: Vec<V3>,
     pub triangles: Vec<[u32; 3]>,
     pub skin: Vec<[(u16, f64); 4]>,
@@ -156,11 +191,13 @@ pub(crate) struct Wear {
 }
 
 impl Wear {
-    /// The item `id` of `slot`, the variant made for the body's sex if there is one.
-    pub fn item(&self, slot: Slot, id: &str, female: bool) -> Option<&Item> {
-        let want = if female { "f" } else { "m" };
+    /// The item `id` of `slot` for a body of `family`: the variant made for the body's sex if
+    /// there is one (a modular character's pieces: its pack's).
+    pub fn item(&self, slot: Slot, id: &str, female: bool, family: Family) -> Option<&Item> {
+        let want = family.variant().unwrap_or(if female { "f" } else { "m" });
         let mut found = None;
-        for it in self.items.iter().filter(|i| i.slot == slot.data() && i.id == id) {
+        let data_slot = slot.data(family);
+        for it in self.items.iter().filter(|i| i.slot == data_slot && i.id == id && family.variant().is_none_or(|v| i.variant == v || i.variant.is_empty())) {
             if it.variant == want || it.variant.is_empty() {
                 return Some(it);
             }
@@ -209,8 +246,8 @@ impl Reader<'_> {
 
 fn read(b: &[u8]) -> Result<Wear, String> {
     let mut r = Reader { b, at: 0 };
-    if r.take(4)? != b"FWEA" || r.u32()? != 1 {
-        return Err("wear.bin is not version 1 of the format".into());
+    if r.take(4)? != b"FWEA" || r.u32()? != 3 {
+        return Err("wear.bin is not version 3 of the format".into());
     }
     let mut rigs = Vec::new();
     for _ in 0..r.u32()? {
@@ -228,7 +265,7 @@ fn read(b: &[u8]) -> Result<Wear, String> {
     for _ in 0..r.u32()? {
         let (id, label, slot, variant) = (r.str()?, r.str()?, r.str()?, r.str()?);
         let kind = r.u8()?;
-        let rig = if kind == 0 { Some(r.u16()? as usize) } else { None };
+        let rig = if kind != 1 { Some(r.u16()? as usize) } else { None };
         let nv = r.u32()? as usize;
         let (lo, hi) = (r.v3()?, r.v3()?);
         let mut positions = Vec::with_capacity(nv);
@@ -260,7 +297,8 @@ fn read(b: &[u8]) -> Result<Wear, String> {
                 skin.push(std::array::from_fn(|k| (j[k] as u16, w[k] as f64 / 255.0)));
             }
         }
-        items.push(Item { id, label, slot, variant, rig, positions, triangles, skin });
+        let skin_from = if kind == 2 { (r.u32()? as usize).min(nt) } else { nt };
+        items.push(Item { id, label, slot, variant, rig, piece: kind == 2, skin_from, positions, triangles, skin });
     }
     Ok(Wear { rigs, items })
 }
@@ -709,48 +747,6 @@ pub(crate) fn push_out(v: &mut [V3], t: &[[u32; 3]], c: &Collider, clearance: f6
         }
         push(v, &mut moved);
     }
-}
-
-/// A coarse mesh made finer, so it can lie on the body's curves: every triangle split in four at
-/// its edges' middles, again while its edges are on average longer than `edge`; the new vertices'
-/// skin blended from their edge's ends.
-pub(crate) fn refine(v: &mut Vec<V3>, t: &mut Vec<[u32; 3]>, skin: &mut Vec<[(u16, f64); 4]>, edge: f64) {
-    for _ in 0..2 {
-        let total: f64 = t.iter().map(|tr| (0..3).map(|k| norm(sub(v[tr[k] as usize], v[tr[(k + 1) % 3] as usize]))).sum::<f64>()).sum();
-        if t.is_empty() || total / (3 * t.len()) as f64 <= edge {
-            return;
-        }
-        let mut mids: HashMap<(u32, u32), u32> = HashMap::new();
-        let mut mid = |a: u32, b: u32, v: &mut Vec<V3>, skin: &mut Vec<[(u16, f64); 4]>| -> u32 {
-            *mids.entry((a.min(b), a.max(b))).or_insert_with(|| {
-                v.push(scale(add(v[a as usize], v[b as usize]), 0.5));
-                skin.push(blend(&skin[a as usize], &skin[b as usize]));
-                v.len() as u32 - 1
-            })
-        };
-        let mut out = Vec::with_capacity(t.len() * 4);
-        for &[a, b, c] in t.iter() {
-            let (ab, bc, ca) = (mid(a, b, v, skin), mid(b, c, v, skin), mid(c, a, v, skin));
-            out.extend([[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]);
-        }
-        *t = out;
-    }
-}
-
-/// Two skins half and half, kept to the four strongest joints.
-fn blend(a: &[(u16, f64); 4], b: &[(u16, f64); 4]) -> [(u16, f64); 4] {
-    let mut w: Vec<(u16, f64)> = Vec::new();
-    for &(j, x) in a.iter().chain(b.iter()) {
-        if x <= 0.0 {
-            continue;
-        }
-        match w.iter_mut().find(|e| e.0 == j) {
-            Some(e) => e.1 += x / 2.0,
-            None => w.push((j, x / 2.0)),
-        }
-    }
-    w.sort_by(|p, q| q.1.total_cmp(&p.1));
-    std::array::from_fn(|k| w.get(k).copied().unwrap_or((0, 0.0)))
 }
 
 /// One step of Loop subdivision: every triangle split in four, the new edge points and the old
