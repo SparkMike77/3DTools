@@ -38,6 +38,9 @@ Python output before that was removed.
   notice in `LICENSE-MIT`); 3DTools replaced its spade dependency with its own constrained
   Delaunay triangulation (`src/mesh/cdt.rs`, on `robust` only), lets edges lie up to 0.05 mm
   off their faces (real files do: `gap_tolerance`), reads tessellated solids, and reports progress.
+- **`figures`**: human figures for miniatures: a small glTF binary reader, Quaternius's CC0 rigged
+  bodies (`assets/`, packed by `assets/strip.py`), reshaped per vertex about their bones (weight,
+  muscle) and posed by their skeleton (linear blend skinning), scaled to a height.
 - **`sidecar`**: the engine process: the editor's commands as JSON lines on stdin / stdout, the
   meshes it works on held there, and a memory limit (a Windows job object). Its `tests/` drive it
   the way the editor does. Also a program of its own, `tools3d-sidecar`.

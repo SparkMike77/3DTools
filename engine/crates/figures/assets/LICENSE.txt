@@ -1,0 +1,7 @@
+The models in this folder are derived from "Universal Base Characters" (body_male.glb,
+body_female.glb) and the mannequin of the "Universal Animation Library" (body_mannequin.glb) by
+Quaternius - https://quaternius.com - licensed CC0 1.0 Universal (public domain dedication):
+https://creativecommons.org/publicdomain/zero/1.0/
+
+They were taken from the CoD Character Generator's packed copies and stripped to the skinned body
+mesh and its skeleton by strip.py (no textures, eyes or eyebrows).

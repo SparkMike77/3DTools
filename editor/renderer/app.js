@@ -1316,7 +1316,7 @@ async function loadMakers() {
   }
   makers.byId = new Map(makers.list.map((m) => [m.id, m]));
   // one list from the engine, four menus: Makers, Modules (electronics to design around),
-  // Structural (framing) and Machines (gears and drives). Each group shows once, where it first appears, with all its makers.
+  // Structural (framing), Machines (gears and drives) and Miniatures (tabletop figures). Each group shows once, where it first appears, with all its makers.
   const menuItems = (list) => {
     const groups = new Map();
     for (const m of list) {
@@ -1339,10 +1339,11 @@ async function loadMakers() {
     }
     return items;
   };
-  const items = menuItems(makers.list.filter((m) => !['modules', 'structural', 'machines'].includes(m.menu)));
+  const items = menuItems(makers.list.filter((m) => !['modules', 'structural', 'machines', 'miniatures'].includes(m.menu)));
   $('#module-menu').replaceChildren(...menuItems(makers.list.filter((m) => m.menu === 'modules')));
   $('#structural-menu').replaceChildren(...menuItems(makers.list.filter((m) => m.menu === 'structural')));
   $('#machine-menu').replaceChildren(...menuItems(makers.list.filter((m) => m.menu === 'machines')));
+  $('#miniature-menu').replaceChildren(...menuItems(makers.list.filter((m) => m.menu === 'miniatures')));
   const scans = document.createElement('div');
   scans.className = 'menu-group';
   scans.textContent = 'Scans';
@@ -3518,6 +3519,7 @@ const actions = {
   'module-menu': () => { $('#module-menu').hidden = !$('#module-menu').hidden; },
   'structural-menu': () => { $('#structural-menu').hidden = !$('#structural-menu').hidden; },
   'machine-menu': () => { $('#machine-menu').hidden = !$('#machine-menu').hidden; },
+  'miniature-menu': () => { $('#miniature-menu').hidden = !$('#miniature-menu').hidden; },
   'sketch-menu': () => { $('#sketch-menu').hidden = !$('#sketch-menu').hidden; },
   extrude: () => makeSolid('extrude'), revolve: () => makeSolid('revolve'),
   loft: () => makeSolid('loft'), sweep: () => makeSolid('sweep'),
@@ -3578,7 +3580,7 @@ document.addEventListener('click', (e) => {
   else if (b.dataset.shape) { $('#shape-menu').hidden = true; addShape(b.dataset.shape); }
   else if (b.dataset.sketch) { $('#sketch-menu').hidden = true; addSketch(b.dataset.sketch); }
   else if (b.dataset.gen) { $('#shape-menu').hidden = true; showGenerator(b.dataset.gen); }
-  else if (b.dataset.maker) { $('#maker-menu').hidden = true; $('#module-menu').hidden = true; $('#structural-menu').hidden = true; $('#machine-menu').hidden = true; showGenerator('maker', { makerId: b.dataset.maker }); }
+  else if (b.dataset.maker) { $('#maker-menu').hidden = true; $('#module-menu').hidden = true; $('#structural-menu').hidden = true; $('#machine-menu').hidden = true; $('#miniature-menu').hidden = true; showGenerator('maker', { makerId: b.dataset.maker }); }
   else if (b.dataset.hdkeep) setHeadKeep(Number(b.dataset.hdkeep));
   else if (b.dataset.gearType) setGearType(b.dataset.gearType);
   else if (b.dataset.threadType) setThreadType(b.dataset.threadType);

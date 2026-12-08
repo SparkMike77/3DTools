@@ -56,6 +56,11 @@ const TOPICS = [
           <b>right-angle capstan drive</b> (the motor lying down, its shaft pointing at the drum through a bevel pair, the
           plate with an upright wall for the motor); and a
           <b>cycloidal drive</b> (10:1 to 40:1 in one stage), all laid out assembled.</li>
+        <li><b>Miniatures ▾</b>: a human <b>figure</b> for tabletop games (male, female or a mannequin), shaped to the
+          character's <b>height</b> and <b>weight</b> (the body mass index sets how much girth it carries, most at the
+          waist), <b>muscle</b>, shoulder and hip span, and head and hand size (heroic proportions), arms at the sides, in
+          an A-pose or a T-pose, at 28, 32, 35, 54 or 75 mm scale (feet to eyes of a man 1.8 m tall) or 1 : N, on a
+          round base of 25 to 60 mm or none; one solid, ready to print.</li>
         <li><b>Text</b> (<kbd>T</kbd>).</li>
         <li><b>Duplicate</b> (one cylinder becoming two, or <kbd>Ctrl</kbd>+<kbd>D</kbd>) copies the selected object.</li>
       </ul>`,
@@ -157,6 +162,9 @@ const TOPICS = [
       </ul>
       <h4>Data</h4>
       <ul>
+        <li><b>Figures</b>: the bodies of the Miniatures figures are <a href="https://quaternius.com">Quaternius</a>'s
+          "Universal Base Characters" (male and female) and the mannequin of his "Universal Animation Library", CC0
+          (public domain), as packed by the CoD Character Generator; reshaped and posed by 3DTools.</li>
         <li><b>Terrain Tiles</b> (<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles on AWS</a>,
           made by Mapzen with <a href="https://github.com/tilezen/joerd">Tilezen joerd</a>, MIT): elevation for the terrain
           and map puzzle makers. As its <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">attribution

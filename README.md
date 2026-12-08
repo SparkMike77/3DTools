@@ -224,6 +224,12 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   drum, a bevel pinion turning a bevel gear on top of the drum (ratio, teeth, module, face, pressure
   angle, backlash), the pinion's collar taking the 24 mm shaft with an M3 set screw. *Cycloidal*: pin ring (printed pins or dowels)
   on a NEMA 17 floor, the lobed disc, eccentric cam and output plate, checked for fit and printability.
+- **Miniatures** (toolbar): *Figure*: a human figure for tabletop games from Quaternius's CC0 rigged
+  base bodies (male, female, mannequin), reshaped per vertex about its bones (height; weight through
+  the body mass index, most at the waist and in front; muscle), its skeleton posed (shoulder and hip
+  span, head and hand size for heroic proportions, arms at the sides, A- or T-pose), at 28 / 32 / 35 /
+  54 / 75 mm scale (feet to eyes of a man 1.8 m tall) or 1 : N, on a bevelled round base (25 to 60 mm)
+  or none, merged into one solid. The `figures` crate does the bodies.
 - **Texture:** wraps a printable surface pattern around the selected objects: knurl, hex, bumps,
   ribs, stone, wood grain, or your own picture tiled across it (white raised, black flat). Size of
   one tile, depth, turn; **From the sides** projects it along X, Y and Z (any shape), **Wrap around**

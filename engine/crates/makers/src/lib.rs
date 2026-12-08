@@ -25,6 +25,7 @@ mod structural;
 mod motors;
 mod hardware;
 mod machines;
+mod miniatures;
 mod opengrid;
 mod pcb;
 mod pulley;
@@ -158,7 +159,8 @@ pub struct Maker {
     /// names of the meshes it returns, in order
     pub parts: Vec<&'static str>,
     pub make: MakeFn,
-    /// the editor menu it is listed in: "makers", "modules", "structural" or "machines"
+    /// the editor menu it is listed in: "makers", "modules", "structural", "machines" or
+    /// "miniatures"
     pub menu: &'static str,
 }
 
@@ -178,6 +180,12 @@ impl Maker {
     /// Listed in the Machines menu (gears and drives) rather than Makers.
     pub fn machine(mut self) -> Self {
         self.menu = "machines";
+        self
+    }
+
+    /// Listed in the Miniatures menu (figures for tabletop games) rather than Makers.
+    pub fn miniature(mut self) -> Self {
+        self.menu = "miniatures";
         self
     }
 
@@ -209,6 +217,7 @@ pub fn makers() -> Vec<Maker> {
     out.extend(structural::makers());
     out.extend(hardware::makers());
     out.extend(machines::makers());
+    out.extend(miniatures::makers());
     out
 }
 

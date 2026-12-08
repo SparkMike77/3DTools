@@ -1,6 +1,6 @@
 [package]
 name = "makers"
-description = "Parametric makers: boxes, brackets, gears' kin, Gridfinity, openGrid, vases, pulleys, terrain, GoPro mounts and more"
+description = "Parametric makers: boxes, brackets, gears' kin, Gridfinity, openGrid, vases, pulleys, terrain, GoPro mounts, miniatures and more"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -20,4 +20,5 @@ pictures = { path = "../pictures" }
 ureq = { version = "3.5", default-features = false, features = ["native-tls-no-default"] }
 repair = { path = "../repair" }
 check = { path = "../check" }
+figures = { path = "../figures" }
 
