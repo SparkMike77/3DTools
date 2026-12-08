@@ -5,6 +5,9 @@ use crate::wear::{self, Collider, Slot};
 use crate::{Build, Girth, HeadSwap, Part, Template, cross, hand, reshape_points, skin_points};
 
 /// How far each layer stands off what it is pushed out of (metres, rest pose).
+/// How far under a piece (breeches, a tunic) the body left beside it is kept (metres).
+const BODY_UNDER_PIECE: f64 = 0.004;
+
 /// How far under a hood the hair is kept (metres of the character).
 const HAIR_UNDER_HOOD: f64 = 0.004;
 
@@ -30,8 +33,9 @@ fn head_weight(t: &Template, sk: &[(u16, f64); 4]) -> f64 {
 fn region(slot: Slot) -> &'static [&'static str] {
     match slot {
         Slot::Top => &["spine_01", "spine_02", "spine_03", "clavicle", "upperarm", "lowerarm", "hand", "finger"],
-        Slot::Legs => &["pelvis", "thigh", "calf"],
-        Slot::Feet => &["foot", "ball", "ball_leaf"],
+        // (the outfits part at the knee: their shoes and boots bring the shins, bare or not)
+        Slot::Legs => &["pelvis", "thigh"],
+        Slot::Feet => &["calf", "foot", "ball", "ball_leaf"],
         _ => &[],
     }
 }
@@ -149,6 +153,11 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         body_tris.clear();
     } else if !covered.is_empty() {
         uncover(t, body, body_tris, &covered);
+        // and kept under them where it is left beside them (a knee in a breeches' cuff): the body
+        // is rebuilt over what it passes into, so what pokes out would show through
+        let facing = wear::normals(body, body_tris);
+        let covers: Vec<(&[V3], &[[u32; 3]])> = parts.iter().map(|p| (p.positions.as_slice(), p.triangles.as_slice())).collect();
+        wear::tuck(body, &facing, &covers, BODY_UNDER_PIECE);
     }
     for (v, tr) in bare {
         let at = body.len() as u32;
