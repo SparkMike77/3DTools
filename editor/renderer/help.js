@@ -67,11 +67,13 @@ const TOPICS = [
           <b>belt</b>. The <b>modular</b> man and woman are built from their own <b>head</b>, <b>top</b>, <b>legs</b> and
           <b>feet</b> pieces (a witch, a king, a space suit…, the head with its hat or hair on), mixed as you like. Every body
           takes a <b>pack, cape or wings</b> on the back, something hung on <b>each hip</b> (a pouch, a knife, a holstered
-          pistol…) and something held in <b>each hand</b> (swords, axes, a bow, guns, a torch, a book…), the hand closing
-          into a fist round it. Everything follows the body into any pose. The male and female <b>head</b> can be swapped for
+          pistol…) and something held in <b>each hand</b> (swords, axes, a bow, guns, a torch, a book…), the hand curling
+          into a loose grip round it. Everything follows the body into any pose. The male and female <b>head</b> can be swapped for
           a modular man's or for a <b>head scan</b> (STL, OBJ or 3MF, Z up and facing the front), sized to the head and cut
           at the neck.
-          Each item comes out as its own part in its own colour, so you can see them apart (or choose one solid to print).</li>
+          Each item comes out as its own part in its own colour, so you can see them apart (or choose one solid to print).
+          <b>Auto-update</b> remakes it as soon as a setting changes; <b>Reset</b> puts every setting back (the plain
+          figure, standing).</li>
         <li><b>Text</b> (<kbd>T</kbd>).</li>
         <li><b>Duplicate</b> (one cylinder becoming two, or <kbd>Ctrl</kbd>+<kbd>D</kbd>) copies the selected object.</li>
       </ul>`,

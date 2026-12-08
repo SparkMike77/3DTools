@@ -1618,7 +1618,21 @@ function buildMakerForm(m, values) {
     if (autoBox.checked) makerChanged();
   });
   auto.append(autoBox, document.createTextNode(' Auto-update'));
-  box.append(auto);
+  // Reset: every setting back to its default (a figure: the plain body, standing, nothing worn)
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'mk-reset';
+  reset.textContent = 'Reset';
+  reset.title = 'Put every setting back to its default';
+  reset.addEventListener('click', () => {
+    for (const c of makers.controls.values()) c.set(c.param.default);
+    refreshMakerVisibility();
+    makerChanged();
+  });
+  const top = document.createElement('div');
+  top.className = 'mk-top';
+  top.append(auto, reset);
+  box.append(top);
   makers.auto = autoBox;
   // Settings in a section go in a collapsible block, closed to start with.
   const sections = new Map();

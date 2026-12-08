@@ -565,6 +565,12 @@ fn pose_of(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
             }
         }
     }
+    // a hand that holds something in a loose grip, whatever the pose had its fingers doing
+    for (side, slot) in [("l", Slot::HandLeft), ("r", Slot::HandRight)] {
+        if b.wear.iter().any(|(s, _)| *s == slot) {
+            grip(t, &mut local, side);
+        }
+    }
     let mut world: Vec<Option<Mat4>> = vec![None; t.names.len()];
     fn resolve(j: usize, t: &Template, local: &[(V3, [f64; 4], V3)], world: &mut Vec<Option<Mat4>>, depth: usize) -> Mat4 {
         if let Some(m) = world[j] {
@@ -589,11 +595,6 @@ fn pose_of(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
                     world[i] = e.mul(&world[i]);
                 }
             }
-        }
-    }
-    for (side, slot) in [("l", Slot::HandLeft), ("r", Slot::HandRight)] {
-        if b.wear.iter().any(|(s, _)| *s == slot) {
-            fist(t, &mut world, side);
         }
     }
     Ok(world)
@@ -644,38 +645,48 @@ pub(crate) fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-/// The fingers of hand `side` closed into a fist, whatever the pose had them doing: each finger
-/// joint bent a set angle from the bone before it, toward the palm; the thumb a little.
-fn fist(t: &Template, world: &mut [Mat4], side: &str) {
-    let Some(h) = hand(t, world, side) else { return };
+/// The fingers of hand `side` curled into a loose grip: each finger joint back at rest (the
+/// models are made with the hand flat) and bent a set angle about its own knuckle axis, the way
+/// it folds toward the palm at rest; the thumb a little. Done to the joints' own turns, so it is
+/// the same grip in any pose (and the fingers keep their roll).
+fn grip(t: &Template, local: &mut [(V3, [f64; 4], V3)], side: &str) {
+    let Some(h) = hand(t, &t.rest, side) else { return };
     let find = |n: String| t.names.iter().position(|x| *x == n);
-    let bend = |d: V3, angle: f64| {
-        let axis = unit(cross(d, h.palm));
-        Mat4::rotation(axis, angle.to_radians()).point(d)
-    };
-    let chain = |joints: &[(String, f64)], mut before: V3, world: &mut [Mat4]| {
-        for w in joints.windows(2) {
+    let mut bend = |chain: &[(String, f64)]| {
+        for w in chain.windows(2) {
             let (Some(j), Some(next)) = (find(w[0].0.clone()), find(w[1].0.clone())) else { return };
-            let now = unit(sub(world[next].origin(), world[j].origin()));
-            let want = bend(before, w[0].1);
-            let r = wear::turn(now, want).about(world[j].origin());
-            for i in subtree(t, j) {
-                world[i] = r.mul(&world[i]);
-            }
-            before = want;
+            let d = unit(sub(t.rest[next].origin(), t.rest[j].origin()));
+            let axis = unit(cross(d, h.palm));
+            // the axis in the joint's own frame (a mirrored joint turns the other way)
+            let m = t.rest[j];
+            let inv = m.inverse();
+            let a = unit(sub(inv.point(axis), inv.point([0.0; 3])));
+            let mirrored = dot(cross(m.axis(0), m.axis(1)), m.axis(2)) < 0.0;
+            let half = 0.5 * w[0].1.to_radians() * if mirrored { -1.0 } else { 1.0 };
+            let r = [a[0] * half.sin(), a[1] * half.sin(), a[2] * half.sin(), half.cos()];
+            local[j].1 = quat_mul(t.local[j].1, r);
         }
     };
     for finger in ["index", "middle", "ring", "pinky"] {
-        let joints: Vec<(String, f64)> = [(1, 55.0), (2, 85.0), (3, 60.0)].iter().map(|&(k, a)| (format!("{finger}_0{k}_{side}"), a))
+        let joints: Vec<(String, f64)> = [(1, 45.0), (2, 60.0), (3, 35.0)].iter().map(|&(k, a)| (format!("{finger}_0{k}_{side}"), a))
             .chain(std::iter::once((format!("{finger}_04_leaf_{side}"), 0.0))).collect();
-        chain(&joints, h.fingers, world);
+        bend(&joints);
     }
-    if let (Some(t1), Some(t2)) = (find(format!("thumb_01_{side}")), find(format!("thumb_02_{side}"))) {
-        let before = unit(sub(world[t2].origin(), world[t1].origin()));
-        let joints: Vec<(String, f64)> = [(2, 30.0), (3, 30.0)].iter().map(|&(k, a)| (format!("thumb_0{k}_{side}"), a))
-            .chain(std::iter::once((format!("thumb_04_leaf_{side}"), 0.0))).collect();
-        chain(&joints, before, world);
-    }
+    let thumb: Vec<(String, f64)> = [(2, 20.0), (3, 20.0)].iter().map(|&(k, a)| (format!("thumb_0{k}_{side}"), a))
+        .chain(std::iter::once((format!("thumb_04_leaf_{side}"), 0.0))).collect();
+    bend(&thumb);
+}
+
+/// The product of two unit quaternions (x, y, z, w): `b` turned first, then `a`.
+fn quat_mul(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    let (av, bv) = ([a[0], a[1], a[2]], [b[0], b[1], b[2]]);
+    let c = cross(av, bv);
+    [
+        a[3] * bv[0] + b[3] * av[0] + c[0],
+        a[3] * bv[1] + b[3] * av[1] + c[1],
+        a[3] * bv[2] + b[3] * av[2] + c[2],
+        a[3] * b[3] - dot(av, bv),
+    ]
 }
 
 /// The vertices `shaped` (rest pose, reshaped) moved with the joints from rest to `posed`.

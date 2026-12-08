@@ -120,6 +120,15 @@ fn main() {
         eprintln!("  {:?} {}: {} triangles", p.slot, p.name, p.triangles.len());
         meshes.push((&p.positions, &p.triangles, c));
     }
+    // focus=hand_l / hand_r: close on what that hand holds
+    if let Some(side) = focus.as_deref().and_then(|f| f.strip_prefix("hand_")) {
+        let slot = if side == "l" { Slot::HandLeft } else { Slot::HandRight };
+        if let Some(p) = f.parts.iter().find(|p| p.slot == slot) {
+            let n = p.positions.len() as f64;
+            let c = p.positions.iter().fold([0.0; 3], |a, q| [a[0] + q[0] / n, a[1] + q[1] / n, a[2] + q[2] / n]);
+            focus = Some(format!("box:{},{},{},0.12", c[0], c[1], c[2]));
+        }
+    }
     render(out, size, &meshes, focus.as_deref(), Some(f.positions.iter().map(|p| p[1]).fold(f64::MIN, f64::max)));
 }
 
@@ -133,6 +142,10 @@ fn render(out: &str, size: (usize, usize), meshes: &[(&[V3], &[[u32; 3]], [u8; 3
     let (lo, hi) = all.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
     // focus=head: the top of the body (head and what is on it); focus=hands: the waist up
     let (lo, hi) = match focus {
+        Some(b) if b.starts_with("box:") => {
+            let v: Vec<f64> = b[4..].split(',').map(|x| x.parse().unwrap()).collect();
+            ([v[0] - v[3], v[1] - v[3], v[2] - v[3]], [v[0] + v[3], v[1] + v[3], v[2] + v[3]])
+        }
         Some(part) => {
             let body_hi = body_top.unwrap_or_else(|| meshes[0].0.iter().map(|p| p[1]).fold(f64::MIN, f64::max));
             let cut = if part == "head" { body_hi * 0.82 } else { body_hi * 0.35 };

@@ -5,6 +5,9 @@ use crate::wear::{self, Collider, Slot};
 use crate::{Build, Girth, HeadSwap, Part, Template, cross, hand, reshape_points, skin_points};
 
 /// How far each layer stands off what it is pushed out of (metres, rest pose).
+/// How far under a hood the hair is kept (metres of the character).
+const HAIR_UNDER_HOOD: f64 = 0.004;
+
 fn clearance(slot: Slot) -> f64 {
     match slot {
         Slot::Hair | Slot::Beard => 0.002,
@@ -243,6 +246,37 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         } else {
             wear::thicken(&mut p.positions, &mut p.triangles, &mut Vec::new(), depth);
             wear::cap(&mut p.positions, &mut p.triangles);
+        }
+    }
+    // hair under a hood, as the head is: along each way out from the middle of the head, what of
+    // the hair reaches the hood (or pokes out through it) is brought back under it; what hangs
+    // below it or falls over the brow is left
+    if let Some(hat) = parts[first_worn..].iter().find(|p| p.slot == Slot::Hat) {
+        let mut hood = Collider::new(0.02);
+        hood.add(&hat.positions, &hat.triangles, &|_| true);
+        let centre = moved(t, posed, joint(t, "Head")?).point(head_mid(&t.head_box));
+        let under_hood = |points: &mut [V3]| {
+            for q in points {
+                let d = sub(*q, centre);
+                let r = norm(d);
+                if r < 1e-6 {
+                    continue;
+                }
+                let dir = scale(d, 1.0 / r);
+                if let Some((s, _)) = hood.ray(centre, dir, r + 0.05) {
+                    let under = (s - HAIR_UNDER_HOOD).max(0.0);
+                    if r > under {
+                        *q = add(centre, scale(dir, under));
+                    }
+                }
+            }
+        };
+        for p in parts[first_worn..].iter_mut().filter(|p| p.slot == Slot::Hair) {
+            // brought in, smoothed (strands brought in beside strands left out of the opening
+            // crumple), and in again
+            under_hood(&mut p.positions);
+            wear::smooth(&mut p.positions, &p.triangles, 8);
+            under_hood(&mut p.positions);
         }
     }
 

@@ -237,9 +237,9 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   piece as modelled, its own bare skin joining the body, nothing stacked), with pauldrons, a hood,
   hair, a beard and a belt worn over; the modular man and woman are made of their own head, top, legs
   and feet pieces, mixed freely. Every body takes a pack, cape or wings, something on each hip and in
-  each hand (the hand closes into a fist round it). Items are moved from the skeleton they were made
+  each hand (the hand curls into a loose grip round it, the same in every pose). Items are moved from the skeleton they were made
   on onto the body's (bone by bone; hats, hair and shoes by the box the head or foot fills), reshaped
-  with it and posed with it; worn-over ones are pushed out from their bones and made solid where they
+  with it and posed with it (hair under a hood is brought in under it, as the head is); worn-over ones are pushed out from their bones and made solid where they
   are open shells; carried ones ride on the hand, hip or back. The male and female head can be
   another (a modular man's, or a head scan: sized to the head, cut at the neck). Each
   item comes out as its own part in its own colour, or everything as one solid. A bare figure is
