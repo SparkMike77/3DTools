@@ -1,32 +1,34 @@
-//! Any closed surface, however it crosses itself or overlaps other shells, as one valid solid:
-//! what it encloses (a non-zero winding number) found on a grid, and the boundary of that rebuilt
-//! by marching tetrahedra. Written for 3DTools.
+//! Closed surfaces, however they cross themselves and each other, as valid solids: what they
+//! enclose (a non-zero winding number) found on a grid, and the boundary of that rebuilt.
+//! Written for 3DTools.
 //!
-//! Each grid line along x, y and z is cut by the surface exactly (where it crosses each triangle,
-//! and which way); along z the crossings, counted up with their directions, give the winding
-//! number at every grid point. The new surface's vertices lie on the grid's edges where the inside
-//! changes: on the line's own crossing there, so the shape keeps the original's surfaces to well
-//! under the grid's spacing; on a diagonal of the cells (the tetrahedra's), at its middle. Each
-//! cube is split into six tetrahedra the same way everywhere (Kuhn's), so neighbouring cells agree
-//! and the result is closed and manifold, and no two of its triangles cross: each lies in its own
-//! tetrahedron.
+//! Each grid line along x, y and z is cut by each surface exactly (where it crosses each
+//! triangle, and which way); the crossings counted up along each axis give the winding number at
+//! every grid point, taken by majority of the three (so a pinhole a surface was left with only
+//! upsets one). Several surfaces in an order (a body, then what it wears over it, then what it
+//! carries) share one grid, each grid point going to the last that encloses it: so each one's
+//! region meets the next face to face, none passing through another, or all of them make one.
+//! A region is made well-composed (nothing meeting only across a diagonal) and its boundary taken
+//! as a surface net: a vertex in each cell it passes through, at the middle of where it crosses
+//! the cell's edges, which are the crossings of the surface it follows there (the outer one where
+//! two meet); so the shape keeps the original's surfaces to well under the grid's spacing. Then
+//! simplified. Failing that, marching tetrahedra (Kuhn's six to a cube), valid by construction.
 
 use std::collections::HashMap;
 
 type P3 = [f64; 3];
 
-/// What a surface encloses, on a grid: which grid points are inside, and the exact crossings of
-/// every grid line.
-struct Grid {
+/// A region on a grid: which grid points are inside, and where the surface crosses each edge.
+struct Grid<'a> {
     origin: P3,
     h: f64,
     n: [usize; 3],
     inside: Vec<bool>,
-    /// per axis, per grid line along it: (position along it, +1 / -1)
-    cuts: [Vec<Vec<(f64, i8)>>; 3],
+    /// where the surface crosses the edge from grid point g along axis a (its coordinate on a)
+    cross: Box<dyn Fn([usize; 3], usize) -> Option<f64> + Sync + 'a>,
 }
 
-impl Grid {
+impl Grid<'_> {
     fn at(&self, k: usize, i: usize) -> f64 {
         self.origin[k] + i as f64 * self.h
     }
@@ -40,35 +42,50 @@ impl Grid {
     }
 
     /// Where the surface crosses the edge from grid point `g` to its neighbour along axis `a`:
-    /// the line's own crossing nearest the edge's middle, or the middle.
+    /// the crossing nearest the edge's middle, or the middle.
     fn crossing(&self, g: [usize; 3], a: usize) -> P3 {
-        let (b, c) = ((a + 1) % 3, (a + 2) % 3);
-        let list = &self.cuts[a][g[b] + g[c] * self.n[b]];
         let (s, e) = (self.at(a, g[a]), self.at(a, g[a] + 1));
-        let mid = (s + e) / 2.0;
-        let x = list.iter().filter(|x| x.0 >= s && x.0 <= e).map(|x| x.0)
-            .min_by(|p, q| (p - mid).abs().total_cmp(&(q - mid).abs()))
-            .unwrap_or(mid)
-            .clamp(s + 0.02 * self.h, e - 0.02 * self.h);
+        let x = (self.cross)(g, a).unwrap_or((s + e) / 2.0).clamp(s + 0.02 * self.h, e - 0.02 * self.h);
         let mut p = self.point(g);
         p[a] = x;
         p
     }
 }
 
-/// The solid `v`, `t` encloses (every shell closed; overlapping and self-crossing allowed), at
-/// grid spacing `h`, by marching tetrahedra (see the module notes). Its triangles face out.
-pub fn solidify(v: &[P3], t: &[[u32; 3]], h: f64) -> (Vec<P3>, Vec<[u32; 3]>) {
-    match grid(v, t, h) {
-        Some(g) => tetrahedra(&g),
-        None => (Vec::new(), Vec::new()),
+/// One surface's crossings of the grid lines through its box: per axis a, per line (b, c index
+/// within the box), (position along a, +1 / -1), in order.
+struct Cuts {
+    lo: [usize; 3],
+    hi: [usize; 3],
+    lines: [Vec<Vec<(f64, i8)>>; 3],
+}
+
+impl Cuts {
+    fn line(&self, a: usize, g: [usize; 3]) -> Option<&[(f64, i8)]> {
+        let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+        if g[b] < self.lo[b] || g[b] > self.hi[b] || g[c] < self.lo[c] || g[c] > self.hi[c] {
+            return None;
+        }
+        let w = self.hi[b] - self.lo[b] + 1;
+        Some(&self.lines[a][(g[b] - self.lo[b]) + (g[c] - self.lo[c]) * w])
     }
 }
 
-fn grid(v: &[P3], t: &[[u32; 3]], h: f64) -> Option<Grid> {
-    if v.is_empty() || t.is_empty() || !(h > 0.0) {
-        return None;
+/// The grid shared by the surfaces: its corner, spacing and size.
+#[derive(Clone, Copy)]
+struct Frame {
+    origin: P3,
+    h: f64,
+    n: [usize; 3],
+}
+
+impl Frame {
+    fn at(&self, k: usize, i: usize) -> f64 {
+        self.origin[k] + i as f64 * self.h
     }
+}
+
+fn bounds(v: &[P3]) -> (P3, P3) {
     let mut lo = [f64::MAX; 3];
     let mut hi = [f64::MIN; 3];
     for p in v {
@@ -77,33 +94,29 @@ fn grid(v: &[P3], t: &[[u32; 3]], h: f64) -> Option<Grid> {
             hi[k] = hi[k].max(p[k]);
         }
     }
-    // off any round numbers the model's coordinates sit on, so grid lines miss its edges
-    let jitter = [0.318_309_886, 0.271_828_182, 0.141_421_356];
-    let origin: P3 = std::array::from_fn(|k| lo[k] - 2.0 * h + jitter[k] * h);
-    let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] - origin[k]) / h).ceil() as usize + 3);
-    let at = |k: usize, i: usize| origin[k] + i as f64 * h;
-    let tris: Vec<[P3; 3]> = t.iter().map(|tr| tr.map(|i| v[i as usize])).collect();
+    (lo, hi)
+}
 
-    // crossings of every grid line along axis `a`: (position along it, +1 or -1)
-    let lines = |a: usize| -> Vec<Vec<(f64, i8)>> {
+/// A surface's crossings of the frame's grid lines through its box (and a cell or two round it).
+fn cuts(f: &Frame, v: &[P3], t: &[[u32; 3]]) -> Cuts {
+    let (blo, bhi) = bounds(v);
+    let lo: [usize; 3] = std::array::from_fn(|k| (((blo[k] - f.origin[k]) / f.h).floor() as isize - 1).max(0) as usize);
+    let hi: [usize; 3] = std::array::from_fn(|k| ((((bhi[k] - f.origin[k]) / f.h).ceil() as isize + 1) as usize).min(f.n[k] - 1));
+    let lines = std::array::from_fn(|a| {
         let (b, c) = ((a + 1) % 3, (a + 2) % 3);
-        let mut out = vec![Vec::new(); n[b] * n[c]];
-        for tri in &tris {
-            let (mut bl, mut bh, mut cl, mut ch) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-            for p in tri {
-                bl = bl.min(p[b]);
-                bh = bh.max(p[b]);
-                cl = cl.min(p[c]);
-                ch = ch.max(p[c]);
-            }
-            let i0 = ((bl - origin[b]) / h).ceil().max(0.0) as usize;
-            let i1 = (((bh - origin[b]) / h).floor().max(-1.0) as isize).min(n[b] as isize - 1);
-            let j0 = ((cl - origin[c]) / h).ceil().max(0.0) as usize;
-            let j1 = (((ch - origin[c]) / h).floor().max(-1.0) as isize).min(n[c] as isize - 1);
+        let w = hi[b] - lo[b] + 1;
+        let mut out: Vec<Vec<(f64, i8)>> = vec![Vec::new(); w * (hi[c] - lo[c] + 1)];
+        for tr in t {
+            let [p, q, r] = tr.map(|i| v[i as usize]);
+            let (bl, bh) = (p[b].min(q[b]).min(r[b]), p[b].max(q[b]).max(r[b]));
+            let (cl, ch) = (p[c].min(q[c]).min(r[c]), p[c].max(q[c]).max(r[c]));
+            let i0 = (((bl - f.origin[b]) / f.h).ceil().max(0.0) as usize).max(lo[b]);
+            let i1 = ((((bh - f.origin[b]) / f.h).floor()) as isize).min(hi[b] as isize);
+            let j0 = (((cl - f.origin[c]) / f.h).ceil().max(0.0) as usize).max(lo[c]);
+            let j1 = ((((ch - f.origin[c]) / f.h).floor()) as isize).min(hi[c] as isize);
             if i1 < i0 as isize || j1 < j0 as isize {
                 continue;
             }
-            let [p, q, r] = *tri;
             // twice the signed area in the (b, c) plane: which way the triangle faces along a
             let area = (q[b] - p[b]) * (r[c] - p[c]) - (r[b] - p[b]) * (q[c] - p[c]);
             if area == 0.0 {
@@ -111,9 +124,9 @@ fn grid(v: &[P3], t: &[[u32; 3]], h: f64) -> Option<Grid> {
             }
             let sign: i8 = if area > 0.0 { 1 } else { -1 };
             for i in i0..=i1 as usize {
-                let yb = at(b, i);
+                let yb = f.at(b, i);
                 for j in j0..=j1 as usize {
-                    let yc = at(c, j);
+                    let yc = f.at(c, j);
                     // barycentric weights of (yb, yc) in the projected triangle
                     let w0 = ((q[b] - yb) * (r[c] - yc) - (r[b] - yb) * (q[c] - yc)) / area;
                     let w1 = ((r[b] - yb) * (p[c] - yc) - (p[b] - yb) * (r[c] - yc)) / area;
@@ -121,7 +134,7 @@ fn grid(v: &[P3], t: &[[u32; 3]], h: f64) -> Option<Grid> {
                     if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
                         continue;
                     }
-                    out[i + j * n[b]].push((w0 * p[a] + w1 * q[a] + w2 * r[a], sign));
+                    out[(i - lo[b]) + (j - lo[c]) * w].push((w0 * p[a] + w1 * q[a] + w2 * r[a], sign));
                 }
             }
         }
@@ -129,49 +142,130 @@ fn grid(v: &[P3], t: &[[u32; 3]], h: f64) -> Option<Grid> {
             l.sort_by(|x, y| x.0.total_cmp(&y.0));
         }
         out
-    };
-    let cuts: [Vec<Vec<(f64, i8)>>; 3] = [lines(0), lines(1), lines(2)];
+    });
+    Cuts { lo, hi, lines }
+}
 
-    // inside: where the winding number is not zero, counted from below along each axis and taken
-    // by majority (two of three): a small hole the surface was left with lets the count along
-    // the lines through it run on wrong, but only along one axis
-    let idx = |i: usize, j: usize, k: usize| i + n[0] * (j + n[1] * k);
-    let mut votes = vec![0u8; n[0] * n[1] * n[2]];
+/// Calls `inside(index)` for the grid points in the surface's box it encloses: the winding
+/// number counted along each axis is not zero along at least two of the three.
+fn enclosed(f: &Frame, c: &Cuts, mut inside: impl FnMut(usize)) {
+    let n = f.n;
+    let size: [usize; 3] = std::array::from_fn(|k| c.hi[k] - c.lo[k] + 1);
+    let mut votes = vec![0u8; size[0] * size[1] * size[2]];
+    let local = |g: [usize; 3]| (g[0] - c.lo[0]) + size[0] * ((g[1] - c.lo[1]) + size[1] * (g[2] - c.lo[2]));
     for a in 0..3 {
-        let (b, c) = ((a + 1) % 3, (a + 2) % 3);
-        for jc in 0..n[c] {
-            for ib in 0..n[b] {
-                let list = &cuts[a][ib + jc * n[b]];
+        let (b, cc) = ((a + 1) % 3, (a + 2) % 3);
+        for jc in c.lo[cc]..=c.hi[cc] {
+            for ib in c.lo[b]..=c.hi[b] {
+                let mut g = [0usize; 3];
+                g[b] = ib;
+                g[cc] = jc;
+                let list = c.line(a, g).unwrap_or(&[]);
                 let mut w = 0i32;
                 let mut next = 0;
-                for ka in 0..n[a] {
-                    let x = at(a, ka);
+                for ka in c.lo[a]..=c.hi[a] {
+                    let x = f.at(a, ka);
                     while next < list.len() && list[next].0 < x {
                         w += list[next].1 as i32;
                         next += 1;
                     }
                     if w != 0 {
-                        let mut g = [0usize; 3];
                         g[a] = ka;
-                        g[b] = ib;
-                        g[c] = jc;
-                        votes[idx(g[0], g[1], g[2])] += 1;
+                        votes[local(g)] += 1;
                     }
                 }
             }
         }
     }
-    let mut inside = vec![false; n[0] * n[1] * n[2]];
-    for k in 0..n[2] {
-        for j in 0..n[1] {
-            for i in 0..n[0] {
-                // the grid's own boundary is outside, so nothing can leak out of it
+    for k in c.lo[2]..=c.hi[2] {
+        for j in c.lo[1]..=c.hi[1] {
+            for i in c.lo[0]..=c.hi[0] {
+                // the whole grid's boundary is outside, so nothing can leak out of it
                 let edge = i == 0 || j == 0 || k == 0 || i == n[0] - 1 || j == n[1] - 1 || k == n[2] - 1;
-                inside[idx(i, j, k)] = votes[idx(i, j, k)] >= 2 && !edge;
+                if !edge && votes[local([i, j, k])] >= 2 {
+                    inside(i + n[0] * (j + n[1] * k));
+                }
             }
         }
     }
-    Some(Grid { origin, h, n, inside, cuts })
+}
+
+/// Surfaces (each closed; crossing itself and the others as it likes) made solids on one grid
+/// of spacing `h`, in order: each its own region (where it is the last to enclose the grid point:
+/// later ones are over earlier ones), or, with `merge`, all of them together as one. `smooth`:
+/// how far (in grid steps) simplifying may move the surface. Each comes back valid, or empty if
+/// nothing of it is left uncovered. Regions are rebuilt in parallel.
+pub fn layered(parts: &[(&[P3], &[[u32; 3]])], h: f64, smooth: f64, merge: bool) -> Vec<(Vec<P3>, Vec<[u32; 3]>)> {
+    let all: Vec<P3> = parts.iter().flat_map(|(v, _)| v.iter().copied()).collect();
+    if all.is_empty() || !(h > 0.0) {
+        return vec![(Vec::new(), Vec::new()); if merge { 1 } else { parts.len() }];
+    }
+    let (lo, hi) = bounds(&all);
+    // off any round numbers the models' coordinates sit on, so grid lines miss their edges
+    let jitter = [0.318_309_886, 0.271_828_182, 0.141_421_356];
+    let origin: P3 = std::array::from_fn(|k| lo[k] - 3.0 * h + jitter[k] * h);
+    let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] - origin[k]) / h).ceil() as usize + 4);
+    let frame = Frame { origin, h, n };
+    // each surface's crossings, made in parallel
+    let cuts: Vec<Cuts> = std::thread::scope(|s| {
+        let jobs: Vec<_> = parts.iter().map(|(v, t)| s.spawn(move || cuts(&frame, v, t))).collect();
+        jobs.into_iter().map(|j| j.join().expect("grid crossings")).collect()
+    });
+    // which surface each grid point is in, the last one enclosing it (0: none)
+    let mut label = vec![0u16; n[0] * n[1] * n[2]];
+    for (p, c) in cuts.iter().enumerate() {
+        enclosed(&frame, c, |i| label[i] = p as u16 + 1);
+    }
+    let label = &label;
+    let cuts = &cuts;
+    // a region: the labels it is made of, and the box of grid points it can reach
+    let regions: Vec<(Vec<u16>, [usize; 3], [usize; 3])> = if merge {
+        vec![((1..=parts.len() as u16).collect(), [0; 3], std::array::from_fn(|k| n[k] - 1))]
+    } else {
+        cuts.iter().enumerate().map(|(p, c)| (vec![p as u16 + 1], c.lo, c.hi)).collect()
+    };
+    std::thread::scope(|s| {
+        let jobs: Vec<_> = regions.into_iter().map(|(labels, rlo, rhi)| s.spawn(move || {
+            // the region's box, a cell bigger all round (its boundary is outside)
+            let off: [usize; 3] = std::array::from_fn(|k| rlo[k].saturating_sub(1));
+            let end: [usize; 3] = std::array::from_fn(|k| (rhi[k] + 1).min(n[k] - 1));
+            let sn: [usize; 3] = std::array::from_fn(|k| end[k] - off[k] + 1);
+            let gidx = |g: [usize; 3]| (g[0] + off[0]) + n[0] * ((g[1] + off[1]) + n[1] * (g[2] + off[2]));
+            let mut inside = vec![false; sn[0] * sn[1] * sn[2]];
+            let mut any = false;
+            for k in 1..sn[2] - 1 {
+                for j in 1..sn[1] - 1 {
+                    for i in 1..sn[0] - 1 {
+                        if labels.contains(&label[gidx([i, j, k])]) {
+                            inside[i + sn[0] * (j + sn[1] * k)] = true;
+                            any = true;
+                        }
+                    }
+                }
+            }
+            if !any {
+                return (Vec::new(), Vec::new());
+            }
+            let cross = move |g: [usize; 3], a: usize| -> Option<f64> {
+                let mut g2 = g;
+                g2[a] += 1;
+                let (la, lb) = (label[gidx(g)], label[gidx(g2)]);
+                // the boundary there is the surface of whichever is over the other
+                let owner = la.max(lb);
+                if owner == 0 {
+                    return None;
+                }
+                let gg: [usize; 3] = std::array::from_fn(|k| g[k] + off[k]);
+                let list = cuts[owner as usize - 1].line(a, gg)?;
+                let (s0, e0) = (frame.at(a, gg[a]), frame.at(a, gg[a] + 1));
+                let mid = (s0 + e0) / 2.0;
+                list.iter().filter(|x| x.0 >= s0 && x.0 <= e0).map(|x| x.0).min_by(|p, q| (p - mid).abs().total_cmp(&(q - mid).abs()))
+            };
+            let g = Grid { origin: std::array::from_fn(|k| frame.at(k, off[k])), h, n: sn, inside, cross: Box::new(cross) };
+            finish(g, h, smooth)
+        })).collect();
+        jobs.into_iter().map(|j| j.join().unwrap_or_default()).collect()
+    })
 }
 
 /// Grid points made inside until no two inside points (nor two outside ones) meet only across
@@ -425,22 +519,32 @@ fn tetrahedra(gr: &Grid) -> (Vec<P3>, Vec<[u32; 3]>) {
     (verts, tris_out)
 }
 
-/// [`solidify`] made light enough to work with: shells smaller than a few grid cells (crumbs left
-/// by surfaces that only just touched) dropped, then simplified to about `h / 4` of the grid's
-/// surface, and any crossing the simplification made settled by an exact repair. If that does
-/// not give a valid solid, the grid's own surface (valid by construction).
+/// The solid one closed surface encloses (crossing itself as it likes), at grid spacing `h`:
+/// [`layered`] with the one surface.
 pub fn solid(v: &[P3], t: &[[u32; 3]], h: f64) -> (Vec<P3>, Vec<[u32; 3]>) {
-    let Some(mut g) = grid(v, t, h) else { return (Vec::new(), Vec::new()) };
+    layered(&[(v, t)], h, 0.25, false).pop().unwrap_or_default()
+}
+
+/// A region's boundary made a light, valid solid: well-composed, a surface net, shells too small
+/// to matter (crumbs, slivers cut off where something covers most of a part) dropped, simplified
+/// up to `smooth` grid steps, and any crossing the simplification made settled by one exact
+/// merge; else simplified less, else the net as it was, else marching tetrahedra.
+fn finish(mut g: Grid, h: f64, smooth: f64) -> (Vec<P3>, Vec<[u32; 3]>) {
     well_composed(&mut g);
-    let (nv, nt) = nets(&g);
-    let nt = drop_crumbs(&nv, &nt, 8.0 * h * h * h);
-    let (sv, st, _) = simplify::simplify(&nv, &nt, nt.len() / 6, Some(h * 0.25), &mut |_| {});
+    let (mut nv, nt) = nets(&g);
+    let nt = drop_crumbs(&nv, &nt, 8.0 * h * h * h, 0.004);
+    if nt.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    // the grid's steps smoothed off (a surface net of a slanted thin shell climbs in terraces);
+    // without shrinking it, and each vertex kept within its cell so nothing can fold far
+    let net = nv.clone();
+    taubin(&mut nv, &nt, 2, h * 0.5, &net);
+    let (sv, st, _) = simplify::simplify(&nv, &nt, nt.len() / 8, Some(h * smooth), &mut |_| {});
     let d = check::diagnose(&sv, &st, None);
     if d.valid() {
         return (sv, st);
     }
-    // a few crossings where a collapse folded a thin part through itself: settled exactly (few,
-    // so quickly), else simplified less, else the net as it was
     if d.degenerate + d.duplicate + d.open_edges + d.nonmanifold_edges + d.nonmanifold_vertices + d.flipped_edges == 0 {
         // one exact merge, without the repair's ladder of coarser retries (each as slow again)
         let once = repair::Settings { coarse_weld: false, flatten: false, ..repair::Settings::default() };
@@ -449,7 +553,7 @@ pub fn solid(v: &[P3], t: &[[u32; 3]], h: f64) -> (Vec<P3>, Vec<[u32; 3]>) {
             return (r.vertices, r.triangles);
         }
     }
-    let (sv2, st2, _) = simplify::simplify(&nv, &nt, nt.len() / 3, Some(h * 0.08), &mut |_| {});
+    let (sv2, st2, _) = simplify::simplify(&nv, &nt, nt.len() / 3, Some(h * smooth * 0.3), &mut |_| {});
     if check::diagnose(&sv2, &st2, None).valid() {
         return (sv2, st2);
     }
@@ -457,14 +561,41 @@ pub fn solid(v: &[P3], t: &[[u32; 3]], h: f64) -> (Vec<P3>, Vec<[u32; 3]>) {
     if check::diagnose(&cv, &ct, None).valid() {
         return (cv, ct);
     }
-    // the tetrahedra's surface, valid by construction
     let (tv, tt) = tetrahedra(&g);
-    let tt = drop_crumbs(&tv, &tt, 8.0 * h * h * h);
+    let tt = drop_crumbs(&tv, &tt, 8.0 * h * h * h, 0.004);
     compact(&tv, &tt)
 }
 
+/// Taubin's lambda-mu smoothing (shrinks nothing), each vertex kept within `reach` of where it
+/// was (`from`).
+fn taubin(v: &mut [P3], t: &[[u32; 3]], rounds: usize, reach: f64, from: &[P3]) {
+    let mut near: Vec<Vec<u32>> = vec![Vec::new(); v.len()];
+    for tr in t {
+        for k in 0..3 {
+            let (a, b) = (tr[k], tr[(k + 1) % 3]);
+            if !near[a as usize].contains(&b) {
+                near[a as usize].push(b);
+            }
+        }
+    }
+    for _ in 0..rounds {
+        for f in [0.5, -0.53] {
+            let next: Vec<P3> = (0..v.len()).map(|i| {
+                if near[i].is_empty() {
+                    return v[i];
+                }
+                let m = near[i].len() as f64;
+                let mid: P3 = std::array::from_fn(|k| near[i].iter().map(|&j| v[j as usize][k]).sum::<f64>() / m);
+                let p: P3 = std::array::from_fn(|k| v[i][k] + (mid[k] - v[i][k]) * f);
+                std::array::from_fn(|k| p[k].clamp(from[i][k] - reach, from[i][k] + reach))
+            }).collect();
+            v.copy_from_slice(&next);
+        }
+    }
+}
+
 /// The triangles of the shells (sets of triangles joined at corners) enclosing at least `least`.
-fn drop_crumbs(v: &[P3], t: &[[u32; 3]], least: f64) -> Vec<[u32; 3]> {
+fn drop_crumbs(v: &[P3], t: &[[u32; 3]], least: f64, share: f64) -> Vec<[u32; 3]> {
     let mut parent: Vec<u32> = (0..v.len() as u32).collect();
     fn find(p: &mut [u32], mut x: u32) -> u32 {
         while p[x as usize] != x {
@@ -488,6 +619,8 @@ fn drop_crumbs(v: &[P3], t: &[[u32; 3]], least: f64) -> Vec<[u32; 3]> {
         let vol = (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0;
         *volume.entry(find(&mut parent, tr[0])).or_default() += vol;
     }
+    // and at least `share` of the largest shell
+    let least = least.max(share * volume.values().fold(0.0f64, |m, v| m.max(v.abs())));
     t.iter().filter(|tr| volume[&find(&mut parent, tr[0])].abs() >= least).copied().collect()
 }
 
@@ -522,7 +655,7 @@ mod tests {
         let at = v.len() as u32;
         v.extend(v2);
         t.extend(t2.into_iter().map(|tr| tr.map(|i| i + at)));
-        let (rv, rt) = solidify(&v, &t, 0.1);
+        let (rv, rt) = solid(&v, &t, 0.1);
         let d = check::diagnose(&rv, &rt, None);
         assert!(d.valid(), "{d:?}");
         assert_eq!(d.shells, 1);
@@ -533,5 +666,36 @@ mod tests {
         }).sum();
         let want = 16.0 - 1.1 * 1.3 * 1.6;
         assert!((vol - want).abs() < 0.15, "{vol} vs {want}");
+    }
+
+    fn volume(v: &[P3], t: &[[u32; 3]]) -> f64 {
+        t.iter().map(|tr| {
+            let (a, b, c) = (v[tr[0] as usize], v[tr[1] as usize], v[tr[2] as usize]);
+            (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0
+        }).sum()
+    }
+
+    /// Two overlapping cubes, the second over the first: two valid regions that do not overlap
+    /// (their volumes add up to the union's), or merged, the union.
+    #[test]
+    fn layered_regions_meet_without_overlapping() {
+        let (v1, t1) = cube([0.0; 3], 1.0);
+        let (v2, t2) = cube([0.9, 0.7, 0.4], 1.0);
+        let parts = [(v1.as_slice(), t1.as_slice()), (v2.as_slice(), t2.as_slice())];
+        let r = layered(&parts, 0.1, 0.25, false);
+        assert_eq!(r.len(), 2);
+        let mut total = 0.0;
+        for (v, t) in &r {
+            let d = check::diagnose(v, t, None);
+            assert!(d.valid(), "{d:?}");
+            total += volume(v, t);
+        }
+        let want = 16.0 - 1.1 * 1.3 * 1.6;
+        assert!((total - want).abs() < 0.3, "{total} vs {want}");
+        // the second keeps its whole cube; the first loses what the second covers
+        assert!((volume(&r[1].0, &r[1].1) - 8.0).abs() < 0.2);
+        let one = layered(&parts, 0.1, 0.25, true);
+        assert_eq!(one.len(), 1);
+        assert!((volume(&one[0].0, &one[0].1) - want).abs() < 0.15);
     }
 }

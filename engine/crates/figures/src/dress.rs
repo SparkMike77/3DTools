@@ -105,6 +105,10 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         let posed_head = moved(t, posed, joint(t, "Head")?).point(head_mid(&t.head_box));
         let out = outward(t, posed, posed_head, &v, &sk);
         wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
+        // smoothed (pushing and posing leave creases and jags, between the legs most), then out
+        // of the body again
+        wear::smooth(&mut v, &tris, 3);
+        wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
         posed_collider.add(&v, &tris, &|_| true);
         parts.push(Part { slot, name: label, positions: v, triangles: tris });
     }
@@ -159,8 +163,8 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 }
                 place = Some(match slot {
                     Slot::HandLeft | Slot::HandRight => (hand_frame(t, posed, if slot == Slot::HandLeft { "l" } else { "r" })?, false),
-                    Slot::HipLeft => (hip_frame(t, &collider, posed, 1.0)?, false),
-                    Slot::HipRight => (hip_frame(t, &collider, posed, -1.0)?, true),
+                    Slot::HipLeft => (hip_frame(t, &collider, posed, 1.0, &v)?, false),
+                    Slot::HipRight => (hip_frame(t, &collider, posed, -1.0, &v)?, true),
                     _ => (back_frame(t, &collider, posed, 0.0)?, false),
                 });
                 (item.label.clone(), v, tris)
@@ -359,15 +363,23 @@ fn moved(t: &Template, posed: &[Mat4], j: usize) -> Mat4 {
     posed[j].mul(&t.rest[j].inverse())
 }
 
-/// Where a hip item hangs (`side` 1 left, -1 right): on the outside of the hip at the belt,
-/// moving with the pelvis.
-fn hip_frame(t: &Template, c: &Collider, posed: &[Mat4], side: f64) -> Result<Mat4, String> {
+/// Where a hip item hangs (`side` 1 left, -1 right), moving with the pelvis: from the belt line,
+/// against the outside of whatever is there (belt, trousers, hip). Its inner side is pressed a
+/// third of its depth into that, so it is fixed to it, not hanging in the air off the belt's
+/// edge; and where the hip falls away below the belt it is brought in to meet it.
+fn hip_frame(t: &Template, c: &Collider, posed: &[Mat4], side: f64, item: &[V3]) -> Result<Mat4, String> {
     let p = joint(t, "pelvis")?;
     let o = t.rest[p].origin();
     let y = o[1] + 0.03;
-    let x = c.points.iter().filter(|q| (q[1] - y).abs() < 0.03 && (q[2] - o[2]).abs() < 0.08 && q[0] * side > 0.0)
-        .map(|q| q[0] * side).fold(0.12, f64::max);
-    let at = [x * side + 0.004 * side, y, o[2]];
+    let (lo, hi) = bounds(item);
+    let depth = hi[0] - lo[0];
+    let drop = (hi[1] - lo[1]).min(0.12);
+    // the outside of the figure over the item's top part, at its narrowest there
+    let outer = |yy: f64| c.points.iter().filter(|q| (q[1] - yy).abs() < 0.02 && (q[2] - o[2]).abs() < 0.07 && q[0] * side > 0.0)
+        .map(|q| q[0] * side).fold(f64::MIN, f64::max);
+    let x = [y, y - drop * 0.5, y - drop].iter().map(|&yy| outer(yy)).filter(|x| *x > 0.05).fold(f64::MAX, f64::min);
+    let x = if x == f64::MAX { 0.15 } else { x };
+    let at = [(x - depth / 3.0) * side, y, o[2]];
     Ok(moved(t, posed, p).mul(&Mat4::translation(at)))
 }
 

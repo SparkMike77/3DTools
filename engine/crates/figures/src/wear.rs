@@ -753,6 +753,25 @@ fn blend(a: &[(u16, f64); 4], b: &[(u16, f64); 4]) -> [(u16, f64); 4] {
     std::array::from_fn(|k| w.get(k).copied().unwrap_or((0, 0.0)))
 }
 
+/// A surface smoothed without shrinking it (Taubin's lambda-mu): each round each vertex moves
+/// halfway to the middle of its neighbours, then a little back the other way. Takes out the
+/// creases and jags pushing and posing leave (between the legs above all).
+pub(crate) fn smooth(v: &mut [V3], t: &[[u32; 3]], rounds: usize) {
+    let near = neighbours(v.len(), t);
+    for _ in 0..rounds {
+        for f in [0.5, -0.53] {
+            let next: Vec<V3> = (0..v.len()).map(|i| {
+                if near[i].is_empty() {
+                    return v[i];
+                }
+                let mid = scale(near[i].iter().fold([0.0; 3], |s, &j| add(s, v[j as usize])), 1.0 / near[i].len() as f64);
+                add(v[i], scale(sub(mid, v[i]), f))
+            }).collect();
+            v.copy_from_slice(&next);
+        }
+    }
+}
+
 /// Points tucked under covering surfaces: a point (of a surface facing `facing` there) that pokes
 /// out through one of their triangles, or lies less than `clearance` under it, is moved to
 /// `clearance` under it, if it is over or under that triangle, within 4 cm of it and facing the

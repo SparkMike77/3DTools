@@ -51,11 +51,16 @@ pub struct Param {
     pub unit: &'static str,
     /// for "file": what the open dialog offers
     pub extensions: Option<Vec<&'static str>>,
+    /// how the editor shows it, when not the usual way: "slider" (a number), "dropdown" (a
+    /// choice of a few, as a list rather than buttons)
+    pub widget: &'static str,
+    /// the collapsible section of the form it is in (none: at the top level)
+    pub section: &'static str,
 }
 
 impl Param {
     pub fn new(key: &'static str, label: &'static str, kind: &'static str, default: Value) -> Self {
-        Param { key, label, kind, default, min: None, max: None, step: None, choices: None, help: "", show: None, unit: "", extensions: None }
+        Param { key, label, kind, default, min: None, max: None, step: None, choices: None, help: "", show: None, unit: "", extensions: None, widget: "", section: "" }
     }
     pub fn num(key: &'static str, label: &'static str, default: f64, min: f64, max: f64, step: f64) -> Self {
         Param { min: Some(min), max: Some(max), step: Some(step), ..Param::new(key, label, "number", json!(default)) }
@@ -79,6 +84,21 @@ impl Param {
     }
     pub fn show(mut self, s: Value) -> Self {
         self.show = Some(s);
+        self
+    }
+    /// Shown as a slider (with its number beside it).
+    pub fn slider(mut self) -> Self {
+        self.widget = "slider";
+        self
+    }
+    /// A choice shown as a list even when it has only a few entries.
+    pub fn dropdown(mut self) -> Self {
+        self.widget = "dropdown";
+        self
+    }
+    /// In the form's collapsible section `name`.
+    pub fn section(mut self, name: &'static str) -> Self {
+        self.section = name;
         self
     }
 
@@ -109,6 +129,12 @@ impl Param {
         }
         if let Some(e) = &self.extensions {
             d.insert("extensions".into(), json!(e));
+        }
+        if !self.widget.is_empty() {
+            d.insert("widget".into(), json!(self.widget));
+        }
+        if !self.section.is_empty() {
+            d.insert("section".into(), json!(self.section));
         }
         Value::Object(d)
     }

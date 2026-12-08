@@ -50,47 +50,58 @@ pub fn makers() -> Vec<Maker> {
     let mut poses: Vec<(serde_json::Value, String)> = STANDING.iter().map(|&(id, label, _)| (json!(id), label.to_string())).collect();
     poses.extend(animations.iter().map(|(id, label)| (json!(id), label.clone())));
     let moving: Vec<&str> = animations.iter().map(|(id, _)| id.as_str()).collect();
+    let scan = || json!({"head_swap": ["scan"]});
     let mut params = vec![
-        Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin"), ("mannequin_female", "Mannequin, female")]),
         Param::choice("scale", "Scale", "32", &[("28", "28 mm"), ("32", "32 mm"), ("35", "35 mm"), ("54", "54 mm"), ("75", "75 mm"), ("ratio", "1 : N")])
             .help("Wargaming scales are measured from the feet to the eyes of a man 1.8 m tall: at 32 mm he is about 34 mm to the top of his head"),
         Param::int("ratio", "1 :", 56, 6, 300).show(json!({"scale": ["ratio"]})),
-        Param::num("height", "Height", 175.0, 80.0, 260.0, 1.0).unit("cm").help("The character's own height, feet to crown"),
-        Param::num("weight", "Weight", 75.0, 25.0, 300.0, 1.0).unit("kg")
-            .help("With the height this gives the body mass index, which sets how much girth the body carries and where (most at the waist)"),
-        Param::num("muscle", "Muscle", 50.0, 0.0, 100.0, 5.0).unit("%").help("0 slight, 50 ordinarily fit, 100 a bodybuilder"),
-        Param::num("shoulders", "Shoulders", 100.0, 80.0, 125.0, 1.0).unit("%").help("Shoulder span"),
-        Param::num("hips", "Hips", 100.0, 80.0, 125.0, 1.0).unit("%").help("Hip span"),
-        Param::num("head", "Head", 100.0, 80.0, 150.0, 1.0).unit("%").help("Miniatures often have heads and hands larger than life (heroic proportions), which print and paint better"),
-        Param::num("hands", "Hands", 100.0, 80.0, 150.0, 1.0).unit("%"),
         Param { choices: Some(poses), ..Param::new("pose", "Pose", "choice", json!("stand")) }
             .help("Standing, or a moment of one of Quaternius's Universal Animation Library animations (CC0)"),
-        Param::num("moment", "Moment", 50.0, 0.0, 100.0, 5.0).unit("%").show(json!({"pose": moving}))
+        Param::num("moment", "Moment", 50.0, 0.0, 100.0, 5.0).unit("%").show(json!({"pose": moving})).slider()
             .help("How far through the animation the figure is caught: 0 its start, 100 its end"),
-        Param::choice("head_swap", "Head", "own", HEADS)
+        // the body
+        Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin"), ("mannequin_female", "Mannequin, female")])
+            .dropdown().section("Body"),
+        Param::num("height", "Height", 175.0, 80.0, 260.0, 1.0).unit("cm").slider().section("Body").help("The character's own height, feet to crown"),
+        Param::num("weight", "Weight", 75.0, 25.0, 300.0, 1.0).unit("kg").slider().section("Body")
+            .help("With the height this gives the body mass index, which sets how much girth the body carries and where (most at the waist)"),
+        Param::num("muscle", "Muscle", 50.0, 0.0, 100.0, 5.0).unit("%").slider().section("Body").help("0 slight, 50 ordinarily fit, 100 a bodybuilder"),
+        Param::num("shoulders", "Shoulders", 100.0, 80.0, 125.0, 1.0).unit("%").slider().section("Body").help("Shoulder span"),
+        Param::num("hips", "Hips", 100.0, 80.0, 125.0, 1.0).unit("%").slider().section("Body").help("Hip span"),
+        Param::num("head", "Head size", 100.0, 80.0, 150.0, 1.0).unit("%").slider().section("Body")
+            .help("Miniatures often have heads and hands larger than life (heroic proportions), which print and paint better"),
+        Param::num("hands", "Hands", 100.0, 80.0, 150.0, 1.0).unit("%").slider().section("Body"),
+        Param::choice("head_swap", "Head", "own", HEADS).dropdown().section("Body")
             .help("Another head in place of the body's own: a modular character's, or a head scan (STL, OBJ or 3MF; Z up, facing -Y as 3DTools shows it). The scan is sized to the head and cut off at the middle of the neck"),
     ];
-    let mut file = Param::new("head_file", "Head scan", "file", json!(null)).show(json!({"head_swap": ["scan"]}))
+    let mut file = Param::new("head_file", "Head scan", "file", json!(null)).show(scan()).section("Body")
         .help("The head scan: STL, OBJ or 3MF, Z up and facing -Y (the front view), any size. Clean it up first if it needs it (Makers > Head scan...)");
     file.extensions = Some(vec!["stl", "obj", "3mf"]);
     params.push(file);
-    params.push(Param::num("head_size", "Scan size", 100.0, 50.0, 200.0, 1.0).unit("%").show(json!({"head_swap": ["scan"]}))
+    params.push(Param::num("head_size", "Scan size", 100.0, 50.0, 200.0, 1.0).unit("%").show(scan()).slider().section("Body")
         .help("How wide the scanned head is against the body's own"));
-    params.push(Param::num("head_turn", "Scan turn", 0.0, -180.0, 180.0, 5.0).unit("°").show(json!({"head_swap": ["scan"]}))
+    params.push(Param::num("head_turn", "Scan turn", 0.0, -180.0, 180.0, 5.0).unit("°").show(scan()).slider().section("Body")
         .help("Turns the scan about the vertical, for a scan not facing the front"));
-    params.push(Param::num("head_tilt", "Scan tilt", 0.0, -90.0, 90.0, 5.0).unit("°").show(json!({"head_swap": ["scan"]}))
+    params.push(Param::num("head_tilt", "Scan tilt", 0.0, -90.0, 90.0, 5.0).unit("°").show(scan()).slider().section("Body")
         .help("Nods the scan forward (positive) or back, for a scan whose face is not level"));
-    params.push(Param::num("head_lift", "Scan raise", 0.0, -20.0, 20.0, 0.5).unit("cm").show(json!({"head_swap": ["scan"]}))
+    params.push(Param::num("head_lift", "Scan raise", 0.0, -20.0, 20.0, 0.5).unit("cm").show(scan()).slider().section("Body")
         .help("Raises (or lowers) the scan from where it is put: its top on the crown of the body's head"));
+    // what it wears, then what it carries
     for slot in Slot::ALL {
         let mut choices: Vec<(serde_json::Value, String)> = vec![(json!("none"), "None".to_string())];
         choices.extend(figures::wear::items(slot).into_iter().map(|(id, label)| (json!(id), label)));
-        params.push(Param { choices: Some(choices), ..Param::new(slot.id(), slot.label(), "choice", json!("none")) }.help(slot_help(slot)));
+        let section = if matches!(slot, Slot::Back | Slot::HipLeft | Slot::HipRight | Slot::HandLeft | Slot::HandRight) { "Gear" } else { "Clothing" };
+        params.push(Param { choices: Some(choices), ..Param::new(slot.id(), slot.label(), "choice", json!("none")) }.dropdown().section(section).help(slot_help(slot)));
     }
+    // gear in the order it reads best: the back, the hips, the hands
+    let order = |p: &Param| match p.section { "Gear" => 2, "Clothing" => 1, "Body" => 0, _ => -1 };
+    params.sort_by_key(order);
+    params.push(Param::choice("parts", "Parts", "separate", &[("separate", "Separate, coloured"), ("one", "One solid")])
+        .help("Each item (and the base) as its own part, in its own colour, to see and paint them apart; or everything merged into one solid to print (slower: up to a minute for a figure with a lot on; Detail: Smooth is quicker)"));
+    params.push(Param::choice("detail", "Detail", "normal", &DETAIL.iter().map(|d| (d.0, d.1)).collect::<Vec<_>>())
+        .help("How finely a dressed figure is rebuilt: Fine keeps the most detail; Smooth gives fewer, larger facets and softer shapes (lighter files, a more cartoonish look)"));
     params.push(Param::num("wall", "Thin parts at least", 0.6, 0.2, 3.0, 0.1).unit("mm")
         .help("Sleeves, brims, capes and other open surfaces of the items are made solid this thick (at the print's size)"));
-    params.push(Param::choice("parts", "Parts", "separate", &[("separate", "Separate, coloured"), ("one", "One solid")])
-        .help("Each item (and the base) as its own part, in its own colour, to see and paint them apart; or everything merged into one solid to print"));
     params.push(Param::choice("base", "Base", "25", &[("none", "None"), ("25", "25 mm round"), ("28.5", "28.5 mm round"), ("32", "32 mm round"), ("40", "40 mm round"), ("50", "50 mm round"), ("60", "60 mm round")]));
     params.push(Param::num("base_height", "Base height", 3.0, 1.0, 10.0, 0.5).unit("mm").show(json!({"base": ["25", "28.5", "32", "40", "50", "60"]})));
     vec![Maker::new("figure", "Figure", "Figures",
@@ -175,10 +186,7 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         parts.push((p.name, colour(p.slot), p.positions.iter().map(place).collect(), p.triangles));
     }
     let disc = base.map(|d| base_disc(d / 2.0, v.f("base_height")));
-    // a dressed figure's parts pass through themselves and each other in every way clothes,
-    // hair and gear can: each is rebuilt from what it encloses on a grid as fine as the print
-    // needs (see voxel); the bare body is merged exactly, as it can be
-    let grid = (build.height * k / GRID_STEPS).clamp(0.02, 0.5);
+    // the bare body is merged exactly, as it can be
     if plain && (v.s("parts") == "one" || disc.is_none()) {
         let (mut verts, mut tris) = (Vec::new(), Vec::new());
         for (_, _, pv, pt) in parts.into_iter().chain(disc.map(|(bv, bt)| (String::new(), 0, bv, bt))) {
@@ -189,57 +197,54 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         let (rv, rt) = solid(&verts, &tris).map_err(|left| format!("the figure could not be made into one solid ({left} triangles still cross or touch)"))?;
         return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
     }
-    let one = v.s("parts") == "one";
-    // each part on its own thread: they are made apart
-    let made: Vec<Result<Solid, String>> = std::thread::scope(|scope| {
-        let jobs: Vec<_> = parts.into_iter().enumerate().map(|(i, (name, rgb, pv, pt))| scope.spawn(move || {
-            let (rv, rt) = if plain && i == 0 {
-                solid(&pv, &pt).map_err(|left| format!("the figure could not be made into one solid ({left} triangles still cross or touch)"))?
-            } else {
-                crate::voxel::solid(&pv, &pt, grid)
-            };
-            if rt.is_empty() {
-                return Err(format!("{name} came out empty: too thin for the print at this scale?"));
-            }
-            Ok(Solid::new(rv, rt, &name).colored(rgb))
-        })).collect();
-        jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| Err("a part could not be made".into()))).collect()
-    });
-    let mut out = made.into_iter().collect::<Result<Vec<_>, _>>()?;
+    if plain {
+        let (_, _, pv, pt) = parts.pop().ok_or("no figure")?;
+        let (rv, rt) = solid(&pv, &pt).map_err(|left| format!("the figure could not be made into one solid ({left} triangles still cross or touch)"))?;
+        let mut out = vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)];
+        if let Some((bv, bt)) = disc {
+            out.push(Solid::new(bv, bt, "Base").colored(BASE_COLOUR));
+        }
+        return Ok(out);
+    }
+    // a dressed figure: on one grid, each part where it is the outermost (the body under its
+    // clothes, the clothes under what is worn and carried over them), so none passes through
+    // another; or everything as one solid
+    let (steps, smooth) = DETAIL.iter().find(|d| d.0 == v.s("detail")).map_or((300.0, 0.35), |d| (d.2, d.3));
+    // and a quarter of the thinnest wall at most, so thin parts (a hood, a cape) span cells enough
+    // to come out smooth
+    let grid = (build.height * k / steps).min(v.f("wall") / 4.0).clamp(0.02, 0.6);
+    if v.s("parts") == "one" {
+        let mut all: Vec<(&[[f64; 3]], &[[u32; 3]])> = Vec::new();
+        if let Some((bv, bt)) = &disc {
+            all.push((bv, bt));
+        }
+        all.extend(parts.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())));
+        // as one, thin parts are held up by what they are joined to: the grid need not follow them
+        let one_grid = (build.height * k / steps).clamp(0.02, 0.6);
+        let (rv, rt) = crate::voxel::layered(&all, one_grid, smooth, true).pop().unwrap_or_default();
+        return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
+    }
+    let surfaces: Vec<(&[[f64; 3]], &[[u32; 3]])> = parts.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())).collect();
+    let made = crate::voxel::layered(&surfaces, grid, smooth, false);
+    let mut out = Vec::new();
+    for ((name, rgb, _, _), (rv, rt)) in parts.iter().zip(made) {
+        // an item wholly covered by others (a beard under a mask) has nothing left to show
+        if !rt.is_empty() {
+            out.push(Solid::new(rv, rt, name).colored(*rgb));
+        }
+    }
+    if out.first().is_none_or(|s| s.name != "Figure") {
+        return Err("the figure came out empty".into());
+    }
     if let Some((bv, bt)) = disc {
         out.push(Solid::new(bv, bt, "Base").colored(BASE_COLOUR));
-    }
-    if one {
-        // the parts, each a valid solid now, merged where they overlap
-        let (mut verts, mut tris) = (Vec::new(), Vec::new());
-        for p in &out {
-            let at = verts.len() as u32;
-            verts.extend(p.v.iter().copied());
-            tris.extend(p.f.iter().map(|t| t.map(|i| i + at)));
-        }
-        let (rv, rt) = union(&verts, &tris, grid * GRID_STEPS / ONE_STEPS);
-        return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
     }
     Ok(out)
 }
 
-/// Valid solids that overlap merged into one: exactly, once; failing that, rebuilt from a grid.
-fn union(verts: &[[f64; 3]], tris: &[[u32; 3]], grid: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
-    let once = repair::Settings { coarse_weld: false, flatten: false, ..repair::Settings::default() };
-    for attempt in 0..=2 {
-        let v: Vec<[f64; 3]> = if attempt == 0 { verts.to_vec() } else { nudged(verts, attempt) };
-        let r = repair::repair_with(&v, tris, &once, true, &mut |_| {}, &|_, _| true);
-        if check::diagnose(&r.vertices, &r.triangles, None).valid() {
-            return (r.vertices, r.triangles);
-        }
-    }
-    crate::voxel::solid(verts, tris, grid)
-}
-
-/// Grid steps over the figure's height when it is rebuilt from a grid: 0.08 mm at 32 mm scale;
-/// as one solid with everything it wears, 0.1 mm.
-const GRID_STEPS: f64 = 420.0;
-const ONE_STEPS: f64 = 330.0;
+/// How fine a dressed figure is rebuilt: (id, label, grid steps over its height, how far
+/// simplifying may move the surface, in grid steps). Smooth: fewer, larger facets, softer shapes.
+const DETAIL: &[(&str, &str, f64, f64)] = &[("fine", "Fine", 420.0, 0.25), ("normal", "Normal", 300.0, 0.35), ("smooth", "Smooth", 200.0, 0.5)];
 
 /// A surface that may pass through itself merged into a valid solid. Posing leaves parts passing
 /// through each other (and the feet through the base); where surfaces meet at a shallow angle
@@ -398,6 +403,39 @@ mod dressed {
 {}", bad.len(), bad.join("
 "));
         assert!(bad.is_empty());
+    }
+
+    /// The maker's parts for MINI (key=value,...) as STL files in MINI_OUT, one per part.
+    #[test]
+    #[ignore]
+    fn dump_parts() {
+        let spec = std::env::var("MINI").unwrap_or_default();
+        let dir = std::path::PathBuf::from(std::env::var("MINI_OUT").expect("MINI_OUT"));
+        let _ = std::fs::create_dir_all(&dir);
+        for f in std::fs::read_dir(&dir).unwrap().flatten() {
+            let _ = std::fs::remove_file(f.path());
+        }
+        let pairs: Vec<(String, String)> = spec.split(',').filter(|s| !s.is_empty()).map(|kv| { let (k, v) = kv.split_once('=').unwrap(); (k.to_string(), v.to_string()) }).collect();
+        let v: serde_json::Map<String, serde_json::Value> = pairs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+        let t0 = std::time::Instant::now();
+        let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
+        eprintln!("{:.1} s", t0.elapsed().as_secs_f64());
+        for (i, p) in parts.iter().enumerate() {
+            let d = check::diagnose(&p.v, &p.f, None);
+            eprintln!("{} {} triangles, {} shells, valid {}", p.name, p.f.len(), d.shells, d.valid());
+            let mut b = vec![0u8; 80];
+            b.extend((p.f.len() as u32).to_le_bytes());
+            for t in &p.f {
+                b.extend([0u8; 12]);
+                for &k in t {
+                    for c in p.v[k as usize] {
+                        b.extend((c as f32).to_le_bytes());
+                    }
+                }
+                b.extend([0u8; 2]);
+            }
+            std::fs::write(dir.join(format!("{i:02}_{:06x}.stl", p.color.unwrap_or(0))), b).unwrap();
+        }
     }
 
     /// How long each part's repair takes (`MINI=top=tshirt,legs=jeans cargo test --release -p

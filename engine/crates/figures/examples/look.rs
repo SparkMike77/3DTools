@@ -78,8 +78,34 @@ fn main() {
                 let (w, h) = v.split_once('x').unwrap();
                 size = (w.parse().unwrap(), h.parse().unwrap());
             }
+            "parts" => {}
             _ => b.wear.push((Slot::from_id(k).unwrap_or_else(|| panic!("no slot {k}")), v.to_string())),
         }
+    }
+    // parts=DIR: render the STL files there instead (named NN_RRGGBB.stl: Z up, mm, facing -Y)
+    if let Some(dir) = args.iter().find_map(|a| a.strip_prefix("parts=")) {
+        let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "stl")).collect();
+        files.sort();
+        let mut meshes: Vec<(Vec<V3>, Vec<[u32; 3]>, [u8; 3])> = Vec::new();
+        for f in files {
+            let data = std::fs::read(&f).unwrap();
+            let rgb = u32::from_str_radix(f.file_stem().unwrap().to_str().unwrap().split('_').nth(1).unwrap_or("c0c0c0"), 16).unwrap_or(0xc0c0c0);
+            let n = u32::from_le_bytes(data[80..84].try_into().unwrap()) as usize;
+            let mut v = Vec::new();
+            let mut t = Vec::new();
+            for i in 0..n {
+                for c in 0..3 {
+                    let o = 84 + i * 50 + 12 + c * 12;
+                    let p: [f32; 3] = std::array::from_fn(|k| f32::from_le_bytes(data[o + 4 * k..o + 4 * k + 4].try_into().unwrap()));
+                    v.push([p[0] as f64, p[2] as f64, -p[1] as f64]);
+                }
+                t.push([3 * i as u32, 3 * i as u32 + 1, 3 * i as u32 + 2]);
+            }
+            meshes.push((v, t, [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8]));
+        }
+        let refs: Vec<(&[V3], &[[u32; 3]], [u8; 3])> = meshes.iter().map(|(v, t, c)| (v.as_slice(), t.as_slice(), *c)).collect();
+        render(out, size, &refs, focus.as_deref(), None);
+        return;
     }
     let t0 = std::time::Instant::now();
     let f = figures::figure(&b).unwrap_or_else(|e| panic!("{e}"));
@@ -90,6 +116,10 @@ fn main() {
         eprintln!("  {:?} {}: {} triangles", p.slot, p.name, p.triangles.len());
         meshes.push((&p.positions, &p.triangles, c));
     }
+    render(out, size, &meshes, focus.as_deref(), Some(f.positions.iter().map(|p| p[1]).fold(f64::MIN, f64::max)));
+}
+
+fn render(out: &str, size: (usize, usize), meshes: &[(&[V3], &[[u32; 3]], [u8; 3])], focus: Option<&str>, body_top: Option<f64>) {
     let (w, h) = size;
     let views = [0.0f64, 35.0, 90.0, 180.0];
     let tile = w / views.len();
@@ -98,9 +128,9 @@ fn main() {
     let all: Vec<V3> = meshes.iter().flat_map(|m| m.0.iter().copied()).collect();
     let (lo, hi) = all.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
     // focus=head: the top of the body (head and what is on it); focus=hands: the waist up
-    let (lo, hi) = match focus.as_deref() {
+    let (lo, hi) = match focus {
         Some(part) => {
-            let body_hi = f.positions.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+            let body_hi = body_top.unwrap_or_else(|| meshes[0].0.iter().map(|p| p[1]).fold(f64::MIN, f64::max));
             let cut = if part == "head" { body_hi * 0.82 } else { body_hi * 0.35 };
             let sel: Vec<V3> = all.iter().filter(|p| p[1] >= cut && p[1] <= body_hi * 1.25).copied().collect();
             sel.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))))
@@ -115,7 +145,7 @@ fn main() {
     for (vi, yaw) in views.iter().enumerate() {
         let (s, c) = yaw.to_radians().sin_cos();
         let mut zb = vec![f64::MAX; tile * h];
-        for (pos, tris, col) in &meshes {
+        for (pos, tris, col) in meshes {
             for t in tris.iter() {
                 let p: Vec<V3> = t.iter().map(|&i| {
                     let q = pos[i as usize];

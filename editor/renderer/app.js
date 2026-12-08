@@ -1485,6 +1485,27 @@ function makerField(p, value) {
     return l;
   };
   const title = p.label + (p.unit && p.unit !== 'M' ? ` (${p.unit})` : '');
+  if ((p.kind === 'number' || p.kind === 'int') && p.widget === 'slider') {
+    // a slider with its number beside it, the two kept together
+    const row = label(title);
+    row.classList.add('slider');
+    const range = document.createElement('input');
+    range.type = 'range';
+    const input = document.createElement('input');
+    input.type = 'number';
+    for (const el of [range, input]) {
+      if (p.min != null) el.min = p.min;
+      if (p.max != null) el.max = p.max;
+      el.step = p.step ?? (p.kind === 'int' ? 1 : 'any');
+      el.value = value;
+    }
+    range.addEventListener('input', () => { input.value = range.value; });
+    range.addEventListener('change', () => input.dispatchEvent(new Event('change')));
+    input.addEventListener('input', () => { range.value = input.value; });
+    row.append(range, input);
+    const get = () => (p.kind === 'int' ? parseInt(input.value, 10) : parseFloat(input.value));
+    return { row, get, set: (v) => { input.value = v; range.value = v; }, input };
+  }
   if (p.kind === 'number' || p.kind === 'int') {
     const row = label(p.unit === 'M' ? `${p.label} (M)` : title);
     const input = document.createElement('input');
@@ -1506,7 +1527,7 @@ function makerField(p, value) {
     row.append(input, document.createTextNode(` ${p.label}`));
     return { row, get: () => input.checked, set: (v) => { input.checked = !!v; }, input };
   }
-  if (p.kind === 'choice' && p.choices.length <= 4) {
+  if (p.kind === 'choice' && p.choices.length <= 4 && p.widget !== 'dropdown') {
     const row = document.createElement('div');
     const head = document.createElement('div');
     head.className = 'muted small';
@@ -1519,7 +1540,7 @@ function makerField(p, value) {
       b.type = 'button';
       b.textContent = text;
       b.dataset.choice = v;
-      b.addEventListener('click', (e) => { e.stopPropagation(); set(v); refreshMakerVisibility(); });
+      b.addEventListener('click', (e) => { e.stopPropagation(); set(v); refreshMakerVisibility(); makerChanged(); });
       return b;
     });
     const set = (v) => { current = v; buttons.forEach((b) => b.classList.toggle('on', b.dataset.choice === String(v))); };
@@ -1564,6 +1585,7 @@ function makerField(p, value) {
       if (p.kind === 'image' && /\.svg$/i.test(chosen)) { fail(new Error('Pick a picture (PNG, JPG…); for an SVG, bring it in as a 2D shape and select it')); return; }
       path = chosen;
       show();
+      makerChanged();
     });
     row.append(b, name);
     show();
@@ -1584,11 +1606,40 @@ function buildMakerForm(m, values) {
   makers.controls = new Map();
   const box = $('#mk-fields');
   box.replaceChildren();
+  // Auto-update: every change remakes the part at once (or adds it, the first time).
+  const auto = document.createElement('label');
+  auto.className = 'check mk-auto';
+  auto.title = 'Remake it as soon as any setting changes';
+  const autoBox = document.createElement('input');
+  autoBox.type = 'checkbox';
+  try { autoBox.checked = localStorage.getItem(`maker-auto:${m.id}`) === '1'; } catch { /* not remembered */ }
+  autoBox.addEventListener('change', () => {
+    try { localStorage.setItem(`maker-auto:${m.id}`, autoBox.checked ? '1' : '0'); } catch { /* not remembered */ }
+    if (autoBox.checked) makerChanged();
+  });
+  auto.append(autoBox, document.createTextNode(' Auto-update'));
+  box.append(auto);
+  makers.auto = autoBox;
+  // Settings in a section go in a collapsible block, closed to start with.
+  const sections = new Map();
   for (const p of m.params) {
     const c = makerField(p, values[p.key] ?? p.default);
     makers.controls.set(p.key, { ...c, param: p });
-    box.append(c.row);
-    c.input?.addEventListener('change', refreshMakerVisibility);
+    if (p.section) {
+      if (!sections.has(p.section)) {
+        const d = document.createElement('details');
+        d.className = 'mk-section';
+        const sum = document.createElement('summary');
+        sum.textContent = p.section;
+        d.append(sum);
+        sections.set(p.section, d);
+        box.append(d);
+      }
+      sections.get(p.section).append(c.row);
+    } else {
+      box.append(c.row);
+    }
+    c.input?.addEventListener('change', () => { refreshMakerVisibility(); makerChanged(); });
     c.input?.addEventListener('input', refreshMakerVisibility);
     c.input?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || c.input.tagName !== 'TEXTAREA')) { e.preventDefault(); applyGenerator(); }
@@ -1616,6 +1667,25 @@ function buildMakerForm(m, values) {
     });
   }
   refreshMakerVisibility();
+}
+
+/** A maker setting changed: with Auto-update on, remake it soon (once the changes stop for a
+ * moment; one more time after a remake already under way). */
+function makerChanged() {
+  if (!makers.auto?.checked || gen.kind !== 'maker') return;
+  clearTimeout(makers.autoTimer);
+  makers.autoTimer = setTimeout(async () => {
+    if (makers.autoBusy) { makers.autoAgain = true; return; }
+    makers.autoBusy = true;
+    try {
+      do {
+        makers.autoAgain = false;
+        await applyMaker();
+      } while (makers.autoAgain);
+    } finally {
+      makers.autoBusy = false;
+    }
+  }, 350);
 }
 
 function refreshMakerVisibility() {
