@@ -63,6 +63,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         body_tris.extend(tris.iter().map(|tr| tr.map(|i| i + at)));
     }
 
+    let mut outs: Vec<Vec<V3>> = Vec::new();
     let mut posed_collider = Collider::new(0.03);
     posed_collider.add(body, body_tris, &|_| true);
     let mut order: Vec<&(Slot, String)> = b.wear.iter().collect();
@@ -107,9 +108,20 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
         // smoothed (pushing and posing leave creases and jags, between the legs most), then out
         // of the body again
-        wear::smooth(&mut v, &tris, 3);
+        wear::smooth(&mut v, &tris, 6);
         wear::push_out(&mut v, &tris, &posed_collider, clearance(slot) * 0.75, &out);
+        // facing out from the body (some models come with their faces turned in): by a vote of
+        // its vertices' normals against their way out from their bones
+        let normals = wear::normals(&v, &tris);
+        let vote: f64 = normals.iter().zip(&out).map(|(n, o)| crate::math::dot(*n, *o)).sum();
+        let mut tris = tris;
+        if vote < 0.0 {
+            for tr in &mut tris {
+                tr.swap(1, 2);
+            }
+        }
         posed_collider.add(&v, &tris, &|_| true);
+        outs.push(out);
         parts.push(Part { slot, name: label, positions: v, triangles: tris });
     }
     // what each item covers tucked under it: the body under all of them (moved in, it can fold
@@ -127,9 +139,16 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         let facing = wear::normals(&under[i].positions, &under[i].triangles);
         wear::tuck(&mut under[i].positions, &facing, &covers, 0.003);
     }
-    for p in &mut parts {
-        wear::thicken(&mut p.positions, &mut p.triangles, &mut Vec::new(), depth);
-        wear::cap(&mut p.positions, &mut p.triangles);
+    for (p, out) in parts.iter_mut().zip(&outs) {
+        if wear::rim(&p.triangles).is_empty() {
+            // closed, but maybe a shell too thin to print (a hood): a copy of it with what faces
+            // away from the body moved in by the least wall, kept with it (together they enclose
+            // the thicker shell)
+            wear::thicken_closed(&mut p.positions, &mut p.triangles, out, depth);
+        } else {
+            wear::thicken(&mut p.positions, &mut p.triangles, &mut Vec::new(), depth);
+            wear::cap(&mut p.positions, &mut p.triangles);
+        }
     }
 
     // carried: rigid, at the character's own size (k metres of it to the model's metre)

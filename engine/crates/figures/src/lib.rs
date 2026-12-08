@@ -102,13 +102,16 @@ pub struct Build {
     /// The least thickness (metres, at the character's size) an open shell (a sleeve, a hat's
     /// brim, a cape) is made solid with.
     pub thickness: f64,
+    /// Steps of Loop subdivision rounding the body (and one, what it wears; 0: the models' own
+    /// facets).
+    pub smoothing: usize,
 }
 
 impl Default for Build {
     fn default() -> Self {
         Build {
             body: Body::Male, height: 1.75, weight: 75.0, muscle: 0.5, shoulders: 1.0, hips: 1.0, head: 1.0, hands: 1.0,
-            pose: Pose::Standing { arms_down: 75.0 }, wear: Vec::new(), head_swap: HeadSwap::Own, thickness: 0.01,
+            pose: Pose::Standing { arms_down: 75.0 }, wear: Vec::new(), head_swap: HeadSwap::Own, thickness: 0.01, smoothing: 0,
         }
     }
 }
@@ -669,6 +672,21 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
         let (x0, x1, z0, z1) = positions.iter().fold((f64::MAX, f64::MIN, f64::MAX, f64::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0]), a.2.min(p[2]), a.3.max(p[2])));
         [(x0 + x1) / 2.0, 0.0, (z0 + z1) / 2.0]
     };
+    // rounded: the body as one surface (the copies of a vertex along texture seams as the first),
+    // and what it wears, subdivided (carried things keep their crisp shapes)
+    if b.smoothing > 0 {
+        let welded: Vec<[u32; 3]> = triangles.iter().map(|tr| tr.map(|i| t.same.get(i as usize).copied().unwrap_or(i))).collect();
+        let (mut v, mut tr) = (positions.clone(), welded);
+        for _ in 0..b.smoothing {
+            (v, tr) = wear::loop_subdivide(&v, &tr);
+        }
+        (positions, triangles) = (v, tr);
+        // not belts and packs: subdividing rounds a strap's or a box's edges in to a thread
+        for part in parts.iter_mut().filter(|p| p.slot.layer() < 7 && !matches!(p.slot, Slot::Belt | Slot::Back)) {
+            (part.positions, part.triangles) = wear::loop_subdivide(&part.positions, &part.triangles);
+        }
+
+    }
     let place = |p: &mut V3| *p = [(p[0] - centre[0]) * k, (p[1] - lo) * k, (p[2] - centre[2]) * k];
     positions.iter_mut().for_each(place);
     for part in &mut parts {

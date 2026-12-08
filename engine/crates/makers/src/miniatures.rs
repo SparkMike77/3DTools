@@ -174,6 +174,8 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         head_swap,
         // the least wall, at the character's size
         thickness: v.f("wall") / k,
+        // the models' facets rounded off
+        smoothing: 1,
     };
     let plain = build.wear.is_empty() && matches!(build.head_swap, HeadSwap::Own);
     let f = figures::figure(&build)?;
@@ -244,7 +246,7 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
 
 /// How fine a dressed figure is rebuilt: (id, label, grid steps over its height, how far
 /// simplifying may move the surface, in grid steps). Smooth: fewer, larger facets, softer shapes.
-const DETAIL: &[(&str, &str, f64, f64)] = &[("fine", "Fine", 420.0, 0.25), ("normal", "Normal", 300.0, 0.35), ("smooth", "Smooth", 200.0, 0.5)];
+const DETAIL: &[(&str, &str, f64, f64)] = &[("fine", "Fine", 420.0, 0.15), ("normal", "Normal", 320.0, 0.2), ("smooth", "Smooth", 220.0, 0.35)];
 
 /// A surface that may pass through itself merged into a valid solid. Posing leaves parts passing
 /// through each other (and the feet through the base); where surfaces meet at a shallow angle

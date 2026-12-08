@@ -753,6 +753,66 @@ fn blend(a: &[(u16, f64); 4], b: &[(u16, f64); 4]) -> [(u16, f64); 4] {
     std::array::from_fn(|k| w.get(k).copied().unwrap_or((0, 0.0)))
 }
 
+/// One step of Loop subdivision: every triangle split in four, the new edge points and the old
+/// corners moved by Loop's weights, so a faceted surface rounds toward a smooth one (an organic
+/// body rather than flat facets). Edges with one triangle (a rim) or more than two keep to
+/// themselves (rim rules), so open edges and seams stay where they are.
+pub(crate) fn loop_subdivide(v: &[V3], t: &[[u32; 3]]) -> (Vec<V3>, Vec<[u32; 3]>) {
+    // per edge: its triangles' opposite corners
+    let mut opposite: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    for tr in t {
+        for k in 0..3 {
+            let (a, b, c) = (tr[k], tr[(k + 1) % 3], tr[(k + 2) % 3]);
+            opposite.entry((a.min(b), a.max(b))).or_default().push(c);
+        }
+    }
+    // per vertex: its neighbours, and whether it is on a rim (and its rim neighbours)
+    let mut near: Vec<Vec<u32>> = vec![Vec::new(); v.len()];
+    let mut rim_near: Vec<Vec<u32>> = vec![Vec::new(); v.len()];
+    for (&(a, b), opp) in &opposite {
+        near[a as usize].push(b);
+        near[b as usize].push(a);
+        if opp.len() != 2 {
+            rim_near[a as usize].push(b);
+            rim_near[b as usize].push(a);
+        }
+    }
+    let mut out: Vec<V3> = v.iter().enumerate().map(|(i, &p)| {
+        if !rim_near[i].is_empty() {
+            if rim_near[i].len() == 2 {
+                let (a, b) = (v[rim_near[i][0] as usize], v[rim_near[i][1] as usize]);
+                return add(scale(p, 0.75), scale(add(a, b), 0.125));
+            }
+            return p;
+        }
+        let n = near[i].len() as f64;
+        if n < 3.0 {
+            return p;
+        }
+        let beta = if n == 3.0 { 3.0 / 16.0 } else { 3.0 / (8.0 * n) };
+        let sum = near[i].iter().fold([0.0; 3], |s, &j| add(s, v[j as usize]));
+        add(scale(p, 1.0 - n * beta), scale(sum, beta))
+    }).collect();
+    let mut mid: HashMap<(u32, u32), u32> = HashMap::new();
+    for (&(a, b), opp) in &opposite {
+        let (pa, pb) = (v[a as usize], v[b as usize]);
+        let p = if opp.len() == 2 {
+            add(scale(add(pa, pb), 0.375), scale(add(v[opp[0] as usize], v[opp[1] as usize]), 0.125))
+        } else {
+            scale(add(pa, pb), 0.5)
+        };
+        mid.insert((a, b), out.len() as u32);
+        out.push(p);
+    }
+    let m = |a: u32, b: u32| mid[&(a.min(b), a.max(b))];
+    let mut tris = Vec::with_capacity(t.len() * 4);
+    for &[a, b, c] in t {
+        let (ab, bc, ca) = (m(a, b), m(b, c), m(c, a));
+        tris.extend([[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]);
+    }
+    (out, tris)
+}
+
 /// A surface smoothed without shrinking it (Taubin's lambda-mu): each round each vertex moves
 /// halfway to the middle of its neighbours, then a little back the other way. Takes out the
 /// creases and jags pushing and posing leave (between the legs above all).
@@ -876,6 +936,23 @@ pub(crate) fn thicken(v: &mut Vec<V3>, t: &mut Vec<[u32; 3]>, skin: &mut Vec<[(u
         // the rim edge a->b belongs to a triangle on the left: the wall goes b, a, a', b'
         t.push([b, a, a + base]);
         t.push([b, a + base, b + base]);
+    }
+}
+
+/// A closed surface given a second, inner skin: a copy of it with every vertex that faces away
+/// from the body (its normal along its way out, `out`) moved `depth` in, the others left; the
+/// two together enclose the shell made at least `depth` thick inward (a thin closed hood, say).
+pub(crate) fn thicken_closed(v: &mut Vec<V3>, t: &mut Vec<[u32; 3]>, out: &[V3], depth: f64) {
+    let n = normals(v, t);
+    let base = v.len() as u32;
+    for i in 0..base as usize {
+        let facing = out.get(i).map_or(1.0, |o| dot(n[i], *o));
+        v.push(if facing > 0.0 { sub(v[i], scale(n[i], depth)) } else { v[i] });
+    }
+    let count = t.len();
+    for k in 0..count {
+        let tr = t[k];
+        t.push(tr.map(|i| i + base));
     }
 }
 
