@@ -12,13 +12,13 @@ poses.bin holds moments (every 5 %) of the animations of the "Universal Animatio
 "Universal Animation Library 2" by Quaternius, also CC0 1.0, made by extract_poses.py from their
 UAL1_Standard.glb and UAL2_Standard.glb.
 
-wear.bin holds the hood, belts, crowns, packs and props and the modular characters' pieces, also
+wear.bin holds the belts, packs and props and the modular characters' pieces, also
 by Quaternius and CC0 1.0, made by extract_wear.py from his "Modular Character Outfits - Fantasy"
 (standard), "Ultimate Modular Men", "Ultimate Modular Women", "Ultimate RPG Items Pack",
 "Ultimate Gun Pack", "Survival Pack" and "Sci-Fi Essentials Kit" (standard): meshes, rigs and skin
-weights only, welded and quantized; no textures or materials. Its crowns (from the "Ultimate RPG
-Items Pack") are fitted to an outfit's rig there. The base bodies' clothes, hair and beards are not
-from any pack: they are grown from the bodies themselves (figures/src/grown.rs).
+weights only, welded and quantized; no textures or materials. The base bodies' clothes, hair,
+beards and hats are not from any pack: they are grown from the bodies themselves or made round
+their heads (figures/src/grown.rs, hats.rs).
 
 models.bin holds the Models menu's mechs, drones, turrets, aliens and creatures, also by Quaternius
 and CC0 1.0, made by extract_models.py from his "Animated Mech Pack", "Cyberpunk Game Kit",

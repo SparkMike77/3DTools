@@ -240,12 +240,15 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   shoes take the feet's place), so it prints whole and follows any pose; skirts and tails are built on
   the posed figure, hung from the waist straight over whatever lies below (a knee raised tents them)
   and down, as long hair down the back and a long beard down the chest; a ponytail or bun rides on the
-  head. They are the base bodies' only clothes, hair and beards. Then from Quaternius's CC0 packs: a
-  hood or a crown and a belt worn over; the modular man and woman are made of their own head, top, legs
+  head. They are the base bodies' only clothes, hair and beards. Hats are made the same way: a hood
+  grown from the head and shoulders (long hair tucked in), and a crown, a flat-topped great helm, a
+  round-topped knight's helm, a ball cap, a fedora and a top hat built up round the head's own outline
+  (as far in as the head lets a hat slide down) as closed solids fixed to the head. Then from
+  Quaternius's CC0 packs: a belt worn over; the modular man and woman are made of their own head, top, legs
   and feet pieces, mixed freely. Every body takes a pack, cape or wings, something on each hip and in
   each hand (the hand curls into a loose grip round it, the same in every pose). Items are moved from the skeleton they were made
   on onto the body's (bone by bone; hats, hair and shoes by the box the head or foot fills), reshaped
-  with it and posed with it (hair under a hood is brought in under it, as the head is); worn-over ones are pushed out from their bones and made solid where they
+  with it and posed with it; worn-over ones are pushed out from their bones and made solid where they
   are open shells; carried ones ride on the hand, hip or back. The male and female head can be
   another (a modular man's, or a head scan: sized to the head, cut at the neck). Each
   item comes out as its own part in its own colour, or everything as one solid. A bare figure is

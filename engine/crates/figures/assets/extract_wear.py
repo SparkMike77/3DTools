@@ -1,9 +1,9 @@
-"""Make wear.bin in this folder: the clothes, hair, hats and gear a figure can wear or hold, from
+"""Make wear.bin in this folder: the belts, packs and gear a figure can wear or hold, from
 Quaternius's CC0 packs (all public domain: see LICENSE.txt):
 
     python extract_wear.py <folder holding the packs as downloaded>
 
-Read from it: "Modular Character Outfits - Fantasy[Standard]" (the hood, belts and the rigs),
+Read from it: "Modular Character Outfits - Fantasy[Standard]" (belts and the rigs),
 "Ultimate Modular Men- Feb 2022-2026", "Ultimate Modular Women - April 2022-2026",
 "Ultimate RPG Items Pack - Aug 2019-2026", "Ultimate Gun Pack - July 2019-2026",
 "Survival Pack - Sept 2020-2026", "Sci-Fi Essentials Kit[Standard]", and body_male.glb and
@@ -145,10 +145,10 @@ M = lambda name, piece, mats=not_skin: ('modular_men', f'{MEN}/{name}.gltf', end
 W = lambda name, piece, mats=not_skin: ('modular_women', f'{WOMEN}/{name}.gltf', ends(*piece.split('|')), mats)
 
 WORN = [
-    # (the base characters' outfits, pauldrons, hair and beards are no longer taken: clothes, hair
-    # and beards are grown from the body, see figures/src/grown.rs)
+    # (the base characters' outfits, pauldrons, hair, beards, hood and the RPG pack's crowns are no
+    # longer taken: clothes, hair, beards and hats are grown from the body or made round the head,
+    # see figures/src/grown.rs and hats.rs)
     # worn over the body
-    ('hood', 'Ranger hood', 'hat', {'m': [F('Male_Ranger_Head_Hood')], 'f': [F('Female_Ranger_Head_Hood')]}),
     ('ranger_belt', 'Ranger belts', 'belt', {'m': [F('Male_Ranger_Body', nodes=ends('Belt_1', 'Belt_2'))], 'f': [F('Female_Ranger_Body', nodes=ends('Belt_1', 'Belt_2'))]}),
     # the modular characters' own pack: worn over the body (its back)
     ('adventurer_pack', 'Adventurer backpack', 'back', {'': [M('Adventurer', 'Backpack', lambda m: True)]}),
@@ -211,10 +211,6 @@ HELD = [
     ('mug', 'Mug', f'{SCIFI}/Prop_Mug.obj', '+y', '-x', (0.095, 0.09, 0), 0.12),
     ('grenade', 'Grenade', f'{SCIFI}/Prop_Grenade.obj', '+y', '-x', (0, 0, 0), 0.12),
 ]
-
-# rigid props worn on the body, fitted to a rig here and skinned to it (kind 0, like the clothes):
-# crowns on the head (wholly on the head bone, sized and set by the head box). (id, label, file)
-CROWNS = [('crown', 'Crown', f'{RPG}/Crown.obj'), ('crown_jewelled', 'Crown, jewelled', f'{RPG}/Crown2.obj')]
 
 # on a hip: (id, label, file, outward, up, real length (m) of the longest side)
 HIP = [
@@ -429,38 +425,6 @@ def rigs(root, here):
     return out
 
 
-def worn_props(root, rig_list, rig_index):
-    """The crowns as worn items: placed on a rig, skinned to it."""
-    out = []
-    # crowns: on the base female rig's head, any body (the head box moves them onto the wearer's)
-    rig = 'ubc_female'
-    _, joints, head, _ = rig_list[rig_index[rig]]
-    head_bone = [n for n, _ in joints].index('Head')
-    (hlo, hhi) = head
-    width = hhi[0] - hlo[0]
-    for wid, label, path in CROWNS:
-        vs, fs = read_obj(root / path)
-        lo, hi = box(vs)
-        # as wide as the head and a little more, its band's foot a third of the way down from the crown
-        k = width * CROWN_WIDTH / (hi[0] - lo[0])
-        cx, cz = (hlo[0] + hhi[0]) / 2, (hlo[2] + hhi[2]) / 2 + CROWN_BACK * (hhi[2] - hlo[2])
-        y0 = hhi[1] - CROWN_DOWN * (hhi[1] - hlo[1])
-        vs = [((p[0] - (lo[0] + hi[0]) / 2) * k + cx, (p[1] - lo[1]) * k + y0, (p[2] - (lo[2] + hi[2]) / 2) * k + cz) for p in vs]
-        skin = [((head_bone, 0, 0, 0), (1.0, 0.0, 0.0, 0.0))] * len(vs)
-        vs, fs, skin = weld(vs, fs, skin)
-        out.append((wid, label, 'hat', '', 0, rig_index[rig], vs, fs, skin, len(fs)))
-    return out
-
-
-# how a crown sits: its width against the head's, how far down from the top of the head its band's
-# foot is (of the head box's height), how far back it is set (of its depth)
-CROWN_WIDTH = 1.05
-CROWN_DOWN = 0.3
-CROWN_BACK = 0.0
-# an armour's room over the tunic's torso (x, y, z) and how far it is moved (of the torso's size)
-# how many of the tunic's points around each of an armour's its skin is taken from
-
-
 def write(root, here):
     rig_list = rigs(root, here)
     rig_index = {r[0]: i for i, r in enumerate(rig_list)}
@@ -495,7 +459,6 @@ def write(root, here):
             vs, fs, skin, split = weld(vs, fs, skin, tags)
             kind = 2 if slot in ('top', 'legs', 'feet') else 0
             items.append((wid, label, slot, variant, kind, rig_index[rig], vs, fs, skin, split))
-    items += worn_props(root, rig_list, rig_index)
     for variant, folder, chars, rig in (('m', MEN, MEN_CHARACTERS, 'modular_men'), ('f', WOMEN, WOMEN_CHARACTERS, 'modular_women')):
         canon = [n for n, _ in rig_list[rig_index[rig]][1]]
         for file, label in chars:

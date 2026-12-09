@@ -69,8 +69,9 @@ const TOPICS = [
           stood out from it as a closed layer, with a raised band at its cuffs and hems and a sole under footwear (hair
           and beards thin out to their edge); skirts, a tunic's, coat's or robe's tails hang straight down from the waist
           round the legs, wherever the pose puts them, long hair down the back and a long beard down the chest. They fit
-          the male and female bodies and the mannequins, which also take a <b>hood</b> or a <b>crown</b> and a
-          <b>belt</b>. The <b>modular</b> man and woman are built from their own <b>head</b>, <b>top</b>, <b>legs</b> and
+          the male and female bodies and the mannequins, which also take a <b>hat</b>: a hood grown over the head and
+          shoulders (long hair tucked in), or a crown, a flat-topped great helm, a round-topped knight's helm, a ball cap,
+          a fedora or a top hat, each built up round the head's own outline as one closed solid; and a <b>belt</b>. The <b>modular</b> man and woman are built from their own <b>head</b>, <b>top</b>, <b>legs</b> and
           <b>feet</b> pieces (a witch, a king, a space suit…, the head with its hat or hair on), mixed as you like. Every body
           takes a <b>pack, cape or wings</b> on the back, something hung on <b>each hip</b> (a pouch, a knife, a holstered
           pistol…) and something held in <b>each hand</b> (swords, axes, a bow, darts, guns, a torch, books, a chalice, crystals, a skull, a pan, a mug, a grenade…), the hand curling
@@ -186,8 +187,8 @@ const TOPICS = [
       <ul>
         <li><b>Figures</b>: the bodies of the Models menu's figures are <a href="https://quaternius.com">Quaternius</a>'s
           "Universal Base Characters" (male and female) and the mannequins of his "Universal Animation Library" 1 and 2;
-          the poses are moments of the animations of his Universal Animation Library 1 and 2; the hood, belts, hats and
-          gear (and crowns) are from his "Modular Character Outfits - Fantasy", "Ultimate Modular Men", "Ultimate Modular Women",
+          the poses are moments of the animations of his Universal Animation Library 1 and 2; the belts and
+          gear are from his "Modular Character Outfits - Fantasy", "Ultimate Modular Men", "Ultimate Modular Women",
           "Ultimate RPG Items", "Ultimate Gun Pack", "Survival Pack" and "Sci-Fi
           Essentials Kit"; the models are from his "Animated Mech Pack", "Cyberpunk Game Kit", "Modular SciFi MegaKit"
           and "Sci-Fi Essentials Kit"; all CC0 (public domain); reshaped, fitted and posed by 3DTools.</li>

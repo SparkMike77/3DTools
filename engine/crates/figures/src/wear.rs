@@ -1,4 +1,4 @@
-//! What a figure wears and carries: a hood, crowns, belts, packs and props from Quaternius's CC0
+//! What a figure wears and carries: belts, a pack and props from Quaternius's CC0
 //! packs (assets/wear.bin, made by assets/extract_wear.py), the modular characters' pieces, and a
 //! few made here (a cape, wings, a plain belt, a holster). The base bodies' clothes, hair and
 //! beards are grown from the body itself instead (see [`crate::grown`]).
@@ -66,7 +66,7 @@ impl Slot {
             Slot::Coat => "Jacket / coat / robe",
             Slot::Legs => "Trousers / skirt",
             Slot::Feet => "Shoes / boots",
-            Slot::Hat => "Hat / hood / mask",
+            Slot::Hat => "Hat / hood / helm",
             Slot::Hair => "Hair",
             Slot::Beard => "Beard",
             Slot::Back => "Back",
@@ -948,7 +948,7 @@ pub(crate) fn thicken(v: &mut Vec<V3>, t: &mut Vec<[u32; 3]>, skin: &mut Vec<[(u
 
 /// A closed surface given a second, inner skin: a copy of it with every vertex that faces away
 /// from the body (its normal along its way out, `out`) moved `depth` in, the others left; the
-/// two together enclose the shell made at least `depth` thick inward (a thin closed hood, say).
+/// two together enclose the shell made at least `depth` thick inward.
 pub(crate) fn thicken_closed(v: &mut Vec<V3>, t: &mut Vec<[u32; 3]>, out: &[V3], depth: f64) {
     let n = normals(v, t);
     let base = v.len() as u32;

@@ -1,19 +1,15 @@
 //! Putting a figure's items on it (see [`crate::wear`]) and its head in place of the body's own.
 
 use crate::math::{Mat4, V3, add, norm, scale, sub};
-use crate::grown;
+use crate::{grown, hats};
 use crate::wear::{self, Collider, Slot};
 use crate::{Build, Girth, HeadSwap, Part, Template, cross, hand, reshape_points, skin_points};
 
 /// How far each layer stands off what it is pushed out of (metres, rest pose).
-/// How far under a hood the hair is kept (metres of the character).
-const HAIR_UNDER_HOOD: f64 = 0.004;
-
 fn clearance(slot: Slot) -> f64 {
     match slot {
         Slot::Hair | Slot::Beard => 0.002,
         Slot::Coat | Slot::Back => 0.006,
-        Slot::Hat => 0.005,
         _ => 0.004,
     }
 }
@@ -70,6 +66,8 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
     let posed_body = body.clone();
     let swap = !modular && !matches!(b.head_swap, HeadSwap::Own);
     let mut collider = Collider::new(0.03);
+    // the head at rest that a hat is made round: the body's own, or the one in its place
+    let mut head_rest: Vec<V3> = Vec::new();
     if !modular {
         collider.add(shaped, &t.triangles, &|i| !(swap && head_weight(t, &t.skin[i]) >= 0.5));
     }
@@ -89,6 +87,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
             debug_assert_eq!(sk.len() - 1, m as usize);
         }
         collider.add(&v, &tris, &|_| true);
+        head_rest = v.clone();
         let head = skin_points(t, &v, &sk, posed);
         behead(t, body, body_tris);
         let at = body.len() as u32;
@@ -146,9 +145,18 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         let welded: Vec<[u32; 3]> = t.triangles.iter().map(|tr| tr.map(|i| t.same[i as usize])).collect();
         // (hair and beards last, over the clothes; grown from the body's own head, so none on
         // another head in its place: a modular man's comes with its own, a scan with its own)
+        // (a hood too; the hats made round the head go on any head)
         let on_head = |g: &grown::Garment| matches!(g.slot, Slot::Hair | Slot::Beard);
-        let mut order: Vec<&grown::Garment> = b.wear.iter().filter_map(|(s, id)| grown::find(*s, id)).filter(|g| !(swap && on_head(g))).collect();
-        order.sort_by_key(|g| if on_head(g) { 10 } else { g.slot.layer() });
+        let own_head = |g: &grown::Garment| on_head(g) || g.shells.iter().any(|s| s.head.is_some());
+        let mut order: Vec<&grown::Garment> = b.wear.iter().filter_map(|(s, id)| grown::find(*s, id)).filter(|g| !(swap && own_head(g))).collect();
+        // (hats over the hair: what of the hair is inside one is the hat's)
+        order.sort_by_key(|g| match g.slot { Slot::Hat => 11, _ if on_head(g) => 10, _ => g.slot.layer() });
+        // (long hair and what is gathered up tucked into a hood)
+        let hooded = order.iter().any(|g| g.slot == Slot::Hat && g.shells.iter().any(|s| s.head.is_some()));
+        let hair = if swap { 0.0 } else {
+            b.wear.iter().filter_map(|(s, id)| grown::find(*s, id)).filter(|g| g.slot == Slot::Hair)
+                .flat_map(|g| g.shells.iter()).map(|sh| sh.thick).fold(0.0, f64::max).min(0.02)
+        };
         let arm = ["upperarm", "lowerarm", "hand", "index", "middle", "ring", "pinky", "thumb"];
         let bone = |sk: &[(u16, f64); 4]| t.names[sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize].as_str();
         // what hangs goes round the legs, hips, body and head (not the arms: hands at the hips would
@@ -161,6 +169,8 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 uncover(t, body, body_tris, gone);
             }
             for (cut, shell) in grown::cuts(t, g, shaped, &welded)? {
+                // (a hood over the hair on the head)
+                let shell = &grown::Shell { thick: shell.thick + if g.slot == Slot::Hat { hair } else { 0.0 }, ..*shell };
                 let free: Vec<bool> = cut.corners.iter().map(|&(a, _, _)| {
                     let j = t.skin[a as usize].iter().max_by(|x, y| x.1.total_cmp(&y.1)).map_or(0, |x| x.0) as usize;
                     gone.contains(&crate::base_name(&t.names[j]))
@@ -184,11 +194,11 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 parts.push(Part { slot: g.slot, name, positions: v, triangles: tris, fitted: true });
             }
             // long hair down the back: over everything worn
-            if let Some(h) = g.hang {
+            if let Some(h) = g.hang.filter(|_| !hooded) {
                 // hung at rest, over the body at rest, then posed with the head and back
                 let rest_points: Vec<V3> = shaped.iter().zip(&t.skin).filter(|(_, sk)| !arm.iter().any(|a| bone(sk).starts_with(a))).map(|(p, _)| *p).collect();
                 let head: Vec<V3> = shaped.iter().zip(&t.skin).filter(|(_, sk)| bone(sk) == "Head").map(|(p, _)| *p).collect();
-                let under = b.wear.iter().filter_map(|(s, id)| grown::find(*s, id)).filter(|o| !on_head(o))
+                let under = b.wear.iter().filter_map(|(s, id)| grown::find(*s, id)).filter(|o| !on_head(o) && o.slot != Slot::Hat)
                     .flat_map(|o| o.shells.iter()).map(|sh| sh.thick * (1.0 + sh.lip)).fold(0.0, f64::max);
                 let scalp = g.shells.iter().map(|sh| sh.thick).fold(0.0, f64::max);
                 let rest_ground = shaped.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
@@ -223,8 +233,20 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 join(&mut parts, g, v, tris);
             }
             // gathered up: fixed to the head
-            if let Some(k) = g.knot {
+            if let Some(k) = g.knot.filter(|k| !(hooded && matches!(k, grown::Knot::Ponytail | grown::Knot::Bun))) {
                 let (v, tris) = grown::knot(t, k)?;
+                let mv = moved(t, posed, joint(t, "Head")?);
+                join(&mut parts, g, v.iter().map(|p| mv.point(*p)).collect(), tris);
+            }
+            // a hat made round the head, fixed to it
+            if let Some(h) = g.hat {
+                let (points, head_box) = if swap {
+                    (head_rest.clone(), bounds(&head_rest))
+                } else {
+                    (shaped.iter().zip(&t.skin).filter(|(_, sk)| bone(sk) == "Head").map(|(p, _)| *p).collect(), t.head_box)
+                };
+                let head = hats::Head::new(&points, head_box, hair);
+                let (v, tris) = hats::make(h, &head, b.thickness);
                 let mv = moved(t, posed, joint(t, "Head")?);
                 join(&mut parts, g, v.iter().map(|p| mv.point(*p)).collect(), tris);
             }
@@ -315,7 +337,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
             continue;
         }
         if wear::rim(&p.triangles).is_empty() {
-            // closed, but maybe a shell too thin to print (a hood): a copy of it with what faces
+            // closed, but maybe a shell too thin to print: a copy of it with what faces
             // away from the body moved in by the least wall, kept with it (together they enclose
             // the thicker shell)
             wear::thicken_closed(&mut p.positions, &mut p.triangles, out, depth);
@@ -324,38 +346,6 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
             wear::cap(&mut p.positions, &mut p.triangles);
         }
     }
-    // hair under a hood, as the head is: along each way out from the middle of the head, what of
-    // the hair reaches the hood (or pokes out through it) is brought back under it; what hangs
-    // below it or falls over the brow is left
-    if let Some(hat) = parts[first_worn..].iter().find(|p| p.slot == Slot::Hat) {
-        let mut hood = Collider::new(0.02);
-        hood.add(&hat.positions, &hat.triangles, &|_| true);
-        let centre = moved(t, posed, joint(t, "Head")?).point(head_mid(&t.head_box));
-        let under_hood = |points: &mut [V3]| {
-            for q in points {
-                let d = sub(*q, centre);
-                let r = norm(d);
-                if r < 1e-6 {
-                    continue;
-                }
-                let dir = scale(d, 1.0 / r);
-                if let Some((s, _)) = hood.ray(centre, dir, r + 0.05) {
-                    let under = (s - HAIR_UNDER_HOOD).max(0.0);
-                    if r > under {
-                        *q = add(centre, scale(dir, under));
-                    }
-                }
-            }
-        };
-        for p in parts.iter_mut().filter(|p| p.slot == Slot::Hair) {
-            // brought in, smoothed (strands brought in beside strands left out of the opening
-            // crumple), and in again
-            under_hood(&mut p.positions);
-            wear::smooth(&mut p.positions, &p.triangles, 8);
-            under_hood(&mut p.positions);
-        }
-    }
-
     // carried: rigid, at the character's own size (k metres of it to the model's metre)
     for (slot, id) in &b.wear {
         let slot = *slot;

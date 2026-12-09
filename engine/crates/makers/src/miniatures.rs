@@ -525,7 +525,7 @@ fn slot_help(slot: Slot) -> &'static str {
         Slot::Coat => "Worn over the shirt: coats, a robe and a jerkin (their tails hang from the waist) and plate, grown from the body",
         Slot::Hair => "Grown from the scalp; long hair hangs down the back, a ponytail or bun rides on the head. Not with another head in place of the body's own (it brings its own)",
         Slot::Beard => "Grown from the jaw and lip; a long beard hangs down the chest. Not with another head in place of the body's own",
-        Slot::Hat => "Fitted to the head (or the head in its place)",
+        Slot::Hat => "Made round the head (or the head in its place): a crown, helms, a ball cap, a fedora, a top hat; the hood is grown from the head and shoulders (the body's own head only) and tucks long hair, a ponytail or a bun in",
         Slot::Back => "A pack strapped to the back, a cape, or wings",
         Slot::Belt => "Worn at the hips, over the trousers and shirt",
         Slot::HipLeft | Slot::HipRight => "Hung at the belt line on that side",
@@ -795,17 +795,18 @@ mod tests {
     fn a_dressed_figure_comes_apart_in_coloured_valid_parts() {
         let v = Map::from_iter([
             ("body", "female"), ("pose", "Sword_Idle"), ("top", "g_tunic"), ("legs", "g_trousers"), ("feet", "g_boots"),
-            ("hair", "g_long"), ("hat", "hood"), ("belt", "ranger_belt"), ("hip_left", "pouch"), ("hand_right", "sword"), ("back", "cape"),
+            ("hair", "g_long"), ("hat", "g_hood"), ("belt", "ranger_belt"), ("hip_left", "pouch"), ("hand_right", "sword"), ("back", "cape"),
         ].map(|(k, v)| (k.to_string(), json!(v))));
         let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
         let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
-        // (the tunic and its skirts two parts; the hair and what of it hangs down the back one)
-        assert_eq!(parts.len(), 12, "{names:?}");
-        // a colour per slot: the figure, nine slots, the base
+        // (the tunic and its skirts two parts; no hair: the hood tucks the long hair in and covers
+        // the rest, so none of it shows)
+        assert_eq!(parts.len(), 11, "{names:?}");
+        // a colour per slot: the figure, eight slots, the base
         let mut colours: Vec<u32> = parts.iter().map(|p| p.color.unwrap()).collect();
         colours.sort();
         colours.dedup();
-        assert_eq!(colours.len(), 11, "{names:?}");
+        assert_eq!(colours.len(), 10, "{names:?}");
         for p in &parts {
             let d = check::diagnose(&p.v, &p.f, None);
             assert!(d.valid() && p.volume6() > 0.0, "{}: {d:?}", p.name);
@@ -1031,11 +1032,11 @@ mod dressed {
     #[ignore]
     fn outfits_make_valid_parts() {
         let outfits: &[&[(&str, &str)]] = &[
-            &[("top", "g_tunic"), ("legs", "g_trousers"), ("feet", "g_shoes"), ("hair", "g_long"), ("beard", "g_full_beard"), ("hand_right", "sword"), ("belt", "belt")],
-            &[("top", "g_shirt"), ("coat", "g_coat"), ("legs", "g_trousers"), ("feet", "g_boots"), ("hat", "crown"), ("hair", "g_short"), ("hand_left", "pistol"), ("hip_right", "pistol"), ("back", "adventurer_pack")],
-            &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "g_robe"), ("feet", "g_boots"), ("hat", "hood"), ("hair", "g_ponytail"), ("hand_right", "greatsword"), ("back", "cape"), ("hip_left", "pouch")],
-            &[("body", "mannequin_female"), ("pose", "Pistol_Aim_Neutral"), ("coat", "g_plate"), ("legs", "g_long_skirt"), ("feet", "g_tall_boots"), ("hair", "g_bun"), ("hand_right", "pistol"), ("back", "wings")],
-            &[("head_swap", "suit"), ("top", "g_vest"), ("legs", "g_shorts"), ("feet", "g_shoes"), ("hat", "hood"), ("belt", "ranger_belt"), ("hand_left", "bow"), ("back", "bat_wings"), ("parts", "one")],
+            &[("top", "g_tunic"), ("legs", "g_trousers"), ("feet", "g_shoes"), ("hair", "g_long"), ("beard", "g_full_beard"), ("hat", "g_ballcap"), ("hand_right", "sword"), ("belt", "belt")],
+            &[("top", "g_shirt"), ("coat", "g_coat"), ("legs", "g_trousers"), ("feet", "g_boots"), ("hat", "g_crown"), ("hair", "g_short"), ("hand_left", "pistol"), ("hip_right", "pistol"), ("back", "adventurer_pack")],
+            &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "g_robe"), ("feet", "g_boots"), ("hat", "g_hood"), ("hair", "g_ponytail"), ("hand_right", "greatsword"), ("back", "cape"), ("hip_left", "pouch")],
+            &[("body", "mannequin_female"), ("pose", "Pistol_Aim_Neutral"), ("coat", "g_plate"), ("legs", "g_long_skirt"), ("feet", "g_tall_boots"), ("hair", "g_bun"), ("hat", "g_top_hat"), ("hand_right", "pistol"), ("back", "wings")],
+            &[("head_swap", "suit"), ("top", "g_vest"), ("legs", "g_shorts"), ("feet", "g_shoes"), ("hat", "g_great_helm"), ("belt", "ranger_belt"), ("hand_left", "bow"), ("back", "bat_wings"), ("parts", "one")],
         ];
         let only: Option<usize> = std::env::var("OUTFIT").ok().and_then(|s| s.parse().ok());
         for (i, o) in outfits.iter().enumerate() {

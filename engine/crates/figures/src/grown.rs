@@ -14,6 +14,7 @@
 use crate::math::{V3, add, dot, norm, scale, sub, unit};
 use crate::wear::{self, Slot};
 use crate::Template;
+use crate::hats::Hat;
 
 /// How far a garment's cut goes along the arm, in arm levels (see [`Marks::arm_level`]).
 #[derive(Clone, Copy)]
@@ -53,6 +54,9 @@ pub(crate) struct Shell {
     /// Instead of the levels, arm and neck: a cut on the head (hair, a beard), in the head's own
     /// measure (see [`HeadCut`]).
     pub head: Option<HeadCut>,
+    /// How far a cut on the head may reach from the middle of the head's box (across, up and
+    /// down, front and back: in halves of the box), so it takes nothing else of the body.
+    pub reach: [f64; 3],
 }
 
 /// A cut on the head: how far inside it a point is, given the point across the head's box
@@ -105,6 +109,8 @@ pub(crate) struct Garment {
     pub skirt: Option<Skirt>,
     pub hang: Option<Hang>,
     pub knot: Option<Knot>,
+    /// A hat made round the head (see [`crate::hats`]), fixed to it.
+    pub hat: Option<Hat>,
 }
 
 // body levels: 0 the soles, 1 the ankle, 2 the knee, 3 the hip joint, 4 the small of the back,
@@ -118,13 +124,13 @@ const COAT: f64 = 0.024;
 const PLATE: f64 = 0.03;
 
 const fn shell(lo: f64, hi: f64, arm: Arm, neck: Option<f64>, thick: f64) -> Shell {
-    Shell { lo, hi, arm, neck, thick, smooth: 6, lip: 0.6, sole: 0.0, floor: 0.85, head: None }
+    Shell { lo, hi, arm, neck, thick, smooth: 6, lip: 0.6, sole: 0.0, floor: 0.85, head: None, reach: [0.0; 3] }
 }
 
 /// A shell cut on the head: hair or a beard (smoothed well, thinning to its edge: hair grows
 /// out of the skin, it has no hem).
 const fn on_head(cut: HeadCut, thick: f64) -> Shell {
-    Shell { lo: -9.0, hi: 99.0, arm: Arm::Any, neck: None, thick, smooth: 16, lip: -0.7, sole: 0.0, floor: 0.85, head: Some(cut) }
+    Shell { lo: -9.0, hi: 99.0, arm: Arm::Any, neck: None, thick, smooth: 16, lip: -0.7, sole: 0.0, floor: 0.85, head: Some(cut), reach: [1.35, 1.8, 1.5] }
 }
 
 impl Shell {
@@ -134,52 +140,64 @@ impl Shell {
     const fn lip(self, lip: f64) -> Shell {
         Shell { lip, ..self }
     }
+    const fn reach(self, reach: [f64; 3]) -> Shell {
+        Shell { reach, ..self }
+    }
     const fn sole(self, sole: f64) -> Shell {
         Shell { sole, floor: 0.4, ..self }
     }
 }
 
 pub(crate) const GARMENTS: &[Garment] = &[
-    Garment { slot: Slot::Top, id: "g_shirt", label: "Shirt", shells: &[shell(3.15, TOP, Arm::Upto(0.45), SHIRT_NECK, CLOTH)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Top, id: "g_long_shirt", label: "Shirt, long sleeves", shells: &[shell(3.15, TOP, Arm::Upto(1.93), SHIRT_NECK, CLOTH)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Top, id: "g_vest", label: "Sleeveless top", shells: &[shell(3.15, TOP, Arm::Sleeveless(0.012), SHIRT_NECK, CLOTH)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Top, id: "g_shirt", label: "Shirt", shells: &[shell(3.15, TOP, Arm::Upto(0.45), SHIRT_NECK, CLOTH)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Top, id: "g_long_shirt", label: "Shirt, long sleeves", shells: &[shell(3.15, TOP, Arm::Upto(1.93), SHIRT_NECK, CLOTH)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Top, id: "g_vest", label: "Sleeveless top", shells: &[shell(3.15, TOP, Arm::Sleeveless(0.012), SHIRT_NECK, CLOTH)], skirt: None, hang: None, knot: None, hat: None },
     Garment { slot: Slot::Top, id: "g_tunic", label: "Tunic", shells: &[shell(3.4, TOP, Arm::Upto(1.9), SHIRT_NECK, CLOTH * 1.2)],
-              skirt: Some(Skirt { top: 3.75, hem: 2.45, flare: 0.12 }), hang: None, knot: None },
-    Garment { slot: Slot::Legs, id: "g_trousers", label: "Trousers", shells: &[shell(1.15, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Legs, id: "g_breeches", label: "Knee breeches", shells: &[shell(1.8, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Legs, id: "g_shorts", label: "Shorts", shells: &[shell(2.25, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Legs, id: "g_skirt", label: "Skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 1.85, flare: 0.2 }), hang: None, knot: None },
-    Garment { slot: Slot::Legs, id: "g_long_skirt", label: "Long skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 0.3, flare: 0.22 }), hang: None, knot: None },
-    Garment { slot: Slot::Feet, id: "g_shoes", label: "Shoes", shells: &[shell(-9.0, 1.1, Arm::Any, NONE, 0.016).sole(0.012).smooth(40)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Feet, id: "g_boots", label: "Boots", shells: &[shell(-9.0, 1.55, Arm::Any, NONE, 0.026).sole(0.018).lip(0.8).smooth(40)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Feet, id: "g_tall_boots", label: "Tall boots", shells: &[shell(-9.0, 1.9, Arm::Any, NONE, 0.026).sole(0.018).lip(0.8).smooth(40)], skirt: None, hang: None, knot: None },
+              skirt: Some(Skirt { top: 3.75, hem: 2.45, flare: 0.12 }), hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Legs, id: "g_trousers", label: "Trousers", shells: &[shell(1.15, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Legs, id: "g_breeches", label: "Knee breeches", shells: &[shell(1.8, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Legs, id: "g_shorts", label: "Shorts", shells: &[shell(2.25, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Legs, id: "g_skirt", label: "Skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 1.85, flare: 0.2 }), hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Legs, id: "g_long_skirt", label: "Long skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 0.3, flare: 0.22 }), hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Feet, id: "g_shoes", label: "Shoes", shells: &[shell(-9.0, 1.1, Arm::Any, NONE, 0.016).sole(0.012).smooth(40)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Feet, id: "g_boots", label: "Boots", shells: &[shell(-9.0, 1.55, Arm::Any, NONE, 0.026).sole(0.018).lip(0.8).smooth(40)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Feet, id: "g_tall_boots", label: "Tall boots", shells: &[shell(-9.0, 1.9, Arm::Any, NONE, 0.026).sole(0.018).lip(0.8).smooth(40)], skirt: None, hang: None, knot: None, hat: None },
     Garment { slot: Slot::Coat, id: "g_coat", label: "Long coat", shells: &[shell(3.3, TOP, Arm::Upto(1.9), COAT_NECK, COAT).smooth(10)],
-              skirt: Some(Skirt { top: 3.6, hem: 1.7, flare: 0.25 }), hang: None, knot: None },
+              skirt: Some(Skirt { top: 3.6, hem: 1.7, flare: 0.25 }), hang: None, knot: None, hat: None },
     Garment { slot: Slot::Coat, id: "g_robe", label: "Robe", shells: &[shell(3.3, TOP, Arm::Upto(1.85), COAT_NECK, COAT).smooth(10)],
-              skirt: Some(Skirt { top: 3.6, hem: 0.2, flare: 0.2 }), hang: None, knot: None },
+              skirt: Some(Skirt { top: 3.6, hem: 0.2, flare: 0.2 }), hang: None, knot: None, hat: None },
     Garment { slot: Slot::Coat, id: "g_jerkin", label: "Jerkin", shells: &[shell(3.3, TOP, Arm::Sleeveless(0.015), COAT_NECK, COAT).smooth(10)],
-              skirt: Some(Skirt { top: 3.6, hem: 2.5, flare: 0.15 }), hang: None, knot: None },
-    Garment { slot: Slot::Coat, id: "g_breastplate", label: "Breastplate", shells: &[shell(3.5, TOP, Arm::Sleeveless(-0.008), SHIRT_NECK, PLATE).smooth(24).lip(0.35)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Coat, id: "g_plate", label: "Breastplate and pauldrons", skirt: None, hang: None, knot: None,
+              skirt: Some(Skirt { top: 3.6, hem: 2.5, flare: 0.15 }), hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Coat, id: "g_breastplate", label: "Breastplate", shells: &[shell(3.5, TOP, Arm::Sleeveless(-0.008), SHIRT_NECK, PLATE).smooth(24).lip(0.35)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Coat, id: "g_plate", label: "Breastplate and pauldrons", skirt: None, hang: None, knot: None, hat: None,
               shells: &[shell(3.5, TOP, Arm::Sleeveless(-0.008), SHIRT_NECK, PLATE).smooth(24).lip(0.35), shell(-9.0, 9.0, Arm::Cap(-0.2, 0.55), NONE, PLATE * 1.6).smooth(40).lip(0.5)] },
     // hair: the scalp, and what hangs from it or is gathered on it
-    Garment { slot: Slot::Hair, id: "g_crop", label: "Cropped", shells: &[on_head(scalp, 0.006)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Hair, id: "g_short", label: "Short", shells: &[on_head(scalp, 0.014)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Hair, id: "g_crop", label: "Cropped", shells: &[on_head(scalp, 0.006)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Hair, id: "g_short", label: "Short", shells: &[on_head(scalp, 0.014)], skirt: None, hang: None, knot: None, hat: None },
     Garment { slot: Slot::Hair, id: "g_bob", label: "Bob", shells: &[on_head(scalp, 0.016)], skirt: None, knot: None,
-              hang: Some(Hang { from: 0.25, drop: 0.11, arc: (62.0, 298.0), thick: 0.016, flare: 0.15, taper: 1.0 }) },
+              hat: None, hang: Some(Hang { from: 0.25, drop: 0.11, arc: (62.0, 298.0), thick: 0.016, flare: 0.15, taper: 1.0 }) },
     Garment { slot: Slot::Hair, id: "g_shoulder", label: "Shoulder length", shells: &[on_head(scalp, 0.016)], skirt: None, knot: None,
-              hang: Some(Hang { from: 0.3, drop: 0.26, arc: (132.0, 228.0), thick: 0.016, flare: 0.0, taper: 0.9 }) },
+              hat: None, hang: Some(Hang { from: 0.3, drop: 0.26, arc: (132.0, 228.0), thick: 0.016, flare: 0.0, taper: 0.9 }) },
     Garment { slot: Slot::Hair, id: "g_long", label: "Long", shells: &[on_head(scalp, 0.016)], skirt: None, knot: None,
-              hang: Some(Hang { from: 0.3, drop: 0.47, arc: (132.0, 228.0), thick: 0.018, flare: 0.0, taper: 0.75 }) },
-    Garment { slot: Slot::Hair, id: "g_ponytail", label: "Ponytail", shells: &[on_head(scalp, 0.01)], skirt: None, hang: None, knot: Some(Knot::Ponytail) },
-    Garment { slot: Slot::Hair, id: "g_bun", label: "Bun", shells: &[on_head(scalp, 0.01)], skirt: None, hang: None, knot: Some(Knot::Bun) },
-    Garment { slot: Slot::Hair, id: "g_mohawk", label: "Mohawk", shells: &[on_head(mohawk, 0.045).smooth(30)], skirt: None, hang: None, knot: None },
+              hat: None, hang: Some(Hang { from: 0.3, drop: 0.47, arc: (132.0, 228.0), thick: 0.018, flare: 0.0, taper: 0.75 }) },
+    Garment { slot: Slot::Hair, id: "g_ponytail", label: "Ponytail", shells: &[on_head(scalp, 0.01)], skirt: None, hang: None, knot: Some(Knot::Ponytail), hat: None },
+    Garment { slot: Slot::Hair, id: "g_bun", label: "Bun", shells: &[on_head(scalp, 0.01)], skirt: None, hang: None, knot: Some(Knot::Bun), hat: None },
+    Garment { slot: Slot::Hair, id: "g_mohawk", label: "Mohawk", shells: &[on_head(mohawk, 0.045).smooth(30)], skirt: None, hang: None, knot: None, hat: None },
     // beards: the jaw, cheeks and lip, and a long one hanging down the chest
-    Garment { slot: Slot::Beard, id: "g_moustache", label: "Moustache", shells: &[on_head(moustache, 0.012)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Beard, id: "g_goatee", label: "Goatee", shells: &[on_head(goatee, 0.016)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Beard, id: "g_short_beard", label: "Short beard", shells: &[on_head(short_beard, 0.012)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Beard, id: "g_full_beard", label: "Full beard", shells: &[on_head(full_beard, 0.022)], skirt: None, hang: None, knot: None },
-    Garment { slot: Slot::Beard, id: "g_long_beard", label: "Long beard", shells: &[on_head(full_beard, 0.022)], skirt: None, hang: None, knot: Some(Knot::Beard) },
+    Garment { slot: Slot::Beard, id: "g_moustache", label: "Moustache", shells: &[on_head(moustache, 0.012)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Beard, id: "g_goatee", label: "Goatee", shells: &[on_head(goatee, 0.016)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Beard, id: "g_short_beard", label: "Short beard", shells: &[on_head(short_beard, 0.012)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Beard, id: "g_full_beard", label: "Full beard", shells: &[on_head(full_beard, 0.022)], skirt: None, hang: None, knot: None, hat: None },
+    Garment { slot: Slot::Beard, id: "g_long_beard", label: "Long beard", shells: &[on_head(full_beard, 0.022)], skirt: None, hang: None, knot: Some(Knot::Beard), hat: None },
+    // hats: a hood grown over the head and shoulders; the rest made round the head (see [`crate::hats`])
+    Garment { slot: Slot::Hat, id: "g_hood", label: "Hood", skirt: None, hang: None, knot: None, hat: None,
+              shells: &[on_head(hood, 0.03).smooth(50).lip(0.0).reach([9.0, 9.0, 9.0])] },
+    Garment { slot: Slot::Hat, id: "g_crown", label: "Crown", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::Crown) },
+    Garment { slot: Slot::Hat, id: "g_great_helm", label: "Great helm (flat top)", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::GreatHelm) },
+    Garment { slot: Slot::Hat, id: "g_round_helm", label: "Knight's helm (round top)", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::RoundHelm) },
+    Garment { slot: Slot::Hat, id: "g_ballcap", label: "Ball cap", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::Ballcap) },
+    Garment { slot: Slot::Hat, id: "g_fedora", label: "Fedora", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::Fedora) },
+    Garment { slot: Slot::Hat, id: "g_top_hat", label: "Top hat", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::TopHat) },
 ];
 
 // the cuts on the head (see [`HeadCut`])
@@ -222,6 +240,15 @@ fn short_beard(x: f64, y: f64, z: f64) -> f64 {
 fn full_beard(x: f64, y: f64, z: f64) -> f64 {
     jaw(x, y, z).max(moustache(x, y, z))
 }
+/// All the head and neck but the face (an oval from the brow to the chin), and on down over the
+/// shoulders.
+fn hood(x: f64, y: f64, z: f64) -> f64 {
+    let face = (1.0 - (x / 0.74).powi(2) - ((y + 0.26) / 0.78).powi(2)).min(z + 0.05);
+    (-face).min(y + HOOD_DOWN).min(HOOD_ACROSS - x)
+}
+/// How far the hood comes down the chest and back, and out over the shoulders (halves of the head's box).
+const HOOD_DOWN: f64 = 2.8;
+const HOOD_ACROSS: f64 = 2.5;
 
 /// The garment `id` of `slot`, if it is grown.
 pub(crate) fn find(slot: Slot, id: &str) -> Option<&'static Garment> {
@@ -295,7 +322,7 @@ impl Marks {
             let q: Vec<f64> = (0..3).map(|k| (p[k] - (lo[k] + hi[k]) / 2.0) / ((hi[k] - lo[k]) / 2.0).max(1e-6)).collect();
             let size = (hi[1] - lo[1]) / 2.0;
             // (and on the head: not the hands, held out level with it in the rest pose)
-            let near = (1.35 - q[0].abs()).min(1.5 - q[2].abs()).min(1.8 - q[1].abs());
+            let near = (0..3).map(|k| s.reach[k] - q[k].abs()).fold(f64::MAX, f64::min);
             return cut(q[0].abs(), q[1], q[2]).min(near) * size;
         }
         let (lo, hi) = (self.y(s.lo), self.y(s.hi));
@@ -632,7 +659,7 @@ pub(crate) fn knot(t: &Template, k: Knot) -> Result<(Vec<V3>, Vec<[u32; 3]>), St
 }
 
 /// A closed ellipsoid about `c` with these half-widths.
-fn blob(c: V3, r: [f64; 3]) -> (Vec<V3>, Vec<[u32; 3]>) {
+pub(crate) fn blob(c: V3, r: [f64; 3]) -> (Vec<V3>, Vec<[u32; 3]>) {
     let (rings, segs) = (10usize, 16usize);
     let mut v = vec![[c[0], c[1] + r[1], c[2]]];
     for i in 1..rings {

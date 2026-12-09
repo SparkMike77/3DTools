@@ -22,6 +22,7 @@
 
 pub mod glb;
 mod grown;
+mod hats;
 pub mod math;
 pub mod models;
 pub mod poses;
