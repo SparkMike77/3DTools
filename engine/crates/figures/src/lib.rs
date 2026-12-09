@@ -21,6 +21,7 @@
 //! side): callers that need a valid solid merge it (3DTools' repair does).
 
 pub mod glb;
+mod grown;
 pub mod math;
 pub mod models;
 pub mod poses;
@@ -207,6 +208,8 @@ pub struct Part {
     pub name: String,
     pub positions: Vec<V3>,
     pub triangles: Vec<[u32; 3]>,
+    /// Grown from the body (see [`grown`]): as smooth as the body already.
+    pub fitted: bool,
 }
 
 /// The body mass index the models' girth stands for.
@@ -818,7 +821,7 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
         }
         (positions, triangles) = (v, tr);
         // not belts and packs: subdividing rounds a strap's or a box's edges in to a thread
-        for part in parts.iter_mut().filter(|p| p.slot.layer() < 7 && !matches!(p.slot, Slot::Belt | Slot::Back)) {
+        for part in parts.iter_mut().filter(|p| p.slot.layer() < 7 && !p.fitted && !matches!(p.slot, Slot::Belt | Slot::Back)) {
             (part.positions, part.triangles) = wear::loop_subdivide(&part.positions, &part.triangles);
         }
 

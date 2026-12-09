@@ -49,7 +49,9 @@ Python output before that was removed.
   legs and feet) and items worn over it (hood, hair, belt), retargeted from their own skeletons by
   joint name and posed with the body (`wear.rs`, `dress.rs`; poses carried onto the modular rig joint
   by joint), props on the hands, hips and back, a cape, wings, a belt; and another head in place of
-  the body's (a modular man's or a scan). `examples/look.rs` renders one. And the Models menu's
+  the body's (a modular man's or a scan). Clothes grown from the body itself (`grown.rs`): the part of
+  the body a garment covers cut out and stood off it as a closed shell, skirts and tails hung on the
+  posed figure. `examples/look.rs` renders one. And the Models menu's
   models (`models.rs`, `assets/models.bin` made by `assets/extract_models.py`): mechs, drones,
   aliens and creatures with their own skeletons and animations, posed and split by colour.
 - **`sidecar`**: the engine process: the editor's commands as JSON lines on stdin / stdout, the

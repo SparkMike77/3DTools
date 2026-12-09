@@ -1,6 +1,7 @@
 //! Putting a figure's items on it (see [`crate::wear`]) and its head in place of the body's own.
 
 use crate::math::{Mat4, V3, add, norm, scale, sub};
+use crate::grown;
 use crate::wear::{self, Collider, Slot};
 use crate::{Build, Girth, HeadSwap, Part, Template, cross, hand, reshape_points, skin_points};
 
@@ -79,6 +80,8 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         foot: t.foot_box,
     };
     let modular = family != wear::Family::Base;
+    // the posed body as it comes, for what is grown from it
+    let posed_body = body.clone();
     let swap = !modular && !matches!(b.head_swap, HeadSwap::Own);
     let mut collider = Collider::new(0.03);
     if !modular {
@@ -110,7 +113,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
     // the body's pieces: each as it was made to be worn (no fitting), closed where it meets the next
     let mut parts = Vec::new();
     let piece_slots: Vec<Slot> = if modular { vec![Slot::Head, Slot::Top, Slot::Legs, Slot::Feet] } else if b.body.takes_outfits() {
-        b.wear.iter().map(|(s, _)| *s).filter(|s| matches!(s, Slot::Top | Slot::Legs | Slot::Feet)).collect()
+        b.wear.iter().filter(|(s, id)| matches!(s, Slot::Top | Slot::Legs | Slot::Feet) && grown::find(*s, id).is_none()).map(|(s, _)| *s).collect()
     } else {
         Vec::new()
     };
@@ -141,7 +144,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         if !cloth_t.is_empty() {
             let what = match slot { Slot::Head => "hair", Slot::Top => "top", Slot::Legs => "legs", _ => "feet" };
             let name = if modular { format!("{} {what}", item.label) } else { item.label.clone() };
-            parts.push(Part { slot, name, positions: cloth_v, triangles: cloth_t });
+            parts.push(Part { slot, name, positions: cloth_v, triangles: cloth_t, fitted: false });
         }
         if slot != Slot::Head {
             covered.extend(region(slot));
@@ -165,6 +168,47 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         body_tris.extend(tr.into_iter().map(|x| x.map(|i| i + at)));
     }
 
+    // grown from the body (see [`grown`]): close-fitting shells cut out of its surface, the
+    // innermost first (each is drawn over those before it where they overlap)
+    if !modular {
+        let welded: Vec<[u32; 3]> = t.triangles.iter().map(|tr| tr.map(|i| t.same[i as usize])).collect();
+        let mut order: Vec<&grown::Garment> = b.wear.iter().filter_map(|(s, id)| grown::find(*s, id)).collect();
+        order.sort_by_key(|g| g.slot.layer());
+        for g in order {
+            let gone = grown::replaces(g.slot);
+            if !gone.is_empty() {
+                uncover(t, body, body_tris, gone);
+            }
+            for (cut, shell) in grown::cuts(t, g, shaped, &welded)? {
+                let free: Vec<bool> = cut.corners.iter().map(|&(a, _, _)| {
+                    let j = t.skin[a as usize].iter().max_by(|x, y| x.1.total_cmp(&y.1)).map_or(0, |x| x.0) as usize;
+                    gone.contains(&crate::base_name(&t.names[j]))
+                }).collect();
+                let (rv, rt) = grown::grow(&cut.on(shaped), &cut.triangles, shell, &free);
+                collider.add(&rv, &rt, &|_| true);
+                let (pv, pt) = grown::grow(&cut.on(&posed_body), &cut.triangles, shell, &free);
+                parts.push(Part { slot: g.slot, name: g.label.to_string(), positions: pv, triangles: pt, fitted: true });
+            }
+            // and what of it hangs free (a skirt, a coat's tails), round all that, made solid
+            if let Some(sk) = g.skirt {
+                // round the legs, hips and body (not the arms: hands at the hips would hold it out),
+                // standing off them as far as what is grown on them under it
+                let arm = ["upperarm", "lowerarm", "hand", "index", "middle", "ring", "pinky", "thumb"];
+                let bone = |sk: &[(u16, f64); 4]| t.names[sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize].as_str();
+                let points: Vec<V3> = posed_body.iter().zip(&t.skin).filter(|(_, sk)| !arm.iter().any(|a| bone(sk).starts_with(a))).map(|(p, _)| *p).collect();
+                let waist: Vec<V3> = posed_body.iter().zip(&t.skin).filter(|(_, sk)| ["pelvis", "spine"].iter().any(|a| bone(sk).starts_with(a))).map(|(p, _)| *p).collect();
+                let under = b.wear.iter().filter_map(|(s, id)| grown::find(*s, id)).filter(|o| o.slot.layer() <= g.slot.layer())
+                    .flat_map(|o| o.shells.iter()).map(|sh| sh.thick * (1.0 + sh.lip)).fold(0.0, f64::max);
+                let ground = posed_body.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+                let (mut v, mut tris) = grown::skirt(t, posed, &points, &waist, under, ground, &sk)?;
+                wear::smooth(&mut v, &tris, 3);
+                wear::thicken(&mut v, &mut tris, &mut Vec::new(), b.thickness.max(0.006));
+                let name = if g.shells.is_empty() { g.label.to_string() } else { format!("{} skirts", g.label) };
+                parts.push(Part { slot: g.slot, name, positions: v, triangles: tris, fitted: true });
+            }
+        }
+    }
+
     // worn over all that: fitted to it
     let mut outs: Vec<Vec<V3>> = Vec::new();
     let first_worn = parts.len();
@@ -180,6 +224,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         let (slot, id) = (*slot, id.as_str());
         let (label, mut v, tris, sk) = match (slot, id) {
             (Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight | Slot::Head, _) => continue,
+            (s, id) if grown::find(s, id).is_some() => continue, // grown (above)
             (Slot::Top | Slot::Legs | Slot::Feet, _) => continue,
             (Slot::Back, "wings" | "bat_wings") => continue,
             (Slot::Back, "cape") => {
@@ -230,7 +275,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         }
         posed_collider.add(&v, &tris, &|_| true);
         outs.push(out);
-        parts.push(Part { slot, name: label, positions: v, triangles: tris });
+        parts.push(Part { slot, name: label, positions: v, triangles: tris, fitted: false });
     }
     // each worn item tucked under those worn over it
     for i in first_worn..parts.len() {
@@ -244,7 +289,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
     // pauldrons): the body is rebuilt over what it passes into, so a chest bulging between their
     // corners would show through
     let close: Vec<Part> = parts[first_worn..].iter().filter(|p| p.slot == Slot::Coat)
-        .map(|p| Part { slot: p.slot, name: String::new(), positions: p.positions.clone(), triangles: p.triangles.clone() }).collect();
+        .map(|p| Part { slot: p.slot, name: String::new(), positions: p.positions.clone(), triangles: p.triangles.clone(), fitted: false }).collect();
     if !close.is_empty() {
         let covers: Vec<(&[V3], &[[u32; 3]])> = close.iter().map(|p| (p.positions.as_slice(), p.triangles.as_slice())).collect();
         let facing = wear::normals(body, body_tris);
@@ -354,7 +399,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
             }
         }
         let positions = v.iter().map(|p| m.point(*p)).collect();
-        parts.push(Part { slot, name: label, positions, triangles: tris });
+        parts.push(Part { slot, name: label, positions, triangles: tris, fitted: false });
     }
     Ok(parts)
 }

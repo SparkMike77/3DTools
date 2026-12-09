@@ -61,7 +61,13 @@ const TOPICS = [
           waist), <b>muscle</b>, shoulder and hip span, and head and hand size (heroic proportions); standing (arms at the
           sides, A-pose or T-pose) or in any of 84 <b>poses</b> caught from Quaternius's animations (sword and shield,
           pistol, spells, crouching, kneeling, sitting, fallen, zombie…), at the <b>moment</b> through it you choose; at 28, 32, 35, 54 or 75 mm scale (feet to eyes of a man 1.8 m tall) or 1 : N, on a
-          round base of 25 to 60 mm or none. Dress and equip it. The male and female bodies wear the fantasy outfits as
+          round base of 25 to 60 mm or none. Dress and equip it. The first choices of clothes are <b>grown from the body
+          itself</b>, so they always print whole: a shirt (short or long sleeves, or sleeveless), a tunic, trousers, knee
+          breeches, shorts, shoes, boots and tall boots, a long coat, a robe, a jerkin, a breastplate and plate with
+          pauldrons. Each is the part of the body it covers cut at clean lines and stood out from it as a closed
+          layer, with a raised band at its cuffs and hems and a sole under footwear; skirts, a tunic's, coat's or
+          robe's tails hang straight down from the waist round the legs, wherever the pose puts them. They fit the
+          male and female bodies and the mannequins. The male and female bodies also wear the packs' fantasy outfits as
           whole pieces that <b>replace</b> that part of the body (a <b>tunic</b>, <b>trousers</b>, <b>shoes or boots</b>, as
           they were modelled, with no stacking), plus pauldrons or chest <b>armour</b> (leather, plate or spiked), a <b>hood</b> or a <b>crown</b>, <b>hair</b>, a <b>beard</b> and a
           <b>belt</b>. The <b>modular</b> man and woman are built from their own <b>head</b>, <b>top</b>, <b>legs</b> and

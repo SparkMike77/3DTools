@@ -140,10 +140,20 @@ impl Family {
     }
 }
 
+/// Whether item `id` of `slot` is grown from the body (see [`crate::grown`]): it fits any of the
+/// base characters' bodies, the mannequins too, where the packs' outfits fit only the man and woman.
+pub fn grown(slot: Slot, id: &str) -> bool {
+    crate::grown::find(slot, id).is_some()
+}
+
 /// Every item a slot offers a body of `family`: (id, label), in the order the packs list them.
 pub fn items(slot: Slot, family: Family) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     let data_slot = slot.data(family);
+    // clothes grown from the body first: they fit any of the base characters' bodies
+    if family == Family::Base {
+        out.extend(crate::grown::GARMENTS.iter().filter(|g| g.slot == slot).map(|g| (g.id.to_string(), g.label.to_string())));
+    }
     if let Ok(w) = data() {
         for it in w.items.iter().filter(|i| i.slot == data_slot && family.variant().is_none_or(|v| i.variant == v || i.variant.is_empty())) {
             if !out.iter().any(|(id, _)| *id == it.id) {

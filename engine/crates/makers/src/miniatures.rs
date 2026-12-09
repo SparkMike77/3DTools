@@ -25,7 +25,6 @@ const HEADS: &[(&str, &str)] = &[("own", "The body's own"), ("suit", "Modular ma
 
 /// The bodies that take the base characters' outfits, and those that take worn items at all (the
 /// modular characters wear their own pieces).
-const OUTFITTED: &[&str] = &["male", "female"];
 const BASE_BODIES: &[&str] = &["male", "female", "mannequin", "mannequin_female"];
 
 /// A modular body's pieces: the setting, the body, the slot.
@@ -74,7 +73,7 @@ pub fn makers() -> Vec<Maker> {
             .help("How far through the animation the figure is caught: 0 its start, 100 its end"),
         // the body
         Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin"), ("mannequin_female", "Mannequin, female"), ("modular_man", "Modular man"), ("modular_woman", "Modular woman")])
-            .help("The base characters (male, female) wear their own Peasant and Ranger outfits; the modular man and woman are made of a character's head, body, legs and feet, each from any of their pack's characters; mannequins wear only hair, a hood and gear")
+            .help("The base characters (male, female) and the mannequins wear clothes grown from their own bodies; the man and woman also wear their packs' Peasant and Ranger outfits; the modular man and woman are made of a character's head, body, legs and feet, each from any of their pack's characters")
             .dropdown().section("Body"),
         Param::num("height", "Height", 175.0, 80.0, 260.0, 1.0).unit("cm").slider().section("Body").help("The character's own height, feet to crown"),
         Param::num("weight", "Weight", 75.0, 25.0, 300.0, 1.0).unit("kg").slider().section("Body")
@@ -118,9 +117,7 @@ pub fn makers() -> Vec<Maker> {
         let gear = matches!(slot, Slot::Back | Slot::HipLeft | Slot::HipRight | Slot::HandLeft | Slot::HandRight);
         let mut p = Param { choices: Some(choices), ..Param::new(slot.id(), slot.label(), "choice", json!("none")) }.dropdown()
             .section(if gear { "Gear" } else { "Clothing" }).help(slot_help(slot));
-        if matches!(slot, Slot::Top | Slot::Legs | Slot::Feet) {
-            p = p.show(json!({"body": OUTFITTED}));
-        } else if !gear {
+        if !gear {
             p = p.show(json!({"body": BASE_BODIES}));
         }
         params.push(p);
@@ -522,8 +519,10 @@ fn rod(r: f64, z0: f64, z1: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
 
 fn slot_help(slot: Slot) -> &'static str {
     match slot {
-        Slot::Top => "Worn on the body; reshaped with it and following it into any pose",
-        Slot::Coat => "Worn over the shirt",
+        Slot::Top => "The first choices are grown from the body itself (closed, printable, any base body or mannequin); the packs' Peasant and Ranger pieces fit only the male and female bodies",
+        Slot::Legs => "Trousers and breeches are grown from the legs; skirts hang from the waist round the legs, wherever the pose puts them. The packs' pieces fit only the male and female bodies",
+        Slot::Feet => "Shoes and boots grown from the feet, with a sole; the packs' pieces fit only the male and female bodies",
+        Slot::Coat => "Worn over the shirt: coats, a robe and a jerkin (their tails hang from the waist) and plate grown from the body, or the packs' armour",
         Slot::Hat => "Fitted to the head (or the head in its place)",
         Slot::Back => "A pack strapped to the back, a cape, or wings",
         Slot::Belt => "Worn at the hips, over the trousers and shirt",
@@ -573,7 +572,8 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     for slot in Slot::ALL {
         let offered = match slot {
             Slot::Head => false,
-            Slot::Top | Slot::Legs | Slot::Feet => body.takes_outfits(),
+            // (the packs' outfits fit only the man and woman; what is grown, any base body)
+            Slot::Top | Slot::Legs | Slot::Feet => body.takes_outfits() || (body.family() == figures::Family::Base && figures::wear::grown(slot, v.s(slot.id()))),
             Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt => body.family() == figures::Family::Base,
             _ => true,
         };
@@ -807,6 +807,26 @@ mod tests {
         for p in &parts {
             let d = check::diagnose(&p.v, &p.f, None);
             assert!(d.valid() && p.volume6() > 0.0, "{}: {d:?}", p.name);
+        }
+    }
+
+    /// Clothes grown from the body, on a mannequin (the packs' outfits do not fit one): each a
+    /// whole valid solid, a coat's tails apart from it, nothing of the body poking through.
+    #[test]
+    fn grown_clothes_come_out_whole_on_a_mannequin() {
+        let v = Map::from_iter([
+            ("body", "mannequin"), ("pose", "Walk_Loop"), ("top", "g_long_shirt"), ("legs", "g_trousers"), ("feet", "g_tall_boots"), ("coat", "g_coat"),
+        ].map(|(k, v)| (k.to_string(), json!(v))));
+        let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
+        let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Figure", "Tall boots", "Trousers", "Shirt, long sleeves", "Long coat", "Long coat skirts", "Base"]);
+        for p in &parts {
+            let d = check::diagnose(&p.v, &p.f, None);
+            assert!(d.valid() && p.volume6() > 0.0, "{}: {d:?}", p.name);
+            // whole: the coat, its tails, the trousers in one piece each
+            if matches!(p.name.as_str(), "Long coat" | "Long coat skirts" | "Trousers") {
+                assert_eq!(d.shells, 1, "{} in {} pieces", p.name, d.shells);
+            }
         }
     }
 }
