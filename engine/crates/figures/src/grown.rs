@@ -68,7 +68,7 @@ pub(crate) struct Skirt {
     pub flare: f64,
 }
 
-/// What hangs from the head: long hair down the back, a long beard down the chest. A sheet round
+/// What hangs from the head: long hair down the back. A sheet round
 /// the head from `from` (up the head, as in [`HeadCut`]) down `drop` metres, over the arc of
 /// directions between `arc` (degrees round from the way the face looks, to its left), `thick`
 /// thick, widening by `flare` per metre down.
@@ -500,20 +500,16 @@ pub(crate) fn skirt(t: &Template, posed: &[crate::math::Mat4], points: &[V3], wa
     drape(o, top - hem, None, 1.0, None, points, waist, under, under, ground, s.flare)
 }
 
-/// What hangs from the head (see [`Hang`], [`drape`]), round `points` (`head` at the top, `on_head`
-/// out from it).
+/// What hangs from the head (see [`Hang`], [`drape`]), in the rest pose (posed with the head and
+/// upper back, so it stays on the head in any pose): round `points` of the body at rest
+/// (`head` at the top, `on_head` out from it).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn hang(t: &Template, posed: &[crate::math::Mat4], points: &[V3], head: &[V3], on_head: f64, under: f64, ground: f64, h: &Hang) -> Result<(Vec<V3>, Vec<[u32; 3]>), String> {
+pub(crate) fn hang(t: &Template, points: &[V3], head: &[V3], on_head: f64, under: f64, ground: f64, h: &Hang) -> Result<(Vec<V3>, Vec<[u32; 3]>), String> {
     let m = Marks::of(t)?;
-    let hj = t.names.iter().position(|x| x == "Head").ok_or("the body has no head")?;
     let (lo, hi) = m.head;
-    let mv = posed[hj].mul(&t.rest[hj].inverse());
-    let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0 + h.from * (hi[1] - lo[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
-    let o = mv.point(mid);
-    // the way the face looks, level
-    let f = sub(mv.point(add(mid, [0.0, 0.0, 1.0])), o);
-    let yaw = f[0].atan2(f[2]);
-    drape(o, h.drop, Some((yaw + h.arc.0.to_radians(), yaw + h.arc.1.to_radians())), h.taper, Some(HANG_BAND), points, head, on_head, under, ground, h.flare)
+    let o = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0 + h.from * (hi[1] - lo[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+    // (the models face +Z at rest)
+    drape(o, h.drop, Some((h.arc.0.to_radians(), h.arc.1.to_radians())), h.taper, Some(HANG_BAND), points, head, on_head, under, ground, h.flare)
 }
 
 /// A hanging sheet, facing out, on the posed figure: from `o` straight down `drop` metres (stopping

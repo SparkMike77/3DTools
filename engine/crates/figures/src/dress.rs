@@ -183,14 +183,41 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 let name = if g.shells.is_empty() { g.label.to_string() } else { format!("{} skirts", g.label) };
                 parts.push(Part { slot: g.slot, name, positions: v, triangles: tris, fitted: true });
             }
-            // long hair down the back, a long beard down the chest: over everything worn
+            // long hair down the back: over everything worn
             if let Some(h) = g.hang {
-                let head: Vec<V3> = posed_body.iter().zip(&t.skin).filter(|(_, sk)| bone(sk) == "Head").map(|(p, _)| *p).collect();
+                // hung at rest, over the body at rest, then posed with the head and back
+                let rest_points: Vec<V3> = shaped.iter().zip(&t.skin).filter(|(_, sk)| !arm.iter().any(|a| bone(sk).starts_with(a))).map(|(p, _)| *p).collect();
+                let head: Vec<V3> = shaped.iter().zip(&t.skin).filter(|(_, sk)| bone(sk) == "Head").map(|(p, _)| *p).collect();
                 let under = b.wear.iter().filter_map(|(s, id)| grown::find(*s, id)).filter(|o| !on_head(o))
                     .flat_map(|o| o.shells.iter()).map(|sh| sh.thick * (1.0 + sh.lip)).fold(0.0, f64::max);
                 let scalp = g.shells.iter().map(|sh| sh.thick).fold(0.0, f64::max);
-                let (mut v, mut tris) = grown::hang(t, posed, &points, &head, scalp * 0.5, under, ground, &h)?;
+                let rest_ground = shaped.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+                let (mut v, tris) = grown::hang(t, &rest_points, &head, scalp * 0.5, under, rest_ground, &h)?;
                 wear::smooth(&mut v, &tris, 3);
+                // skinned: on the head down to the jaw, from there on the neck and down the spine,
+                // so it stays on the head and lies down the back however the head and body bend
+                // (one surface: it cannot come apart)
+                let at = |n: &str| -> Result<(u16, f64), String> { let j = joint(t, n)?; Ok((j as u16, t.rest[j].origin()[1])) };
+                // (down the spine joint by joint, as the back it lies on bends)
+                let chain = [at("Head")?, at("neck_01")?, at("spine_03")?, at("spine_02")?, at("spine_01")?, at("pelvis")?];
+                let sk: Vec<[(u16, f64); 4]> = v.iter().map(|p| {
+                    let y = p[1];
+                    let k = chain.windows(2).position(|w| y >= w[1].1).unwrap_or(chain.len() - 2);
+                    let (hi, lo) = (chain[k], chain[k + 1]);
+                    let a = ((y - lo.1) / (hi.1 - lo.1).max(1e-6)).clamp(0.0, 1.0);
+                    [(hi.0, a), (lo.0, 1.0 - a), (0, 0.0), (0, 0.0)]
+                }).collect();
+                let mut v = skin_points(t, &v, &sk, posed);
+                // and out of what it lies on, posed (shoulder blades and clothes bulge where the
+                // arms reach), then made solid in from there
+                let mut under = Collider::new(0.03);
+                under.add(&posed_body, &t.triangles, &|_| true);
+                for p in parts.iter().filter(|p| !matches!(p.slot, Slot::Hair | Slot::Beard)) {
+                    under.add(&p.positions, &p.triangles, &|_| true);
+                }
+                let out = wear::normals(&v, &tris);
+                wear::push_out(&mut v, &tris, &under, 0.004, &out);
+                let mut tris = tris;
                 wear::thicken(&mut v, &mut tris, &mut Vec::new(), h.thick.max(b.thickness));
                 wear::cap(&mut v, &mut tris);
                 join(&mut parts, g, v, tris);
