@@ -23,8 +23,8 @@ const STANDING: &[(&str, &str, f64)] = &[("stand", "Standing, arms at the sides"
 /// Heads that can stand in for the body's own, besides a scan.
 const HEADS: &[(&str, &str)] = &[("own", "The body's own"), ("suit", "Modular man"), ("scan", "A head scan (file)")];
 
-/// The bodies that take the base characters' outfits, and those that take worn items at all (the
-/// modular characters wear their own pieces).
+/// The bodies that take clothes grown from them and worn items (the modular characters wear their
+/// own pieces).
 const BASE_BODIES: &[&str] = &["male", "female", "mannequin", "mannequin_female"];
 
 /// A modular body's pieces: the setting, the body, the slot.
@@ -73,7 +73,7 @@ pub fn makers() -> Vec<Maker> {
             .help("How far through the animation the figure is caught: 0 its start, 100 its end"),
         // the body
         Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin"), ("mannequin_female", "Mannequin, female"), ("modular_man", "Modular man"), ("modular_woman", "Modular woman")])
-            .help("The base characters (male, female) and the mannequins wear clothes grown from their own bodies; the man and woman also wear their packs' Peasant and Ranger outfits; the modular man and woman are made of a character's head, body, legs and feet, each from any of their pack's characters")
+            .help("The base characters (male, female) and the mannequins wear clothes, hair and beards grown from their own bodies; the modular man and woman are made of a character's head, body, legs and feet, each from any of their pack's characters")
             .dropdown().section("Body"),
         Param::num("height", "Height", 175.0, 80.0, 260.0, 1.0).unit("cm").slider().section("Body").help("The character's own height, feet to crown"),
         Param::num("weight", "Weight", 75.0, 25.0, 300.0, 1.0).unit("kg").slider().section("Body")
@@ -99,7 +99,7 @@ pub fn makers() -> Vec<Maker> {
         .help("Nods the scan forward (positive) or back, for a scan whose face is not level"));
     params.push(Param::num("head_lift", "Scan raise", 0.0, -20.0, 20.0, 0.5).unit("cm").show(scan()).slider().section("Body")
         .help("Raises (or lowers) the scan from where it is put: its top on the crown of the body's head"));
-    // what it wears: a modular body's pieces, the base characters' outfits and what goes over
+    // what it wears: a modular body's pieces, or the base bodies' grown clothes and what goes over
     // them; then what it carries
     for &(key, body, slot) in PIECES {
         let family = Body::from_id(body).map(Body::family).unwrap_or(figures::Family::Base);
@@ -519,10 +519,12 @@ fn rod(r: f64, z0: f64, z1: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
 
 fn slot_help(slot: Slot) -> &'static str {
     match slot {
-        Slot::Top => "The first choices are grown from the body itself (closed, printable, any base body or mannequin); the packs' Peasant and Ranger pieces fit only the male and female bodies",
-        Slot::Legs => "Trousers and breeches are grown from the legs; skirts hang from the waist round the legs, wherever the pose puts them. The packs' pieces fit only the male and female bodies",
-        Slot::Feet => "Shoes and boots grown from the feet, with a sole; the packs' pieces fit only the male and female bodies",
-        Slot::Coat => "Worn over the shirt: coats, a robe and a jerkin (their tails hang from the waist) and plate grown from the body, or the packs' armour",
+        Slot::Top => "Grown from the body itself: closed, printable, following it into any pose",
+        Slot::Legs => "Trousers and breeches are grown from the legs; skirts hang from the waist round the legs, wherever the pose puts them",
+        Slot::Feet => "Shoes and boots grown from the feet, with a sole",
+        Slot::Coat => "Worn over the shirt: coats, a robe and a jerkin (their tails hang from the waist) and plate, grown from the body",
+        Slot::Hair => "Grown from the scalp; long hair hangs down the back, a ponytail or bun rides on the head. Not with another head in place of the body's own (it brings its own)",
+        Slot::Beard => "Grown from the jaw and lip; a long beard hangs down the chest. Not with another head in place of the body's own",
         Slot::Hat => "Fitted to the head (or the head in its place)",
         Slot::Back => "A pack strapped to the back, a cape, or wings",
         Slot::Belt => "Worn at the hips, over the trousers and shirt",
@@ -572,9 +574,7 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     for slot in Slot::ALL {
         let offered = match slot {
             Slot::Head => false,
-            // (the packs' outfits fit only the man and woman; what is grown, any base body)
-            Slot::Top | Slot::Legs | Slot::Feet => body.takes_outfits() || (body.family() == figures::Family::Base && figures::wear::grown(slot, v.s(slot.id()))),
-            Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt => body.family() == figures::Family::Base,
+            Slot::Top | Slot::Legs | Slot::Feet | Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt => body.family() == figures::Family::Base,
             _ => true,
         };
         let id = v.s(slot.id());
@@ -794,16 +794,18 @@ mod tests {
     #[test]
     fn a_dressed_figure_comes_apart_in_coloured_valid_parts() {
         let v = Map::from_iter([
-            ("body", "female"), ("pose", "Sword_Idle"), ("top", "ranger_tunic"), ("legs", "peasant_trousers"), ("feet", "ranger_boots"),
-            ("hair", "long"), ("hat", "hood"), ("belt", "ranger_belt"), ("hip_left", "pouch"), ("hand_right", "sword"), ("back", "cape"),
+            ("body", "female"), ("pose", "Sword_Idle"), ("top", "g_tunic"), ("legs", "g_trousers"), ("feet", "g_boots"),
+            ("hair", "g_long"), ("hat", "hood"), ("belt", "ranger_belt"), ("hip_left", "pouch"), ("hand_right", "sword"), ("back", "cape"),
         ].map(|(k, v)| (k.to_string(), json!(v))));
         let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
         let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(parts.len(), 11, "{names:?}");
+        // (the tunic and its skirts two parts; the hair and what of it hangs down the back one)
+        assert_eq!(parts.len(), 12, "{names:?}");
+        // a colour per slot: the figure, nine slots, the base
         let mut colours: Vec<u32> = parts.iter().map(|p| p.color.unwrap()).collect();
         colours.sort();
         colours.dedup();
-        assert_eq!(colours.len(), parts.len(), "{names:?}");
+        assert_eq!(colours.len(), 11, "{names:?}");
         for p in &parts {
             let d = check::diagnose(&p.v, &p.f, None);
             assert!(d.valid() && p.volume6() > 0.0, "{}: {d:?}", p.name);
@@ -986,12 +988,12 @@ mod dressed {
         }
     }
 
-    /// How long each part's repair takes (`MINI=top=tshirt,legs=jeans cargo test --release -p
+    /// How long each part's repair takes (`MINI=top=g_shirt,legs=g_trousers cargo test --release -p
     /// makers --lib part_timing -- --ignored --nocapture`).
     #[test]
     #[ignore]
     fn part_timing() {
-        let spec = std::env::var("MINI").unwrap_or_else(|_| "top=tshirt".into());
+        let spec = std::env::var("MINI").unwrap_or_else(|_| "top=g_shirt".into());
         let mut b = Build::default();
         for kv in spec.split(',') {
             let (k, v) = kv.split_once('=').unwrap();
@@ -1029,11 +1031,11 @@ mod dressed {
     #[ignore]
     fn outfits_make_valid_parts() {
         let outfits: &[&[(&str, &str)]] = &[
-            &[("top", "peasant_tunic"), ("legs", "peasant_trousers"), ("feet", "peasant_shoes"), ("hair", "long"), ("hand_right", "sword"), ("belt", "belt")],
-            &[("top", "tshirt"), ("coat", "suit_jacket"), ("legs", "jeans"), ("feet", "sneakers"), ("hat", "straw_hat"), ("hair", "swept"), ("hand_left", "pistol"), ("hip_right", "pistol"), ("back", "rucksack")],
-            &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "robe"), ("legs", "witch_skirt"), ("feet", "boots"), ("hat", "witch_hat"), ("hair", "witch_hair"), ("hand_right", "greatsword"), ("back", "cape"), ("hip_left", "pouch")],
-            &[("body", "mannequin_female"), ("pose", "Pistol_Aim_Neutral"), ("coat", "spacesuit"), ("legs", "space_legs"), ("feet", "space_boots"), ("hat", "space_helmet"), ("hand_right", "blaster"), ("back", "wings")],
-            &[("head_swap", "modular_head"), ("top", "ranger_tunic"), ("legs", "ranger_trousers"), ("feet", "ranger_boots"), ("hat", "hood"), ("belt", "ranger_belt"), ("hand_left", "bow"), ("back", "bat_wings"), ("parts", "one")],
+            &[("top", "g_tunic"), ("legs", "g_trousers"), ("feet", "g_shoes"), ("hair", "g_long"), ("beard", "g_full_beard"), ("hand_right", "sword"), ("belt", "belt")],
+            &[("top", "g_shirt"), ("coat", "g_coat"), ("legs", "g_trousers"), ("feet", "g_boots"), ("hat", "crown"), ("hair", "g_short"), ("hand_left", "pistol"), ("hip_right", "pistol"), ("back", "adventurer_pack")],
+            &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "g_robe"), ("feet", "g_boots"), ("hat", "hood"), ("hair", "g_ponytail"), ("hand_right", "greatsword"), ("back", "cape"), ("hip_left", "pouch")],
+            &[("body", "mannequin_female"), ("pose", "Pistol_Aim_Neutral"), ("coat", "g_plate"), ("legs", "g_long_skirt"), ("feet", "g_tall_boots"), ("hair", "g_bun"), ("hand_right", "pistol"), ("back", "wings")],
+            &[("head_swap", "suit"), ("top", "g_vest"), ("legs", "g_shorts"), ("feet", "g_shoes"), ("hat", "hood"), ("belt", "ranger_belt"), ("hand_left", "bow"), ("back", "bat_wings"), ("parts", "one")],
         ];
         let only: Option<usize> = std::env::var("OUTFIT").ok().and_then(|s| s.parse().ok());
         for (i, o) in outfits.iter().enumerate() {

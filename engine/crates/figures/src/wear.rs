@@ -1,6 +1,7 @@
-//! What a figure wears and carries: clothes, hair, hats, belts, packs and props from Quaternius's
-//! CC0 packs (assets/wear.bin, made by assets/extract_wear.py), and a few made here (a cape,
-//! wings, a plain belt, a holster).
+//! What a figure wears and carries: a hood, crowns, belts, packs and props from Quaternius's CC0
+//! packs (assets/wear.bin, made by assets/extract_wear.py), the modular characters' pieces, and a
+//! few made here (a cape, wings, a plain belt, a holster). The base bodies' clothes, hair and
+//! beards are grown from the body itself instead (see [`crate::grown`]).
 //!
 //! Worn items are rigged meshes. Each is moved from the skeleton it was made on onto the body's:
 //! a vertex follows the bones it is skinned to, each bone taken as the segment from its joint to

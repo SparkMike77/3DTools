@@ -1,7 +1,7 @@
 //! A look at a figure while working on it: front, three-quarter, side and back views as a PNG,
 //! the body grey and each item its own colour.
 //!
-//!     cargo run --release -p figures --example look -- out.png body=female pose=Idle_Loop@50 top=tshirt hand_right=sword ...
+//!     cargo run --release -p figures --example look -- out.png body=female pose=Idle_Loop@50 top=g_shirt hair=g_long hand_right=sword ...
 //!
 //! Keys: body, height (cm), weight, muscle (%), pose (name[@percent] or stand/a_pose/t_pose),
 //! head (an item id, or a mesh file of a scan: .stl), any slot id (top, coat, legs, feet, hat,

@@ -77,11 +77,6 @@ impl Body {
         }
     }
 
-    /// Whether the base characters' outfits (cut for the male and female bodies) fit it.
-    pub fn takes_outfits(self) -> bool {
-        matches!(self, Body::Male | Body::Female)
-    }
-
     /// The rig its skeleton is in wear.bin, for items made on it (which need no moving onto it).
     pub(crate) fn rig(self) -> Option<&'static str> {
         match self {
@@ -932,7 +927,7 @@ mod tests {
             for slot in Slot::ALL {
                 let offered = match slot {
                     Slot::Head => family != Family::Base,
-                    Slot::Top | Slot::Legs | Slot::Feet => body.takes_outfits() || family != Family::Base,
+                    Slot::Top | Slot::Legs | Slot::Feet => true,
                     Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt => family == Family::Base,
                     _ => true,
                 };

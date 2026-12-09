@@ -234,17 +234,14 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   to eyes of a man 1.8 m tall) or 1 : N, on a bevelled round base (25 to 60 mm) or none. Clothes
   *grown from the body* (figures/src/grown.rs) come first: on the base bodies and the mannequins, a
   shirt, tunic, trousers, breeches, shorts, shoes, boots, a coat, robe, jerkin, breastplate or plate
-  is the part of the body it covers (cut in the T-posed rest pose at level and cross-arm planes, the
+  (and hair and beards, cut on the head's box) is the part of the body it covers (cut in the T-posed rest pose at level and cross-arm planes, the
   cut shared along mesh edges so it stays whole), stood out along smoothed normals into a closed shell
   (inner copy under the skin, walls along the cut, a raised lip at the cut, a sole underfoot; boots and
   shoes take the feet's place), so it prints whole and follows any pose; skirts and tails are built on
   the posed figure, hung from the waist straight over whatever lies below (a knee raised tents them)
-  and down. Then the packs, dressed and
-  equipped from Quaternius's CC0 packs, per family: on the male and female bodies the fantasy
-  outfits' tunics, trousers and shoes are *pieces* that replace the part of the body they cover (the
-  piece as modelled, its own bare skin joining the body, nothing stacked), with pauldrons or chest armour
-  (leather, plate, spiked: rigid props fitted to the outfits' torso and skinned from it), a hood or a crown,
-  hair, a beard and a belt worn over (the body, and a tunic, kept under armour); the modular man and woman are made of their own head, top, legs
+  and down, as long hair down the back and a long beard down the chest; a ponytail or bun rides on the
+  head. They are the base bodies' only clothes, hair and beards. Then from Quaternius's CC0 packs: a
+  hood or a crown and a belt worn over; the modular man and woman are made of their own head, top, legs
   and feet pieces, mixed freely. Every body takes a pack, cape or wings, something on each hip and in
   each hand (the hand curls into a loose grip round it, the same in every pose). Items are moved from the skeleton they were made
   on onto the body's (bone by bone; hats, hair and shoes by the box the head or foot fills), reshaped

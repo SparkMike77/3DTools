@@ -43,13 +43,22 @@ pub(crate) struct Shell {
     pub thick: f64,
     /// Rounds its outside is smoothed (more: smoother, hiding the body's shape under it).
     pub smooth: usize,
-    /// How much thicker it is along its cut edges (a cuff, a hem, a boot's top), as a share of `thick`.
+    /// How much thicker it is along its cut edges (a cuff, a hem, a boot's top), as a share of
+    /// `thick` (less than 0: thinner, toward a hairline).
     pub lip: f64,
     /// How much thicker it is underneath (a sole), metres.
     pub sole: f64,
     /// The least its outside stands off the body once smoothed, as a share of its thickness.
     pub floor: f64,
+    /// Instead of the levels, arm and neck: a cut on the head (hair, a beard), in the head's own
+    /// measure (see [`HeadCut`]).
+    pub head: Option<HeadCut>,
 }
+
+/// A cut on the head: how far inside it a point is, given the point across the head's box
+/// (-1..1 each way, its middle 0): out to the side (either side: 0 the middle, 1 the side), up
+/// (-1 the jaw, 1 the crown) and forward (-1 the back, 1 the face).
+pub(crate) type HeadCut = fn(f64, f64, f64) -> f64;
 
 /// A hanging tube from `top` to `hem` (body levels), widening `flare` metres per metre down.
 #[derive(Clone, Copy)]
@@ -59,12 +68,43 @@ pub(crate) struct Skirt {
     pub flare: f64,
 }
 
+/// What hangs from the head: long hair down the back, a long beard down the chest. A sheet round
+/// the head from `from` (up the head, as in [`HeadCut`]) down `drop` metres, over the arc of
+/// directions between `arc` (degrees round from the way the face looks, to its left), `thick`
+/// thick, widening by `flare` per metre down.
+#[derive(Clone, Copy)]
+pub(crate) struct Hang {
+    pub from: f64,
+    pub drop: f64,
+    pub arc: (f64, f64),
+    pub thick: f64,
+    pub flare: f64,
+    /// How wide (of its arc) it is at the bottom: 1 as wide as at the top, less: narrowing to a point.
+    pub taper: f64,
+}
+
+/// How far to the side of each way out a point may be and still hold what hangs out (hair falls
+/// down the back over what is behind it, not out over the shoulders beside it).
+const HANG_BAND: f64 = 0.04;
+
+/// Hair gathered up, fixed to the head.
+#[derive(Clone, Copy)]
+pub(crate) enum Knot {
+    Ponytail,
+    /// A long beard: down from the chin, tapering, fixed to the head (so it stays on the chin
+    /// however the head turns or bows).
+    Beard,
+    Bun,
+}
+
 pub(crate) struct Garment {
     pub slot: Slot,
     pub id: &'static str,
     pub label: &'static str,
     pub shells: &'static [Shell],
     pub skirt: Option<Skirt>,
+    pub hang: Option<Hang>,
+    pub knot: Option<Knot>,
 }
 
 // body levels: 0 the soles, 1 the ankle, 2 the knee, 3 the hip joint, 4 the small of the back,
@@ -78,7 +118,13 @@ const COAT: f64 = 0.024;
 const PLATE: f64 = 0.03;
 
 const fn shell(lo: f64, hi: f64, arm: Arm, neck: Option<f64>, thick: f64) -> Shell {
-    Shell { lo, hi, arm, neck, thick, smooth: 6, lip: 0.6, sole: 0.0, floor: 0.85 }
+    Shell { lo, hi, arm, neck, thick, smooth: 6, lip: 0.6, sole: 0.0, floor: 0.85, head: None }
+}
+
+/// A shell cut on the head: hair or a beard (smoothed well, thinning to its edge: hair grows
+/// out of the skin, it has no hem).
+const fn on_head(cut: HeadCut, thick: f64) -> Shell {
+    Shell { lo: -9.0, hi: 99.0, arm: Arm::Any, neck: None, thick, smooth: 16, lip: -0.7, sole: 0.0, floor: 0.85, head: Some(cut) }
 }
 
 impl Shell {
@@ -94,29 +140,88 @@ impl Shell {
 }
 
 pub(crate) const GARMENTS: &[Garment] = &[
-    Garment { slot: Slot::Top, id: "g_shirt", label: "Shirt", shells: &[shell(3.15, TOP, Arm::Upto(0.45), SHIRT_NECK, CLOTH)], skirt: None },
-    Garment { slot: Slot::Top, id: "g_long_shirt", label: "Shirt, long sleeves", shells: &[shell(3.15, TOP, Arm::Upto(1.93), SHIRT_NECK, CLOTH)], skirt: None },
-    Garment { slot: Slot::Top, id: "g_vest", label: "Sleeveless top", shells: &[shell(3.15, TOP, Arm::Sleeveless(0.012), SHIRT_NECK, CLOTH)], skirt: None },
+    Garment { slot: Slot::Top, id: "g_shirt", label: "Shirt", shells: &[shell(3.15, TOP, Arm::Upto(0.45), SHIRT_NECK, CLOTH)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Top, id: "g_long_shirt", label: "Shirt, long sleeves", shells: &[shell(3.15, TOP, Arm::Upto(1.93), SHIRT_NECK, CLOTH)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Top, id: "g_vest", label: "Sleeveless top", shells: &[shell(3.15, TOP, Arm::Sleeveless(0.012), SHIRT_NECK, CLOTH)], skirt: None, hang: None, knot: None },
     Garment { slot: Slot::Top, id: "g_tunic", label: "Tunic", shells: &[shell(3.4, TOP, Arm::Upto(1.9), SHIRT_NECK, CLOTH * 1.2)],
-              skirt: Some(Skirt { top: 3.75, hem: 2.45, flare: 0.12 }) },
-    Garment { slot: Slot::Legs, id: "g_trousers", label: "Trousers", shells: &[shell(1.15, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None },
-    Garment { slot: Slot::Legs, id: "g_breeches", label: "Knee breeches", shells: &[shell(1.8, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None },
-    Garment { slot: Slot::Legs, id: "g_shorts", label: "Shorts", shells: &[shell(2.25, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None },
-    Garment { slot: Slot::Legs, id: "g_skirt", label: "Skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 1.85, flare: 0.2 }) },
-    Garment { slot: Slot::Legs, id: "g_long_skirt", label: "Long skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 0.3, flare: 0.22 }) },
-    Garment { slot: Slot::Feet, id: "g_shoes", label: "Shoes", shells: &[shell(-9.0, 1.1, Arm::Any, NONE, 0.016).sole(0.012).smooth(40)], skirt: None },
-    Garment { slot: Slot::Feet, id: "g_boots", label: "Boots", shells: &[shell(-9.0, 1.55, Arm::Any, NONE, 0.026).sole(0.018).lip(0.8).smooth(40)], skirt: None },
-    Garment { slot: Slot::Feet, id: "g_tall_boots", label: "Tall boots", shells: &[shell(-9.0, 1.9, Arm::Any, NONE, 0.026).sole(0.018).lip(0.8).smooth(40)], skirt: None },
+              skirt: Some(Skirt { top: 3.75, hem: 2.45, flare: 0.12 }), hang: None, knot: None },
+    Garment { slot: Slot::Legs, id: "g_trousers", label: "Trousers", shells: &[shell(1.15, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Legs, id: "g_breeches", label: "Knee breeches", shells: &[shell(1.8, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Legs, id: "g_shorts", label: "Shorts", shells: &[shell(2.25, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Legs, id: "g_skirt", label: "Skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 1.85, flare: 0.2 }), hang: None, knot: None },
+    Garment { slot: Slot::Legs, id: "g_long_skirt", label: "Long skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 0.3, flare: 0.22 }), hang: None, knot: None },
+    Garment { slot: Slot::Feet, id: "g_shoes", label: "Shoes", shells: &[shell(-9.0, 1.1, Arm::Any, NONE, 0.016).sole(0.012).smooth(40)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Feet, id: "g_boots", label: "Boots", shells: &[shell(-9.0, 1.55, Arm::Any, NONE, 0.026).sole(0.018).lip(0.8).smooth(40)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Feet, id: "g_tall_boots", label: "Tall boots", shells: &[shell(-9.0, 1.9, Arm::Any, NONE, 0.026).sole(0.018).lip(0.8).smooth(40)], skirt: None, hang: None, knot: None },
     Garment { slot: Slot::Coat, id: "g_coat", label: "Long coat", shells: &[shell(3.3, TOP, Arm::Upto(1.9), COAT_NECK, COAT).smooth(10)],
-              skirt: Some(Skirt { top: 3.6, hem: 1.7, flare: 0.25 }) },
+              skirt: Some(Skirt { top: 3.6, hem: 1.7, flare: 0.25 }), hang: None, knot: None },
     Garment { slot: Slot::Coat, id: "g_robe", label: "Robe", shells: &[shell(3.3, TOP, Arm::Upto(1.85), COAT_NECK, COAT).smooth(10)],
-              skirt: Some(Skirt { top: 3.6, hem: 0.2, flare: 0.2 }) },
+              skirt: Some(Skirt { top: 3.6, hem: 0.2, flare: 0.2 }), hang: None, knot: None },
     Garment { slot: Slot::Coat, id: "g_jerkin", label: "Jerkin", shells: &[shell(3.3, TOP, Arm::Sleeveless(0.015), COAT_NECK, COAT).smooth(10)],
-              skirt: Some(Skirt { top: 3.6, hem: 2.5, flare: 0.15 }) },
-    Garment { slot: Slot::Coat, id: "g_breastplate", label: "Breastplate", shells: &[shell(3.5, TOP, Arm::Sleeveless(-0.008), SHIRT_NECK, PLATE).smooth(24).lip(0.35)], skirt: None },
-    Garment { slot: Slot::Coat, id: "g_plate", label: "Breastplate and pauldrons", skirt: None,
+              skirt: Some(Skirt { top: 3.6, hem: 2.5, flare: 0.15 }), hang: None, knot: None },
+    Garment { slot: Slot::Coat, id: "g_breastplate", label: "Breastplate", shells: &[shell(3.5, TOP, Arm::Sleeveless(-0.008), SHIRT_NECK, PLATE).smooth(24).lip(0.35)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Coat, id: "g_plate", label: "Breastplate and pauldrons", skirt: None, hang: None, knot: None,
               shells: &[shell(3.5, TOP, Arm::Sleeveless(-0.008), SHIRT_NECK, PLATE).smooth(24).lip(0.35), shell(-9.0, 9.0, Arm::Cap(-0.2, 0.55), NONE, PLATE * 1.6).smooth(40).lip(0.5)] },
+    // hair: the scalp, and what hangs from it or is gathered on it
+    Garment { slot: Slot::Hair, id: "g_crop", label: "Cropped", shells: &[on_head(scalp, 0.006)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Hair, id: "g_short", label: "Short", shells: &[on_head(scalp, 0.014)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Hair, id: "g_bob", label: "Bob", shells: &[on_head(scalp, 0.016)], skirt: None, knot: None,
+              hang: Some(Hang { from: 0.25, drop: 0.11, arc: (62.0, 298.0), thick: 0.016, flare: 0.15, taper: 1.0 }) },
+    Garment { slot: Slot::Hair, id: "g_shoulder", label: "Shoulder length", shells: &[on_head(scalp, 0.016)], skirt: None, knot: None,
+              hang: Some(Hang { from: 0.3, drop: 0.26, arc: (132.0, 228.0), thick: 0.016, flare: 0.0, taper: 0.9 }) },
+    Garment { slot: Slot::Hair, id: "g_long", label: "Long", shells: &[on_head(scalp, 0.016)], skirt: None, knot: None,
+              hang: Some(Hang { from: 0.3, drop: 0.47, arc: (132.0, 228.0), thick: 0.018, flare: 0.0, taper: 0.75 }) },
+    Garment { slot: Slot::Hair, id: "g_ponytail", label: "Ponytail", shells: &[on_head(scalp, 0.01)], skirt: None, hang: None, knot: Some(Knot::Ponytail) },
+    Garment { slot: Slot::Hair, id: "g_bun", label: "Bun", shells: &[on_head(scalp, 0.01)], skirt: None, hang: None, knot: Some(Knot::Bun) },
+    Garment { slot: Slot::Hair, id: "g_mohawk", label: "Mohawk", shells: &[on_head(mohawk, 0.045).smooth(30)], skirt: None, hang: None, knot: None },
+    // beards: the jaw, cheeks and lip, and a long one hanging down the chest
+    Garment { slot: Slot::Beard, id: "g_moustache", label: "Moustache", shells: &[on_head(moustache, 0.012)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Beard, id: "g_goatee", label: "Goatee", shells: &[on_head(goatee, 0.016)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Beard, id: "g_short_beard", label: "Short beard", shells: &[on_head(short_beard, 0.012)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Beard, id: "g_full_beard", label: "Full beard", shells: &[on_head(full_beard, 0.022)], skirt: None, hang: None, knot: None },
+    Garment { slot: Slot::Beard, id: "g_long_beard", label: "Long beard", shells: &[on_head(full_beard, 0.022)], skirt: None, hang: None, knot: Some(Knot::Beard) },
 ];
+
+// the cuts on the head (see [`HeadCut`])
+
+/// Where the hair starts: up the forehead in front, over the ears at the sides, down to the nape
+/// behind them.
+fn hairline(z: f64) -> f64 {
+    if z > 0.0 {
+        HAIR_SIDE + (HAIR_FRONT - HAIR_SIDE) * z
+    } else {
+        let b = ((-z - 0.15) / 0.7).clamp(0.0, 1.0);
+        HAIR_SIDE + (HAIR_NAPE - HAIR_SIDE) * b * b * (3.0 - 2.0 * b)
+    }
+}
+const HAIR_FRONT: f64 = 0.55;
+const HAIR_SIDE: f64 = 0.32;
+const HAIR_NAPE: f64 = -0.45;
+/// The mouth's height on the head.
+const MOUTH: f64 = -0.62;
+
+fn scalp(_x: f64, y: f64, z: f64) -> f64 {
+    y - hairline(z)
+}
+fn mohawk(x: f64, y: f64, z: f64) -> f64 {
+    scalp(x, y, z).min(0.2 - x)
+}
+/// Below the mouth (the line rising up the cheeks toward the ears), the jaw and under the chin.
+fn jaw(x: f64, y: f64, z: f64) -> f64 {
+    (MOUTH + 0.55 * x * x - y).min(z + 0.3).min(y + 1.04).min(0.95 - x)
+}
+fn moustache(x: f64, y: f64, z: f64) -> f64 {
+    (y - MOUTH).min(MOUTH + 0.16 - y).min(0.42 - x).min(z - 0.55)
+}
+fn goatee(x: f64, y: f64, z: f64) -> f64 {
+    (MOUTH - y).min(y + 1.04).min(0.36 - x).min(z - 0.1).max(moustache(x, y, z))
+}
+fn short_beard(x: f64, y: f64, z: f64) -> f64 {
+    jaw(x, y, z)
+}
+fn full_beard(x: f64, y: f64, z: f64) -> f64 {
+    jaw(x, y, z).max(moustache(x, y, z))
+}
 
 /// The garment `id` of `slot`, if it is grown.
 pub(crate) fn find(slot: Slot, id: &str) -> Option<&'static Garment> {
@@ -141,6 +246,8 @@ pub(crate) struct Marks {
     neck_w: f64,
     rib: f64,
     pub pelvis: V3,
+    /// The box the head fills (rest pose).
+    pub head: (V3, V3),
 }
 
 impl Marks {
@@ -155,7 +262,7 @@ impl Marks {
             t.names[j].starts_with("spine") && p[1] >= y0 && p[1] <= y1
         }).map(|(p, _)| p[0].abs()).fold(0.0, f64::max);
         let rib = if rib > 0.0 { rib } else { arm[0][0] * 0.75 };
-        Ok(Marks { ys, arm, neck_w: 0.45 * (t.head_box.1[0] - t.head_box.0[0]), rib, pelvis: at("pelvis")? })
+        Ok(Marks { ys, arm, neck_w: 0.45 * (t.head_box.1[0] - t.head_box.0[0]), rib, pelvis: at("pelvis")?, head: t.head_box })
     }
 
     /// The height of body level `l` (between two levels in proportion; beyond the ends, on past them).
@@ -183,6 +290,14 @@ impl Marks {
 
     /// How far inside shell `s` a point is (metres; less than 0: outside).
     fn inside(&self, s: &Shell, p: V3) -> f64 {
+        if let Some(cut) = s.head {
+            let (lo, hi) = self.head;
+            let q: Vec<f64> = (0..3).map(|k| (p[k] - (lo[k] + hi[k]) / 2.0) / ((hi[k] - lo[k]) / 2.0).max(1e-6)).collect();
+            let size = (hi[1] - lo[1]) / 2.0;
+            // (and on the head: not the hands, held out level with it in the rest pose)
+            let near = (1.35 - q[0].abs()).min(1.5 - q[2].abs()).min(1.8 - q[1].abs());
+            return cut(q[0].abs(), q[1], q[2]).min(near) * size;
+        }
         let (lo, hi) = (self.y(s.lo), self.y(s.hi));
         let mut f = (p[1] - lo).min(hi - p[1]);
         let (a, l) = self.arm_level(p);
@@ -374,44 +489,90 @@ pub(crate) fn cuts(t: &Template, g: &Garment, rest: &[V3], tris: &[[u32; 3]]) ->
     }).filter(|(c, _)| !c.triangles.is_empty()).collect())
 }
 
-/// A hanging tube, open at both ends, facing out, on the posed figure: from the waist (`top`,
-/// where the pelvis has carried it) straight down as far as it hangs at rest (stopping short of
-/// the ground), round whatever `points` there are at each height (the body and what is worn
-/// under it: the legs wherever the pose has put them; `under` out from them; at the top, round
-/// `waist`, the hips and body alone), never narrowing going down, widening by
-/// its flare. Cloth hangs; it does not swing with the thighs.
+/// A skirt (see [`drape`]) from the waist, where the pelvis has carried it: as far down as it
+/// hangs at rest, round `points` (`waist` at the top).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn skirt(t: &Template, posed: &[crate::math::Mat4], points: &[V3], waist: &[V3], under: f64, ground: f64, s: &Skirt) -> Result<(Vec<V3>, Vec<[u32; 3]>), String> {
     let m = Marks::of(t)?;
     let pj = t.names.iter().position(|x| x == "pelvis").ok_or("the body has no pelvis")?;
     let (top, hem) = (m.y(s.top), m.y(s.hem));
     let o = posed[pj].mul(&t.rest[pj].inverse()).point([m.pelvis[0], top, m.pelvis[2]]);
-    let bottom = (o[1] - (top - hem)).max(ground + 0.01);
+    drape(o, top - hem, None, 1.0, None, points, waist, under, under, ground, s.flare)
+}
+
+/// What hangs from the head (see [`Hang`], [`drape`]), round `points` (`head` at the top, `on_head`
+/// out from it).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn hang(t: &Template, posed: &[crate::math::Mat4], points: &[V3], head: &[V3], on_head: f64, under: f64, ground: f64, h: &Hang) -> Result<(Vec<V3>, Vec<[u32; 3]>), String> {
+    let m = Marks::of(t)?;
+    let hj = t.names.iter().position(|x| x == "Head").ok_or("the body has no head")?;
+    let (lo, hi) = m.head;
+    let mv = posed[hj].mul(&t.rest[hj].inverse());
+    let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0 + h.from * (hi[1] - lo[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+    let o = mv.point(mid);
+    // the way the face looks, level
+    let f = sub(mv.point(add(mid, [0.0, 0.0, 1.0])), o);
+    let yaw = f[0].atan2(f[2]);
+    drape(o, h.drop, Some((yaw + h.arc.0.to_radians(), yaw + h.arc.1.to_radians())), h.taper, Some(HANG_BAND), points, head, on_head, under, ground, h.flare)
+}
+
+/// A hanging sheet, facing out, on the posed figure: from `o` straight down `drop` metres (stopping
+/// short of the ground), all the way round (`arc` None: a tube, open at both ends) or over an arc of
+/// directions (radians round the vertical from +Z toward +X; narrowed to `taper` of it at the
+/// bottom), round whatever `points` there are at each height (the body and what is worn under it:
+/// the legs wherever the pose has put them; `under` out from them; at the top, round `top` alone,
+/// `under_top` out), widening by `flare` per metre down. `band_w`: only what lies within it of each
+/// way out holds it out (None: anything that way, its outline's support). Each
+/// way down it hangs in a straight line from the top over the furthest thing it meets (a knee, the
+/// chest), then straight down from there: cloth and hair hang, they do not swing with the limbs.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn drape(o: V3, drop: f64, arc: Option<(f64, f64)>, taper: f64, band_w: Option<f64>, points: &[V3], top: &[V3], under_top: f64, under: f64, ground: f64, flare: f64) -> Result<(Vec<V3>, Vec<[u32; 3]>), String> {
+    let bottom = (o[1] - drop).max(ground + 0.01);
     let drop_all = o[1] - bottom;
     if drop_all <= 0.02 {
-        return Err("the skirt has nowhere to hang".into());
+        return Err("it has nowhere to hang".into());
     }
-    let (cols, rows) = (64usize, (drop_all / 0.02).ceil().max(4.0) as usize);
-    let dirs: Vec<V3> = (0..cols).map(|i| { let a = std::f64::consts::TAU * i as f64 / cols as f64; [a.sin(), 0.0, a.cos()] }).collect();
+    let rows = (drop_all / 0.02).ceil().max(4.0) as usize;
+    let (a0, a1, ring) = match arc { Some((a, b)) => (a, b, false), None => (0.0, std::f64::consts::TAU, true) };
+    let cols = if ring { 64usize } else { (((a1 - a0) / std::f64::consts::TAU * 64.0).ceil() as usize).max(4) + 1 };
     let ys: Vec<f64> = (0..=rows).map(|r| o[1] - drop_all * r as f64 / rows as f64).collect();
+    // each row's directions (an arc narrowing to its taper at the bottom)
+    let dirs_at = |r: usize| -> Vec<V3> {
+        let k = 1.0 - (1.0 - taper) * r as f64 / rows as f64;
+        let (mid, half) = ((a0 + a1) / 2.0, (a1 - a0) / 2.0 * if ring { 1.0 } else { k });
+        (0..cols).map(|i| {
+            let a = if ring { a0 + (a1 - a0) * i as f64 / cols as f64 } else { mid - half + 2.0 * half * i as f64 / (cols - 1) as f64 };
+            [a.sin(), 0.0, a.cos()]
+        }).collect()
+    };
+    let row_dirs: Vec<Vec<V3>> = (0..=rows).map(dirs_at).collect();
+    let at = |i: usize, k: i64| -> usize {
+        // a neighbour round the ring (an arc's ends their own neighbours)
+        let j = i as i64 + k;
+        if ring { j.rem_euclid(cols as i64) as usize } else { j.clamp(0, cols as i64 - 1) as usize }
+    };
     // per row, how far out it must be each way to clear what it goes round
     let need: Vec<Vec<f64>> = ys.iter().enumerate().map(|(r, &y)| {
-        // (the top round the waist alone: a thigh raised to it is hung over, not hung from)
-        let band: Vec<V3> = (if r == 0 { waist } else { points }).iter().filter(|q| (q[1] - y).abs() < 0.025).map(|q| [q[0] - o[0], 0.0, q[2] - o[2]]).collect();
+        let band: Vec<V3> = (if r == 0 { top } else { points }).iter().filter(|q| (q[1] - y).abs() < 0.025).map(|q| [q[0] - o[0], 0.0, q[2] - o[2]]).collect();
         // how far out the outline of what it goes round reaches each way (its support: a ring
         // that far out each way encloses it)
-        let raw: Vec<f64> = dirs.iter().map(|d| band.iter().map(|q| dot(*q, *d)).fold(0.0, f64::max)).collect();
+        let raw: Vec<f64> = row_dirs[r].iter().map(|d| band.iter().filter_map(|q| {
+            let along = dot(*q, *d);
+            band_w.is_none_or(|w| along > 0.0 && norm(sub(*q, scale(*d, along))) < w).then_some(along)
+        }).fold(0.0, f64::max)).collect();
         let mut radius = raw.clone();
         // rounded round, never in from what it goes round
         for _ in 0..4 {
             let prev = radius.clone();
             for i in 0..cols {
-                radius[i] = ((prev[(i + cols - 1) % cols] + 2.0 * prev[i] + prev[(i + 1) % cols]) / 4.0).max(raw[i]);
+                radius[i] = ((prev[at(i, -1)] + 2.0 * prev[i] + prev[at(i, 1)]) / 4.0).max(raw[i]);
             }
         }
-        radius.iter().map(|r| r + under + 0.008).collect()
+        let off = if r == 0 { under_top } else { under };
+        radius.iter().map(|x| x + off + 0.008).collect()
     }).collect();
-    // hung from the waist: each way down, in a straight line from the waist to whatever it hangs
-    // over (a knee), then straight down from there
+    // hung from the top: each way down, in a straight line from the top to whatever it hangs
+    // over, then straight down from there
     let mut v = Vec::new();
     let mut prof = vec![vec![0.0f64; cols]; rows + 1];
     for i in 0..cols {
@@ -424,15 +585,16 @@ pub(crate) fn skirt(t: &Template, posed: &[crate::math::Mat4], points: &[V3], wa
         }
     }
     for (r, &y) in ys.iter().enumerate() {
-        let flare = s.flare * (o[1] - y);
+        let widen = flare * (o[1] - y);
         for i in 0..cols {
-            let rr = prof[r][i] + flare;
-            v.push([o[0] + dirs[i][0] * rr, y, o[2] + dirs[i][2] * rr]);
+            let rr = prof[r][i] + widen;
+            v.push([o[0] + row_dirs[r][i][0] * rr, y, o[2] + row_dirs[r][i][2] * rr]);
         }
     }
     let mut tris = Vec::new();
+    let across = if ring { cols } else { cols - 1 };
     for r in 0..rows {
-        for i in 0..cols {
+        for i in 0..across {
             let j = (i + 1) % cols;
             let (a, b, cc, d) = ((r * cols + i) as u32, (r * cols + j) as u32, ((r + 1) * cols + i) as u32, ((r + 1) * cols + j) as u32);
             // facing out
@@ -441,6 +603,113 @@ pub(crate) fn skirt(t: &Template, posed: &[crate::math::Mat4], points: &[V3], wa
         }
     }
     Ok((v, tris))
+}
+
+/// Hair gathered up (rest pose, on the head's box): a ponytail falling from the back of the crown,
+/// a bun at the back of the head, a long beard down from the chin. Closed.
+pub(crate) fn knot(t: &Template, k: Knot) -> Result<(Vec<V3>, Vec<[u32; 3]>), String> {
+    let m = Marks::of(t)?;
+    let (lo, hi) = m.head;
+    let c = scale(add(lo, hi), 0.5);
+    let half = scale(sub(hi, lo), 0.5);
+    let on = |x: f64, y: f64, z: f64| [c[0] + x * half[0], c[1] + y * half[1], c[2] + z * half[2]];
+    Ok(match k {
+        Knot::Bun => blob(on(0.0, 0.3, -1.0), [half[0] * 0.48, half[0] * 0.44, half[0] * 0.4]),
+        // from inside the jaw's beard down and a little forward, flattened front to back, to a point
+        Knot::Beard => wedge(&[
+            (on(0.0, -0.62, 0.62), half[0] * 0.78, half[2] * 0.3),
+            (on(0.0, -0.95, 0.68), half[0] * 0.8, half[2] * 0.36),
+            (on(0.0, -1.3, 0.72), half[0] * 0.66, half[2] * 0.32),
+            (on(0.0, -1.7, 0.74), half[0] * 0.46, half[2] * 0.26),
+            (on(0.0, -2.05, 0.73), half[0] * 0.26, half[2] * 0.18),
+            (on(0.0, -2.3, 0.7), half[0] * 0.06, half[2] * 0.06),
+        ]),
+        Knot::Ponytail => tube(&[
+            (on(0.0, 0.42, -0.86), half[0] * 0.3),
+            (on(0.0, 0.3, -1.12), half[0] * 0.3),
+            (on(0.0, 0.0, -1.3), half[0] * 0.26),
+            (on(0.0, -0.5, -1.38), half[0] * 0.22),
+            (on(0.0, -1.0, -1.42), half[0] * 0.17),
+            (on(0.0, -1.45, -1.42), half[0] * 0.08),
+        ]),
+    })
+}
+
+/// A closed ellipsoid about `c` with these half-widths.
+fn blob(c: V3, r: [f64; 3]) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let (rings, segs) = (10usize, 16usize);
+    let mut v = vec![[c[0], c[1] + r[1], c[2]]];
+    for i in 1..rings {
+        let a = std::f64::consts::PI * i as f64 / rings as f64;
+        for j in 0..segs {
+            let b = std::f64::consts::TAU * j as f64 / segs as f64;
+            v.push([c[0] + r[0] * a.sin() * b.cos(), c[1] + r[1] * a.cos(), c[2] + r[2] * a.sin() * b.sin()]);
+        }
+    }
+    v.push([c[0], c[1] - r[1], c[2]]);
+    let ring = |i: usize, j: usize| (1 + (i - 1) * segs + j % segs) as u32;
+    let last = v.len() as u32 - 1;
+    let mut t = Vec::new();
+    for j in 0..segs {
+        t.push([0, ring(1, j + 1), ring(1, j)]);
+        t.push([last, ring(rings - 1, j), ring(rings - 1, j + 1)]);
+    }
+    for i in 1..rings - 1 {
+        for j in 0..segs {
+            let (a, b, cc, d) = (ring(i, j), ring(i, j + 1), ring(i + 1, j), ring(i + 1, j + 1));
+            t.push([a, b, d]);
+            t.push([a, d, cc]);
+        }
+    }
+    (v, t)
+}
+
+/// A closed tube along a path of (centre, radius), capped at both ends.
+fn tube(path: &[(V3, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
+    wedge(&path.iter().map(|&(p, r)| (p, r, r)).collect::<Vec<_>>())
+}
+
+/// A closed tube along a path of (centre, half-width across (along X), half-depth), capped at both
+/// ends: elliptical where the two differ.
+fn wedge(path: &[(V3, f64, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let segs = 16usize;
+    let mut v = Vec::new();
+    for (i, &(p, rx, rz)) in path.iter().enumerate() {
+        let d = unit(sub(path[(i + 1).min(path.len() - 1)].0, path[i.saturating_sub(1)].0));
+        // across: X square to the path; the other way, square to both
+        let across = unit(sub([1.0, 0.0, 0.0], scale(d, d[0])));
+        let across = if norm(across) > 0.5 { across } else { unit(crate::cross(d, [0.0, 0.0, 1.0])) };
+        let other = crate::cross(d, across);
+        for j in 0..segs {
+            let a = std::f64::consts::TAU * j as f64 / segs as f64;
+            v.push(add(p, add(scale(across, rx * a.cos()), scale(other, rz * a.sin()))));
+        }
+    }
+    let n = path.len();
+    let first = v.len() as u32;
+    v.push(path[0].0);
+    v.push(path[n - 1].0);
+    let at = |i: usize, j: usize| (i * segs + j % segs) as u32;
+    let mut t = Vec::new();
+    for i in 0..n - 1 {
+        for j in 0..segs {
+            let (a, b, cc, d) = (at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j + 1));
+            t.push([a, b, d]);
+            t.push([a, d, cc]);
+        }
+    }
+    for j in 0..segs {
+        t.push([first, at(0, j + 1), at(0, j)]);
+        t.push([first + 1, at(n - 1, j), at(n - 1, j + 1)]);
+    }
+    // facing out: by the sign of the volume it encloses
+    let vol: f64 = t.iter().map(|tr| { let (a, b, c) = (v[tr[0] as usize], v[tr[1] as usize], v[tr[2] as usize]); dot(a, crate::cross(b, c)) }).sum();
+    if vol < 0.0 {
+        for tr in &mut t {
+            tr.swap(1, 2);
+        }
+    }
+    (v, t)
 }
 
 #[cfg(test)]
@@ -472,7 +741,8 @@ mod tests {
                     let (v, tris) = grow(&cut.on(&t.positions), &cut.triangles, s, &[]);
                     assert!(v.iter().all(|p| p.iter().all(|c| c.is_finite())));
                     assert!(wear::rim(&tris).is_empty(), "{body:?} {}: open", g.id);
-                    assert!(cut.triangles.len() > 50, "{body:?} {}: {} triangles", g.id, cut.triangles.len());
+                    // (a moustache on the mannequin's plain face is a few triangles)
+                    assert!(cut.triangles.len() > 10, "{body:?} {}: {} triangles", g.id, cut.triangles.len());
                 }
             }
         }

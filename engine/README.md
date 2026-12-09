@@ -44,14 +44,13 @@ Python output before that was removed.
   Universal Animation Library 1 and 2's animations (`assets/poses.bin`, made by
   `assets/extract_poses.py`), scaled so it stands at a height; and what they wear and carry
   (`assets/wear.bin`, made by `assets/extract_wear.py` from Quaternius's CC0 outfit, character and
-  prop packs; it also writes the two modular characters' bodies): per body family, pieces that
-  replace part of the body (outfit tunics, trousers and shoes; the modular characters' head, top,
-  legs and feet) and items worn over it (hood, hair, belt), retargeted from their own skeletons by
+  prop packs; it also writes the two modular characters' bodies): the modular characters' pieces
+  (head, top, legs, feet) that make their bodies, and items worn over a body (hood, crowns, belts), retargeted from their own skeletons by
   joint name and posed with the body (`wear.rs`, `dress.rs`; poses carried onto the modular rig joint
   by joint), props on the hands, hips and back, a cape, wings, a belt; and another head in place of
-  the body's (a modular man's or a scan). Clothes grown from the body itself (`grown.rs`): the part of
-  the body a garment covers cut out and stood off it as a closed shell, skirts and tails hung on the
-  posed figure. `examples/look.rs` renders one. And the Models menu's
+  the body's (a modular man's or a scan). Clothes, hair and beards grown from the body itself (`grown.rs`):
+  the part of the body a garment covers cut out and stood off it as a closed shell, skirts, tails,
+  long hair and beards hung on the posed figure. `examples/look.rs` renders one. And the Models menu's
   models (`models.rs`, `assets/models.bin` made by `assets/extract_models.py`): mechs, drones,
   aliens and creatures with their own skeletons and animations, posed and split by colour.
 - **`sidecar`**: the engine process: the editor's commands as JSON lines on stdin / stdout, the

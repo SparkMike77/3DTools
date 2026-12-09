@@ -3,8 +3,8 @@ Quaternius's CC0 packs (all public domain: see LICENSE.txt):
 
     python extract_wear.py <folder holding the packs as downloaded>
 
-Read from it: "Modular Character Outfits - Fantasy[Standard]", "Ultimate Modular Men- Feb 2022-2026",
-"Ultimate Modular Women - April 2022-2026", "Universal Base Characters[Standard]" (hairstyles),
+Read from it: "Modular Character Outfits - Fantasy[Standard]" (the hood, belts and the rigs),
+"Ultimate Modular Men- Feb 2022-2026", "Ultimate Modular Women - April 2022-2026",
 "Ultimate RPG Items Pack - Aug 2019-2026", "Ultimate Gun Pack - July 2019-2026",
 "Survival Pack - Sept 2020-2026", "Sci-Fi Essentials Kit[Standard]", and body_male.glb and
 body_female.glb of this folder (where the base characters' heads and feet are). Also writes
@@ -48,7 +48,6 @@ TOP = {'b': 127, 'B': 255, 'h': 32767, 'H': 65535}
 FANTASY = 'Modular Character Outfits - Fantasy[Standard]/Modular Character Outfits - Fantasy[Standard]/Exports/glTF (Godot-Unreal)/Modular Parts'
 MEN = 'Ultimate Modular Men- Feb 2022-2026/Ultimate Modular Men- Feb 2022/Individual Characters/glTF'
 WOMEN = 'Ultimate Modular Women - April 2022-2026/Ultimate Modular Women - April 2022/Individual Characters/glTF'
-HAIR = 'Universal Base Characters[Standard]/Universal Base Characters[Standard]/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)'
 RPG = 'Ultimate RPG Items Pack - Aug 2019-2026/Ultimate RPG Items Pack - Aug 2019/OBJ'
 GUNS = 'Ultimate Gun Pack - July 2019-2026/Ultimate Gun Pack - July 2019/OBJ'
 SURVIVAL = 'Survival Pack - Sept 2020-2026/Survival Pack - Sept 2020/OBJ'
@@ -144,29 +143,13 @@ def named(*names):
 F = lambda name, mats=not_skin, nodes=None: ('fantasy_male' if name.startswith('Male') else 'ubc_female', f'{FANTASY}/{name}.gltf', nodes or (lambda n: True), mats)
 M = lambda name, piece, mats=not_skin: ('modular_men', f'{MEN}/{name}.gltf', ends(*piece.split('|')), mats)
 W = lambda name, piece, mats=not_skin: ('modular_women', f'{WOMEN}/{name}.gltf', ends(*piece.split('|')), mats)
-H = lambda name: ('ubc_female', f'{HAIR}/{name}.gltf', lambda n: True, lambda m: True)
 
 WORN = [
-    # pieces of the base characters' own outfits: each takes the place of that part of the body
-    # (kind 2), with the skin it shows (the hands of the arms)
-    ('peasant_tunic', 'Peasant tunic', 'top', {'m': [F('Male_Peasant_Body', ALL), F('Male_Peasant_Arms', ALL)], 'f': [F('Female_Peasant_Body', ALL), F('Female_Peasant_Arms', ALL)]}),
-    ('ranger_tunic', 'Ranger tunic', 'top', {'m': [F('Male_Ranger_Body', ALL, named('Male_Ranger_Body')), F('Male_Ranger_Arms', ALL)],
-                                             'f': [F('Female_Ranger_Body', ALL, named('Female_Ranger_Body')), F('Female_Ranger_Arms', ALL)]}),
-    ('peasant_trousers', 'Peasant trousers', 'legs', {'m': [F('Male_Peasant_Legs', ALL)], 'f': [F('Female_Peasant_Legs', ALL)]}),
-    ('ranger_trousers', 'Ranger trousers', 'legs', {'m': [F('Male_Ranger_Legs', ALL)], 'f': [F('Female_Ranger_Legs', ALL)]}),
-    ('peasant_shoes', 'Peasant shoes', 'feet', {'m': [F('Male_Peasant_Feet', ALL)], 'f': [F('Female_Peasant_Feet', ALL)]}),
-    ('ranger_boots', 'Ranger boots', 'feet', {'m': [F('Male_Ranger_Feet_Boots', ALL)], 'f': [F('Female_Ranger_Feet', ALL)]}),
-    # worn over them
-    ('pauldrons', 'Ranger pauldrons', 'coat', {'m': [F('Male_Ranger_Acc_Pauldron')], 'f': [F('Female_Ranger_Acc_Pauldrons')]}),
+    # (the base characters' outfits, pauldrons, hair and beards are no longer taken: clothes, hair
+    # and beards are grown from the body, see figures/src/grown.rs)
+    # worn over the body
     ('hood', 'Ranger hood', 'hat', {'m': [F('Male_Ranger_Head_Hood')], 'f': [F('Female_Ranger_Head_Hood')]}),
     ('ranger_belt', 'Ranger belts', 'belt', {'m': [F('Male_Ranger_Body', nodes=ends('Belt_1', 'Belt_2'))], 'f': [F('Female_Ranger_Body', nodes=ends('Belt_1', 'Belt_2'))]}),
-    # hair and beards of the base characters
-    ('buzzed', 'Buzzed', 'hair', {'': [H('Hair_Buzzed')]}),
-    ('buzzed_soft', 'Buzzed, soft', 'hair', {'': [H('Hair_BuzzedFemale')]}),
-    ('parted', 'Short, parted', 'hair', {'': [H('Hair_SimpleParted')]}),
-    ('long', 'Long', 'hair', {'': [H('Hair_Long')]}),
-    ('buns', 'Buns', 'hair', {'': [H('Hair_Buns')]}),
-    ('beard', 'Beard', 'beard', {'': [H('Hair_Beard')]}),
     # the modular characters' own pack: worn over the body (its back)
     ('adventurer_pack', 'Adventurer backpack', 'back', {'': [M('Adventurer', 'Backpack', lambda m: True)]}),
 ]
@@ -230,17 +213,8 @@ HELD = [
 ]
 
 # rigid props worn on the body, fitted to a rig here and skinned to it (kind 0, like the clothes):
-# crowns on the head (wholly on the head bone, sized and set by the head box), and chest armour
-# (sized to a tunic's torso, each point skinned as the tunic point nearest it). (id, label, file)
+# crowns on the head (wholly on the head bone, sized and set by the head box). (id, label, file)
 CROWNS = [('crown', 'Crown', f'{RPG}/Crown.obj'), ('crown_jewelled', 'Crown, jewelled', f'{RPG}/Crown2.obj')]
-ARMOUR = [('leather_armour', 'Leather armour', f'{RPG}/Armor_Leather.obj'),
-          ('plate_armour', 'Plate armour', f'{RPG}/Armor_Metal.obj'),
-          ('spiked_armour', 'Spiked armour', f'{RPG}/Armor_Black.obj')]
-# the armours share one torso, the leather one's (it has no pauldrons or spikes): each is fitted
-# as that is
-ARMOUR_TORSO = f'{RPG}/Armor_Leather.obj'
-# which tunic each body's armour is fitted to: variant, rig, the tunic's body
-ARMOUR_FIT = [('m', 'fantasy_male', ['Male_Peasant_Body']), ('f', 'ubc_female', ['Female_Peasant_Body'])]
 
 # on a hip: (id, label, file, outward, up, real length (m) of the longest side)
 HIP = [
@@ -456,7 +430,7 @@ def rigs(root, here):
 
 
 def worn_props(root, rig_list, rig_index):
-    """The crowns and armours as worn items: placed on a rig, skinned to it."""
+    """The crowns as worn items: placed on a rig, skinned to it."""
     out = []
     # crowns: on the base female rig's head, any body (the head box moves them onto the wearer's)
     rig = 'ubc_female'
@@ -475,51 +449,6 @@ def worn_props(root, rig_list, rig_index):
         skin = [((head_bone, 0, 0, 0), (1.0, 0.0, 0.0, 0.0))] * len(vs)
         vs, fs, skin = weld(vs, fs, skin)
         out.append((wid, label, 'hat', '', 0, rig_index[rig], vs, fs, skin, len(fs)))
-    # armour: the leather armour's box onto the tunic's torso, the same move for every armour
-    torso_vs, _ = read_obj(root / ARMOUR_TORSO)
-    alo, ahi = box(torso_vs)
-    for variant, rig, files in ARMOUR_FIT:
-        names = [n for n, _ in rig_list[rig_index[rig]][1]]
-        pts, skins, core = [], [], []
-        for f in files:
-            g = Gltf(root / FANTASY / f'{f}.gltf')
-            gnames = [g.nodes[i]['name'] for i in g.j['skins'][0]['joints']]
-            for _, _, p in g.pieces(lambda n: True):
-                pos = g.acc(p['attributes']['POSITION'])
-                js = g.acc(p['attributes']['JOINTS_0'])
-                ws = g.acc(p['attributes']['WEIGHTS_0'])
-                for v, j, w in zip(pos, js, ws):
-                    if not f.endswith('_Body'):
-                        continue
-                    pts.append(v)
-                    skins.append((tuple(names.index(gnames[int(x)]) for x in j), w))
-                    top = gnames[int(j[max(range(4), key=lambda q: w[q])])]
-                    if top.startswith('spine') or top.startswith('clavicle'):
-                        core.append(v)
-        tlo, thi = box(core)
-        mid = [(tlo[i] + thi[i]) / 2 for i in range(3)]
-        amid = [(alo[i] + ahi[i]) / 2 for i in range(3)]
-        ks = [(thi[i] - tlo[i]) / (ahi[i] - alo[i]) * ARMOUR_ROOM[i] for i in range(3)]
-        for wid, label, path in ARMOUR:
-            vs, fs = read_obj(root / path)
-            vs = [tuple((p[i] - amid[i]) * ks[i] + mid[i] + ARMOUR_SHIFT[i] * (thi[i] - tlo[i]) for i in range(3)) for p in vs]
-            # each point skinned as the tunic's body is around it (its nearest few points, nearer
-            # counting more): spread so the plates bend gently, and from the body only, not its
-            # sleeves (a spike at the side must not go with the arm)
-            skin = []
-            for v in vs:
-                near = sorted(range(len(pts)), key=lambda i: (pts[i][0] - v[0]) ** 2 + (pts[i][1] - v[1]) ** 2 + (pts[i][2] - v[2]) ** 2)[:ARMOUR_SPREAD]
-                acc = {}
-                for i in near:
-                    d = math.dist(pts[i], v) + 0.01
-                    for j, w in zip(*skins[i]):
-                        acc[j] = acc.get(j, 0.0) + w / d
-                top = sorted(acc.items(), key=lambda x: -x[1])[:4]
-                top += [(0, 0.0)] * (4 - len(top))
-                total = sum(w for _, w in top)
-                skin.append((tuple(j for j, _ in top), tuple(w / total for _, w in top)))
-            vs, fs, skin = weld(vs, fs, skin)
-            out.append((wid, label, 'coat', variant, 0, rig_index[rig], vs, fs, skin, len(fs)))
     return out
 
 
@@ -529,10 +458,7 @@ CROWN_WIDTH = 1.05
 CROWN_DOWN = 0.3
 CROWN_BACK = 0.0
 # an armour's room over the tunic's torso (x, y, z) and how far it is moved (of the torso's size)
-ARMOUR_ROOM = (1.08, 1.0, 1.12)
-ARMOUR_SHIFT = (0.0, 0.0, 0.0)
 # how many of the tunic's points around each of an armour's its skin is taken from
-ARMOUR_SPREAD = 12
 
 
 def write(root, here):

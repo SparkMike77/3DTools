@@ -61,15 +61,15 @@ const TOPICS = [
           waist), <b>muscle</b>, shoulder and hip span, and head and hand size (heroic proportions); standing (arms at the
           sides, A-pose or T-pose) or in any of 84 <b>poses</b> caught from Quaternius's animations (sword and shield,
           pistol, spells, crouching, kneeling, sitting, fallen, zombie…), at the <b>moment</b> through it you choose; at 28, 32, 35, 54 or 75 mm scale (feet to eyes of a man 1.8 m tall) or 1 : N, on a
-          round base of 25 to 60 mm or none. Dress and equip it. The first choices of clothes are <b>grown from the body
-          itself</b>, so they always print whole: a shirt (short or long sleeves, or sleeveless), a tunic, trousers, knee
-          breeches, shorts, shoes, boots and tall boots, a long coat, a robe, a jerkin, a breastplate and plate with
-          pauldrons. Each is the part of the body it covers cut at clean lines and stood out from it as a closed
-          layer, with a raised band at its cuffs and hems and a sole under footwear; skirts, a tunic's, coat's or
-          robe's tails hang straight down from the waist round the legs, wherever the pose puts them. They fit the
-          male and female bodies and the mannequins. The male and female bodies also wear the packs' fantasy outfits as
-          whole pieces that <b>replace</b> that part of the body (a <b>tunic</b>, <b>trousers</b>, <b>shoes or boots</b>, as
-          they were modelled, with no stacking), plus pauldrons or chest <b>armour</b> (leather, plate or spiked), a <b>hood</b> or a <b>crown</b>, <b>hair</b>, a <b>beard</b> and a
+          round base of 25 to 60 mm or none. Dress and equip it. The clothes, <b>hair</b> and <b>beards</b> are <b>grown
+          from the body itself</b>, so they always print whole: a shirt (short or long sleeves, or sleeveless), a tunic,
+          trousers, knee breeches, shorts, skirts, shoes, boots and tall boots, a long coat, a robe, a jerkin, a
+          breastplate and plate with pauldrons; cropped, short, bob, shoulder-length, long, ponytail, bun or mohawk hair;
+          a moustache, goatee, short, full or long beard. Each is the part of the body it covers cut at clean lines and
+          stood out from it as a closed layer, with a raised band at its cuffs and hems and a sole under footwear (hair
+          and beards thin out to their edge); skirts, a tunic's, coat's or robe's tails hang straight down from the waist
+          round the legs, wherever the pose puts them, long hair down the back and a long beard down the chest. They fit
+          the male and female bodies and the mannequins, which also take a <b>hood</b> or a <b>crown</b> and a
           <b>belt</b>. The <b>modular</b> man and woman are built from their own <b>head</b>, <b>top</b>, <b>legs</b> and
           <b>feet</b> pieces (a witch, a king, a space suit…, the head with its hat or hair on), mixed as you like. Every body
           takes a <b>pack, cape or wings</b> on the back, something hung on <b>each hip</b> (a pouch, a knife, a holstered
@@ -186,9 +186,9 @@ const TOPICS = [
       <ul>
         <li><b>Figures</b>: the bodies of the Models menu's figures are <a href="https://quaternius.com">Quaternius</a>'s
           "Universal Base Characters" (male and female) and the mannequins of his "Universal Animation Library" 1 and 2;
-          the poses are moments of the animations of his Universal Animation Library 1 and 2; the clothes, hair, hats and
-          gear (and crowns and armour) are from his "Modular Character Outfits - Fantasy", "Ultimate Modular Men", "Ultimate Modular Women",
-          Universal Base Characters hairstyles, "Ultimate RPG Items", "Ultimate Gun Pack", "Survival Pack" and "Sci-Fi
+          the poses are moments of the animations of his Universal Animation Library 1 and 2; the hood, belts, hats and
+          gear (and crowns) are from his "Modular Character Outfits - Fantasy", "Ultimate Modular Men", "Ultimate Modular Women",
+          "Ultimate RPG Items", "Ultimate Gun Pack", "Survival Pack" and "Sci-Fi
           Essentials Kit"; the models are from his "Animated Mech Pack", "Cyberpunk Game Kit", "Modular SciFi MegaKit"
           and "Sci-Fi Essentials Kit"; all CC0 (public domain); reshaped, fitted and posed by 3DTools.</li>
         <li><b>Terrain Tiles</b> (<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles on AWS</a>,
