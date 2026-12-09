@@ -138,7 +138,386 @@ pub fn makers() -> Vec<Maker> {
     params.push(Param::num("base_height", "Base height", 3.0, 1.0, 10.0, 0.5).unit("mm").show(json!({"base": ["25", "28.5", "32", "40", "50", "60"]})));
     vec![Maker::new("figure", "Figure", "Figures",
         "A human figure for tabletop games, reshaped to the character's height, weight, muscle and proportions, standing or caught in any of 84 animations, dressed and equipped (clothes, hair, hats, a pack, a belt and what hangs on it, something in each hand), at a wargaming scale and optionally on a round base. Bodies, animations and items: Quaternius's CC0 packs.",
-        params, false, &["Figure"], figure).miniature()]
+        params, false, &["Figure"], figure).miniature(), model_maker()]
+}
+
+// --- models: creatures, mechs and machines (not human figures) -----------------------------------
+
+/// The models that float (drones, aliens): they go on a flying stand, a post from the base.
+const FLYING: &[&str] = &["cyber_flyer", "cyber_flyer_gun", "alien_cyclop", "alien_oculichrysalis", "alien_scolitex", "scifi_eye_drone"];
+
+/// The round bases a model can stand on, mm; "auto" picks the smallest its footprint fits.
+const BASES: &[f64] = &[25.0, 28.5, 32.0, 40.0, 50.0, 60.0, 80.0, 100.0, 120.0, 160.0];
+
+/// The key of model `id`'s pose setting (made once, kept for the program's life).
+fn pose_key(id: &str) -> &'static str {
+    static KEYS: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
+    let keys = KEYS.get_or_init(|| figures::models::list().unwrap_or_default().into_iter()
+        .map(|m| { let k: &'static str = Box::leak(format!("pose_{}", m.id).into_boxed_str()); (m.id, k) }).collect());
+    keys.iter().find(|(m, _)| m == id).map_or("pose", |(_, k)| *k)
+}
+
+fn model_maker() -> Maker {
+    let models = figures::models::list().unwrap_or_default();
+    let choices: Vec<(serde_json::Value, String)> = models.iter().map(|m| (json!(m.id), format!("{}: {}", m.group, m.label))).collect();
+    let animated: Vec<&str> = models.iter().filter(|m| !m.clips.is_empty()).map(|m| m.id.as_str()).collect();
+    let mut params = vec![
+        Param { choices: Some(choices), ..Param::new("model", "Model", "choice", json!(models.first().map_or("", |m| m.id.as_str()))) }.dropdown()
+            .help("Quaternius's CC0 mechs, cyberpunk drones and turrets, aliens and sci-fi creatures, each with its own skeleton and animations"),
+    ];
+    for m in &models {
+        if m.clips.is_empty() {
+            continue;
+        }
+        let mut poses: Vec<(serde_json::Value, String)> = vec![(json!("rest"), "As modelled".to_string())];
+        let mut clips = m.clips.clone();
+        clips.sort_by(|a, b| a.1.cmp(&b.1));
+        poses.extend(clips.iter().map(|(n, l)| (json!(n), l.clone())));
+        let default = m.clips.iter().find(|c| c.0.contains("Idle")).map_or("rest", |c| c.0.as_str());
+        params.push(Param { choices: Some(poses), ..Param::new(pose_key(&m.id), "Pose", "choice", json!(default)) }.dropdown()
+            .show(json!({"model": [m.id]})).help("As modelled, or a moment of one of the model's own animations"));
+    }
+    params.push(Param::num("moment", "Moment", 50.0, 0.0, 100.0, 5.0).unit("%").show(json!({"model": animated})).slider()
+        .help("How far through the animation the model is caught: 0 its start, 100 its end"));
+    params.push(Param::choice("scale", "Scale", "32", &[("28", "28 mm"), ("32", "32 mm"), ("35", "35 mm"), ("54", "54 mm"), ("75", "75 mm"), ("ratio", "1 : N")])
+        .help("The scale the figures are made at: a model is taken as its pack made it, in metres (a mech some 5 to 6 m tall, a drone 1 m), then sized by Size"));
+    params.push(Param::int("ratio", "1 :", 56, 6, 300).show(json!({"scale": ["ratio"]})));
+    params.push(Param::num("size", "Size", 100.0, 10.0, 400.0, 5.0).unit("%").slider()
+        .help("Larger or smaller than the pack made it (at the scale above)"));
+    params.push(Param::choice("stand", "Stand", "auto", &[("auto", "Flyers on a post"), ("ground", "On the base"), ("post", "On a post")])
+        .help("A flying stand: a post from the base up into the model, to hold a flyer in the air (drones and aliens float; the others stand)"));
+    params.push(Param::num("post_height", "Post height", 20.0, 5.0, 80.0, 1.0).unit("mm").slider().show(json!({"stand": ["auto", "post"]}))
+        .help("How high the post holds the model off the base"));
+    params.push(Param::choice("parts", "Parts", "separate", &[("separate", "Separate, by colour"), ("one", "One solid")])
+        .help("Each colour of the model (and the base) as its own part, to see and paint them apart; or everything merged into one solid to print"));
+    params.push(Param::choice("detail", "Detail", "normal", &DETAIL.iter().map(|d| (d.0, d.1)).collect::<Vec<_>>())
+        .help("How finely the model is rebuilt: Fine keeps the most detail; Smooth gives fewer, larger facets and softer shapes"));
+    params.push(Param::num("wall", "Thin parts at least", 0.6, 0.2, 3.0, 0.1).unit("mm")
+        .help("Open surfaces of the model (fins, thin plates) are made solid this thick (at the print's size)"));
+    let sized: Vec<String> = BASES.iter().map(|b| format!("{b}")).collect();
+    let mut base: Vec<(String, String)> = vec![("none".into(), "None".into()), ("auto".into(), "Round, to fit".into())];
+    base.extend(sized.iter().map(|b| (b.clone(), format!("{b} mm round"))));
+    let base_refs: Vec<(&str, &str)> = base.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    params.push(Param::choice("base", "Base", "auto", &base_refs));
+    let with_base: Vec<&str> = base.iter().map(|(a, _)| a.as_str()).filter(|a| *a != "none").collect();
+    params.push(Param::num("base_height", "Base height", 3.0, 1.0, 10.0, 0.5).unit("mm").show(json!({"base": with_base})));
+    Maker::new("model", "Model", "Creatures and machines",
+        "A mech, drone, turret, alien or sci-fi creature for tabletop games, standing or caught at a moment of its own animations, at a wargaming scale, by colour or as one solid, on a round base (flyers on a post). Models and animations: Quaternius's CC0 packs.",
+        params, false, &["Model"], model).miniature()
+}
+
+fn model(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
+    let id = v.s("model");
+    let info = figures::models::list()?.into_iter().find(|m| m.id == id).ok_or_else(|| format!("unknown model '{id}'"))?;
+    let pose = if info.clips.is_empty() { "rest" } else { v.s(pose_key(id)) };
+    let clip = if pose == "rest" || pose.is_empty() { None } else { Some(pose) };
+    let parts = figures::models::posed(id, clip, v.f("moment") / 100.0)?;
+    let k = mm_per_metre(v) * v.f("size") / 100.0;
+    // Z up, facing -Y (toward the default view), mm
+    let mut placed: Vec<(String, u32, Vec<[f64; 3]>, Vec<[u32; 3]>)> = parts.into_iter()
+        .map(|p| (p.name, p.rgb, p.positions.iter().map(|q| [q[0] * k, -q[2] * k, q[1] * k]).collect(), p.triangles)).collect();
+    let all = || placed.iter().flat_map(|p| p.2.iter());
+    let lo: [f64; 3] = std::array::from_fn(|c| all().map(|q| q[c]).fold(f64::MAX, f64::min));
+    let hi: [f64; 3] = std::array::from_fn(|c| all().map(|q| q[c]).fold(f64::MIN, f64::max));
+    if !lo[0].is_finite() {
+        return Err("the model came out empty".into());
+    }
+    let height = hi[2] - lo[2];
+    let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+    let post = match v.s("stand") {
+        "post" => true,
+        "ground" => false,
+        _ => FLYING.contains(&id),
+    };
+    let base = match v.s("base") {
+        "none" => None,
+        "auto" => {
+            // the smallest base the model's footprint (most of its width) fits on
+            let want = (hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.85;
+            Some(*BASES.iter().find(|b| **b >= want).unwrap_or(BASES.last().unwrap()))
+        }
+        b => Some(b.parse::<f64>().map_err(|_| "unknown base")?),
+    };
+    let top = base.map_or(0.0, |_| v.f("base_height"));
+    // on the base (its lowest point a little into it), or held over it on the post; centred on it
+    let lift = if post { top + v.f("post_height") } else { (top - SINK).max(0.0) };
+    for p in &mut placed {
+        for q in &mut p.2 {
+            *q = [q[0] - mid[0], q[1] - mid[1], q[2] - lo[2] + lift];
+        }
+    }
+    let wall = v.f("wall");
+    // open surfaces (a fin, a plate) given the least wall all round; closed ones as they are
+    let least: Vec<f64> = placed.iter().map(|p| if open(&p.3) { wall / 2.0 } else { 0.0 }).collect();
+    let mut extra: Vec<(String, u32, Vec<[f64; 3]>, Vec<[u32; 3]>)> = Vec::new();
+    if post {
+        // up from the base into the middle of the model, a third of its height (to hold it fast)
+        let r = (wall * 2.0).max(1.2);
+        let (pv, pt) = rod(r, (top - SINK).max(0.0), lift + height / 3.0);
+        extra.push(("Stand".into(), BASE_COLOUR, pv, pt));
+    }
+    let disc = base.map(|d| base_disc(d / 2.0, v.f("base_height")));
+    let (steps, smooth) = DETAIL.iter().find(|d| d.0 == v.s("detail")).map_or((300.0, 0.35), |d| (d.2, d.3));
+    // the grid: the detail's steps over the model's widest, fine enough for the thinnest wall but
+    // no finer than 400 cells across nor than a printer can show (a mech is several times a
+    // figure's size, a drone a fraction of it)
+    let widest = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(height);
+    let grid = (widest / steps).min(wall / 4.0).max(widest / 400.0).clamp(MODEL_GRID, 0.6);
+    let strut = (wall * 1.5).max(0.8) / 2.0;
+    if v.s("parts") == "one" {
+        // as one, over the whole: the base and the stand too
+        let span = widest.max(lift + height).max(base.unwrap_or(0.0));
+        let one_grid = (span / steps).max(span / 400.0).clamp(MODEL_GRID, 0.6);
+        let mut surfaces: Vec<(&[[f64; 3]], &[[u32; 3]])> = Vec::new();
+        let mut thick: Vec<f64> = Vec::new();
+        if let Some((bv, bt)) = &disc {
+            surfaces.push((bv, bt));
+            thick.push(0.0);
+        }
+        for (_, _, pv, pt) in &extra {
+            surfaces.push((pv, pt));
+            thick.push(0.0);
+        }
+        surfaces.extend(placed.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())));
+        thick.extend(&least);
+        let (mut rv, mut rt) = crate::voxel::layered_thick(&surfaces, &thick, one_grid, smooth, true).pop().unwrap_or_default();
+        if rt.is_empty() {
+            return Err("the model came out empty".into());
+        }
+        // pieces left loose (the models are made of pieces that need not touch) joined to the rest
+        // by struts, and the whole made again with them
+        let joins = struts(&[(&rv, &rt)], one_grid * 1.5, strut, &|_| false);
+        if !joins.is_empty() {
+            for (sv, st) in &joins {
+                surfaces.push((sv, st));
+                thick.push(0.0);
+            }
+            (rv, rt) = crate::voxel::layered_thick(&surfaces, &thick, one_grid, smooth, true).pop().unwrap_or_default();
+        }
+        return Ok(vec![Solid::new(rv, rt, &info.label).colored(placed[0].1)]);
+    }
+    // by colour: on one grid, each part where it is the outermost, so none passes through another
+    let surfaces: Vec<(&[[f64; 3]], &[[u32; 3]])> = placed.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())).collect();
+    let made = crate::voxel::layered_thick(&surfaces, &least, grid, smooth, false);
+    let mut out = Vec::new();
+    for ((name, rgb, _, _), (rv, rt)) in placed.iter().zip(made) {
+        if !rt.is_empty() {
+            out.push(Solid::new(rv, rt, name).colored(*rgb));
+        }
+    }
+    if out.is_empty() {
+        return Err("the model came out empty".into());
+    }
+    for (name, rgb, pv, pt) in extra {
+        out.push(Solid::new(pv, pt, &name).colored(rgb));
+    }
+    if let Some((bv, bt)) = disc {
+        out.push(Solid::new(bv, bt, "Base").colored(BASE_COLOUR));
+    }
+    // pieces that touch nothing (of any colour, the stand or the base) held by struts
+    let all: Vec<(&[[f64; 3]], &[[u32; 3]])> = out.iter().filter(|s| s.name != "Base" && s.name != "Stand").map(|s| (s.v.as_slice(), s.f.as_slice())).collect();
+    let (floor, reach, post_r, post_top) = (lift.min(top) + grid * 1.5, base.map_or(0.0, |d| d / 2.0), (wall * 2.0).max(1.2) + grid, lift + height / 3.0);
+    let on = |p: &[f64; 3]| (base.is_some() && p[2] <= floor && p[0].hypot(p[1]) <= reach)
+        || (post && p[2] <= post_top && p[0].hypot(p[1]) <= post_r);
+    let joins = struts(&all, grid * 1.5, strut, &on);
+    if !joins.is_empty() {
+        let (mut sv, mut st) = (Vec::new(), Vec::new());
+        for (v, t) in joins {
+            let at = sv.len() as u32;
+            sv.extend(v);
+            st.extend(t.into_iter().map(|x| x.map(|i| i + at)));
+        }
+        // (each strut a solid of its own; together one part)
+        out.push(Solid::new(sv, st, "Struts").colored(BASE_COLOUR));
+    }
+    Ok(out)
+}
+
+/// The finest grid a model is rebuilt on, mm: finer than a printer shows is wasted time.
+const MODEL_GRID: f64 = 0.08;
+
+/// Struts (round rods `r` across) joining the islands of `meshes` into one: where two meshes'
+/// vertices come within `snap` they are taken as joined, and all that `anchored` holds; each loose island is joined to the
+/// nearest of the rest, nearest pairs first, each strut running a little into both.
+fn struts(meshes: &[(&[[f64; 3]], &[[u32; 3]])], snap: f64, r: f64, anchored: &dyn Fn(&[f64; 3]) -> bool) -> Vec<(Vec<[f64; 3]>, Vec<[u32; 3]>)> {
+    let points: Vec<[f64; 3]> = meshes.iter().flat_map(|m| m.0.iter().copied()).collect();
+    let mut parent: Vec<usize> = (0..points.len()).collect();
+    // what rests on the base or the stand is held by it: all one island
+    let mut anchor: Option<usize> = None;
+    for (i, p) in points.iter().enumerate() {
+        if anchored(p) {
+            match anchor {
+                Some(a) => join(&mut parent, i, a),
+                None => anchor = Some(i),
+            }
+        }
+    }
+    fn root(p: &mut [usize], mut i: usize) -> usize {
+        while p[i] != i {
+            p[i] = p[p[i]];
+            i = p[i];
+        }
+        i
+    }
+    fn join(p: &mut [usize], a: usize, b: usize) {
+        let (a, b) = (root(p, a), root(p, b));
+        if a != b {
+            p[a] = b;
+        }
+    }
+    let mut at = 0;
+    for (v, t) in meshes {
+        for tri in t.iter() {
+            join(&mut parent, at + tri[0] as usize, at + tri[1] as usize);
+            join(&mut parent, at + tri[1] as usize, at + tri[2] as usize);
+        }
+        at += v.len();
+    }
+    // across meshes (and seams): points within snap of each other
+    let key = |p: &[f64; 3]| p.map(|c| (c / snap).floor() as i64);
+    let mut cells: std::collections::HashMap<[i64; 3], Vec<usize>> = std::collections::HashMap::new();
+    for (i, p) in points.iter().enumerate() {
+        cells.entry(key(p)).or_default().push(i);
+    }
+    for (i, p) in points.iter().enumerate() {
+        let k = key(p);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(list) = cells.get(&[k[0] + dx, k[1] + dy, k[2] + dz]) {
+                        for &j in list {
+                            if j < i && dist2(points[i], points[j]) <= snap * snap {
+                                join(&mut parent, i, j);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // the islands, each as a sample of its points (enough to find where it comes nearest another)
+    let mut islands: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+    for i in 0..points.len() {
+        let r0 = root(&mut parent, i);
+        islands.entry(r0).or_default().push(i);
+    }
+    // (a void inside the solid is an island facing inward: nothing to hold)
+    let mut volume: std::collections::HashMap<usize, f64> = std::collections::HashMap::new();
+    let mut at = 0;
+    for (v, t) in meshes {
+        for tri in t.iter() {
+            let (a, b, c) = (v[tri[0] as usize], v[tri[1] as usize], v[tri[2] as usize]);
+            let six = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+            *volume.entry(root(&mut parent, at + tri[0] as usize)).or_default() += six;
+        }
+        at += v.len();
+    }
+    islands.retain(|r0, _| volume.get(r0).copied().unwrap_or(0.0) > 0.0 || anchor.is_some_and(|a| root(&mut parent, a) == *r0));
+    if islands.len() < 2 {
+        return Vec::new();
+    }
+    let mut islands: Vec<Vec<[f64; 3]>> = islands.into_values().map(|ix| {
+        let step = (ix.len() / 1500).max(1);
+        ix.iter().step_by(step).map(|&i| points[i]).collect()
+    }).collect();
+    islands.sort_by_key(|x| std::cmp::Reverse(x.len()));
+    // nearest pairs first (a spanning tree of the islands by their nearest points)
+    let n = islands.len();
+    let mut pairs: Vec<(f64, usize, usize, [f64; 3], [f64; 3])> = Vec::new();
+    for a in 0..n {
+        for b in a + 1..n {
+            let mut best = (f64::MAX, [0.0; 3], [0.0; 3]);
+            for p in &islands[a] {
+                for q in &islands[b] {
+                    let d = dist2(*p, *q);
+                    if d < best.0 {
+                        best = (d, *p, *q);
+                    }
+                }
+            }
+            pairs.push((best.0, a, b, best.1, best.2));
+        }
+    }
+    pairs.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut group: Vec<usize> = (0..n).collect();
+    let mut out = Vec::new();
+    for (_, a, b, p, q) in pairs {
+        let (ga, gb) = (root(&mut group, a), root(&mut group, b));
+        if ga == gb {
+            continue;
+        }
+        group[ga] = gb;
+        out.push(rod_between(p, q, r));
+    }
+    out
+}
+
+fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
+}
+
+/// A round rod `r` across from a to b, run on past each end by its own width (into what it joins).
+fn rod_between(a: [f64; 3], b: [f64; 3], r: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let len = dist2(a, b).sqrt().max(1e-9);
+    let u = d.map(|c| c / len);
+    let (a, b) = ([a[0] - u[0] * 2.0 * r, a[1] - u[1] * 2.0 * r, a[2] - u[2] * 2.0 * r], [b[0] + u[0] * 2.0 * r, b[1] + u[1] * 2.0 * r, b[2] + u[2] * 2.0 * r]);
+    // two axes square to it
+    let other = if u[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+    let cross = |x: [f64; 3], y: [f64; 3]| [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+    let e1 = { let c = cross(u, other); let l = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt(); c.map(|x| x / l) };
+    let e2 = cross(u, e1);
+    let n = 12u32;
+    let mut v = vec![a, b];
+    for i in 0..n {
+        let t = TAU * i as f64 / n as f64;
+        let o: [f64; 3] = std::array::from_fn(|k| r * (t.cos() * e1[k] + t.sin() * e2[k]));
+        v.push([a[0] + o[0], a[1] + o[1], a[2] + o[2]]);
+        v.push([b[0] + o[0], b[1] + o[1], b[2] + o[2]]);
+    }
+    let mut t = Vec::new();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (b0, t0, b1, t1) = (2 + 2 * i, 3 + 2 * i, 2 + 2 * j, 3 + 2 * j);
+        t.push([0, b1, b0]);
+        t.push([1, t0, t1]);
+        t.push([b0, b1, t1]);
+        t.push([b0, t1, t0]);
+    }
+    (v, t)
+}
+
+/// Whether a surface has edges on one triangle only (an open shell).
+fn open(t: &[[u32; 3]]) -> bool {
+    let mut count: std::collections::HashMap<(u32, u32), i32> = std::collections::HashMap::new();
+    for tri in t {
+        for e in 0..3 {
+            let (a, b) = (tri[e], tri[(e + 1) % 3]);
+            *count.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    count.values().any(|&c| c == 1)
+}
+
+/// A round rod `r` across from z0 up to z1, on the Z axis.
+fn rod(r: f64, z0: f64, z1: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+    let n = 24u32;
+    let mut v = vec![[0.0, 0.0, z0], [0.0, 0.0, z1]];
+    for i in 0..n {
+        let a = TAU * i as f64 / n as f64;
+        v.push([r * a.cos(), r * a.sin(), z0]);
+        v.push([r * a.cos(), r * a.sin(), z1]);
+    }
+    let mut t = Vec::new();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (b0, t0, b1, t1) = (2 + 2 * i, 3 + 2 * i, 2 + 2 * j, 3 + 2 * j);
+        t.push([0, b1, b0]);
+        t.push([1, t0, t1]);
+        t.push([b0, b1, t1]);
+        t.push([b0, t1, t0]);
+    }
+    (v, t)
 }
 
 fn slot_help(slot: Slot) -> &'static str {
@@ -433,6 +812,74 @@ mod tests {
 }
 
 #[cfg(test)]
+mod models {
+    use super::*;
+    use serde_json::{Map, Value};
+
+    fn values(pairs: &[(&str, &str)]) -> Map<String, Value> {
+        pairs.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()
+    }
+
+    /// A model by colour, on a base that fits it: each colour a valid part, the base under it.
+    #[test]
+    fn a_model_comes_apart_by_colour_on_its_base() {
+        let (parts, _) = crate::build("model", &values(&[("model", "mech_leela"), ("size", "40")]), &Inputs::default()).unwrap();
+        assert!(parts.len() >= 3, "{:?}", parts.iter().map(|p| &p.name).collect::<Vec<_>>());
+        for p in &parts {
+            let d = check::diagnose(&p.v, &p.f, None);
+            assert!(d.valid() && p.volume6() > 0.0, "{}: {d:?}", p.name);
+        }
+        let base = parts.iter().find(|p| p.name == "Base").expect("a base");
+        let base_top = base.v.iter().map(|p| p[2]).fold(f64::MIN, f64::max);
+        let low = parts.iter().filter(|p| p.name != "Base").flat_map(|p| p.v.iter()).map(|p| p[2]).fold(f64::MAX, f64::min);
+        assert!(low < base_top && low > 0.0, "stands in its base: {low} vs {base_top}");
+    }
+
+    /// A flyer as one solid: held up on its post, all one piece with the base.
+    #[test]
+    fn a_flyer_is_one_piece_on_its_post() {
+        let (parts, _) = crate::build("model", &values(&[("model", "scifi_eye_drone"), ("parts", "one"), ("detail", "smooth")]), &Inputs::default()).unwrap();
+        assert_eq!(parts.len(), 1);
+        let p = &parts[0];
+        assert!(check::diagnose(&p.v, &p.f, None).valid());
+        assert_eq!(struts(&[(&p.v, &p.f)], 1e-6, 1.0, &|_| false).len(), 0, "one outward piece");
+        let top = p.v.iter().map(|q| q[2]).fold(f64::MIN, f64::max);
+        // 3 mm base, 20 mm post, a drone 1 m across at 32 mm scale
+        assert!(top > 3.0 + 20.0 + 15.0, "{top}");
+    }
+
+    /// Loose pieces are joined: two cubes apart become one with a strut.
+    #[test]
+    fn loose_pieces_get_a_strut() {
+        let cube = |o: f64| -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+            let v: Vec<[f64; 3]> = (0..8).map(|i| [o + (i & 1) as f64, ((i >> 1) & 1) as f64, ((i >> 2) & 1) as f64]).collect();
+            let t = vec![[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
+            (v, t)
+        };
+        let (a, b) = (cube(0.0), cube(3.0));
+        assert_eq!(struts(&[(&a.0, &a.1), (&b.0, &b.1)], 0.1, 0.2, &|_| false).len(), 1);
+        // or none, both held by the ground
+        assert_eq!(struts(&[(&a.0, &a.1), (&b.0, &b.1)], 0.1, 0.2, &|p| p[2] < 0.01).len(), 0);
+    }
+
+    /// Every model in its default pose makes valid parts (`cargo test --release -p makers --lib
+    /// every_model -- --ignored --nocapture`, several minutes).
+    #[test]
+    #[ignore]
+    fn every_model_makes_valid_parts() {
+        for m in figures::models::list().unwrap() {
+            let t0 = std::time::Instant::now();
+            let (parts, _) = crate::build("model", &values(&[("model", &m.id)]), &Inputs::default()).unwrap_or_else(|e| panic!("{}: {e}", m.id));
+            for p in &parts {
+                let d = check::diagnose(&p.v, &p.f, None);
+                assert!(d.valid() && p.volume6() > 0.0, "{} {}: {d:?}", m.id, p.name);
+            }
+            eprintln!("{} {:.1} s, {} parts", m.id, t0.elapsed().as_secs_f64(), parts.len());
+        }
+    }
+}
+
+#[cfg(test)]
 mod dressed {
     use super::*;
     use serde_json::{Map, Value};
@@ -482,7 +929,8 @@ mod dressed {
         assert!(bad.is_empty());
     }
 
-    /// The maker's parts for MINI (key=value,...) as STL files in MINI_OUT, one per part.
+    /// The figure maker's parts (or with maker=model, the model maker's) for MINI (key=value,...)
+    /// as STL files in MINI_OUT, one per part.
     #[test]
     #[ignore]
     fn dump_parts() {
@@ -495,11 +943,14 @@ mod dressed {
         let pairs: Vec<(String, String)> = spec.split(',').filter(|s| !s.is_empty()).map(|kv| { let (k, v) = kv.split_once('=').unwrap(); (k.to_string(), v.to_string()) }).collect();
         let v: serde_json::Map<String, serde_json::Value> = pairs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
         let t0 = std::time::Instant::now();
-        let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
+        // (maker=model for the Models menu's models)
+        let maker = v.get("maker").and_then(|m| m.as_str()).unwrap_or("figure").to_string();
+        let (parts, _) = crate::build(&maker, &v, &Inputs::default()).unwrap();
         eprintln!("{:.1} s", t0.elapsed().as_secs_f64());
         for (i, p) in parts.iter().enumerate() {
             let d = check::diagnose(&p.v, &p.f, None);
-            eprintln!("{} {} triangles, {} shells, valid {}", p.name, p.f.len(), d.shells, d.valid());
+            let pieces = struts(&[(&p.v, &p.f)], 1e-6, 1.0, &|_| false).len() + 1;
+            eprintln!("{} {} triangles, {} shells ({pieces} outward), valid {}", p.name, p.f.len(), d.shells, d.valid());
             let mut b = vec![0u8; 80];
             b.extend((p.f.len() as u32).to_le_bytes());
             for t in &p.f {

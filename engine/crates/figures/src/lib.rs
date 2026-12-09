@@ -22,6 +22,7 @@
 
 pub mod glb;
 pub mod math;
+pub mod models;
 pub mod poses;
 pub mod wear;
 mod dress;

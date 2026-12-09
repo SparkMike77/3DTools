@@ -16,4 +16,10 @@ wear.bin holds clothes, hair, hats, packs and props, also by Quaternius and CC0 
 extract_wear.py from his "Modular Character Outfits - Fantasy" (standard), "Ultimate Modular Men",
 "Ultimate Modular Women", the hairstyles of "Universal Base Characters", "Ultimate RPG Items Pack",
 "Ultimate Gun Pack", "Survival Pack" and "Sci-Fi Essentials Kit" (standard): meshes, rigs and skin
-weights only, welded and quantized; no textures or materials.
+weights only, welded and quantized; no textures or materials. Its crowns and armours (from the
+"Ultimate RPG Items Pack") are fitted to the outfits' rigs there.
+
+models.bin holds the Models menu's mechs, drones, turrets, aliens and creatures, also by Quaternius
+and CC0 1.0, made by extract_models.py from his "Animated Mech Pack", "Cyberpunk Game Kit",
+"Modular SciFi MegaKit" (standard) and "Sci-Fi Essentials Kit" (standard): meshes, skeletons, skin
+weights, material colours and their animations sampled every 5 %; no textures.

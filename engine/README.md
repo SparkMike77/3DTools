@@ -49,7 +49,9 @@ Python output before that was removed.
   legs and feet) and items worn over it (hood, hair, belt), retargeted from their own skeletons by
   joint name and posed with the body (`wear.rs`, `dress.rs`; poses carried onto the modular rig joint
   by joint), props on the hands, hips and back, a cape, wings, a belt; and another head in place of
-  the body's (a modular man's or a scan). `examples/look.rs` renders one.
+  the body's (a modular man's or a scan). `examples/look.rs` renders one. And the Models menu's
+  models (`models.rs`, `assets/models.bin` made by `assets/extract_models.py`): mechs, drones,
+  aliens and creatures with their own skeletons and animations, posed and split by colour.
 - **`sidecar`**: the engine process: the editor's commands as JSON lines on stdin / stdout, the
   meshes it works on held there, and a memory limit (a Windows job object). Its `tests/` drive it
   the way the editor does. Also a program of its own, `tools3d-sidecar`.

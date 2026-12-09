@@ -210,7 +210,7 @@ impl Maker {
         self
     }
 
-    /// Listed in the Miniatures menu (figures for tabletop games) rather than Makers.
+    /// Listed in the Models menu (figures and creatures for tabletop games) rather than Makers.
     pub fn miniature(mut self) -> Self {
         self.menu = "miniatures";
         self
@@ -352,6 +352,8 @@ mod tests {
     #[test]
     fn every_maker_makes_valid_solids() {
         let needs_input = ["cookie", "gridfinity_tool", "pcb_box", "terrain", "puzzle"];
+        // (the models take seconds each to rebuild: they have their own tests, in miniatures)
+        let needs_input: Vec<&str> = needs_input.into_iter().chain(["model"]).collect();
         for m in makers().iter().filter(|m| !needs_input.contains(&m.id)) {
             let mut variants = vec![Map::new()];
             for p in &m.params {

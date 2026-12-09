@@ -1316,7 +1316,7 @@ async function loadMakers() {
   }
   makers.byId = new Map(makers.list.map((m) => [m.id, m]));
   // one list from the engine, four menus: Makers, Modules (electronics to design around),
-  // Structural (framing), Machines (gears and drives) and Miniatures (tabletop figures). Each group shows once, where it first appears, with all its makers.
+  // Structural (framing), Machines (gears and drives) and Models (tabletop figures and creatures). Each group shows once, where it first appears, with all its makers.
   const menuItems = (list) => {
     const groups = new Map();
     for (const m of list) {

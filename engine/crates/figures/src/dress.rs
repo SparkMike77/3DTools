@@ -240,6 +240,20 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         let facing = wear::normals(&under[i].positions, &under[i].triangles);
         wear::tuck(&mut under[i].positions, &facing, &covers, 0.003);
     }
+    // and the body and its pieces (a tunic) under what is worn close over the chest (armour,
+    // pauldrons): the body is rebuilt over what it passes into, so a chest bulging between their
+    // corners would show through
+    let close: Vec<Part> = parts[first_worn..].iter().filter(|p| p.slot == Slot::Coat)
+        .map(|p| Part { slot: p.slot, name: String::new(), positions: p.positions.clone(), triangles: p.triangles.clone() }).collect();
+    if !close.is_empty() {
+        let covers: Vec<(&[V3], &[[u32; 3]])> = close.iter().map(|p| (p.positions.as_slice(), p.triangles.as_slice())).collect();
+        let facing = wear::normals(body, body_tris);
+        wear::tuck(body, &facing, &covers, BODY_UNDER_PIECE);
+        for p in parts[..first_worn].iter_mut() {
+            let facing = wear::normals(&p.positions, &p.triangles);
+            wear::tuck(&mut p.positions, &facing, &covers, BODY_UNDER_PIECE);
+        }
+    }
     for (p, out) in parts[first_worn..].iter_mut().zip(&outs) {
         if p.slot == Slot::Belt && p.name != "Plain belt" {
             // straps stay as thin as they were cut: what makes a figure of them gives them the

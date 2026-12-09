@@ -81,7 +81,7 @@ fn main() {
                 let (w, h) = v.split_once('x').unwrap();
                 size = (w.parse().unwrap(), h.parse().unwrap());
             }
-            "parts" => {}
+            "parts" | "obj" | "model" | "clip" => {}
             "only" => only = Some(Slot::from_id(v).expect("slot")),
             _ => b.wear.push((Slot::from_id(k).unwrap_or_else(|| panic!("no slot {k}")), v.to_string())),
         }
@@ -109,6 +109,51 @@ fn main() {
         }
         let refs: Vec<(&[V3], &[[u32; 3]], [u8; 3])> = meshes.iter().map(|(v, t, c)| (v.as_slice(), t.as_slice(), *c)).collect();
         render(out, size, &refs, focus.as_deref(), None);
+        return;
+    }
+    // model=ID [clip=NAME@percent]: one of the Models menu's models, posed, each colour its own
+    if let Some(id) = args.iter().find_map(|a| a.strip_prefix("model=")) {
+        let clip = args.iter().find_map(|a| a.strip_prefix("clip="));
+        let (name, moment) = clip.map_or((None, 0.0), |c| {
+            let (n, m) = c.split_once('@').unwrap_or((c, "50"));
+            (Some(n), m.parse::<f64>().unwrap() / 100.0)
+        });
+        let parts = figures::models::posed(id, name, moment).unwrap_or_else(|e| panic!("{e}"));
+        let (lo, hi) = parts.iter().flat_map(|p| p.positions.iter()).fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
+        eprintln!("box {lo:.3?} .. {hi:.3?}");
+        for p in &parts {
+            eprintln!("  {} #{:06x}: {} triangles", p.name, p.rgb, p.triangles.len());
+        }
+        let meshes: Vec<(&[V3], &[[u32; 3]], [u8; 3])> = parts.iter().map(|p| (p.positions.as_slice(), p.triangles.as_slice(), [(p.rgb >> 16) as u8, (p.rgb >> 8) as u8, p.rgb as u8])).collect();
+        render(out, size, &meshes, None, None);
+        return;
+    }
+    // obj=FILE: that OBJ alone as modelled (Y up), to see which way it faces
+    if let Some(file) = args.iter().find_map(|a| a.strip_prefix("obj=")) {
+        let (mut v, mut t) = (Vec::new(), Vec::new());
+        for line in std::fs::read_to_string(file).unwrap().lines() {
+            let mut it = line.split_whitespace();
+            match it.next() {
+                Some("v") => v.push(std::array::from_fn::<f64, 3, _>(|_| it.next().unwrap().parse().unwrap())),
+                Some("f") => {
+                    let ix: Vec<u32> = it.map(|s| {
+                        let i: i64 = s.split('/').next().unwrap().parse().unwrap();
+                        (if i > 0 { i - 1 } else { v.len() as i64 + i }) as u32
+                    }).collect();
+                    for k in 1..ix.len() - 1 {
+                        t.push([ix[0], ix[k], ix[k + 1]]);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (lo, hi) = v.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
+        eprintln!("box {lo:.3?} .. {hi:.3?}");
+        // a red marker at the origin
+        let o = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]) * 0.03;
+        let mv = vec![[-o, -o, -o], [o, -o, -o], [0.0, o, -o], [0.0, 0.0, o]];
+        let mt = vec![[0, 1, 2], [0, 1, 3], [1, 2, 3], [2, 0, 3]];
+        render(out, size, &[(&v, &t, [190, 190, 196]), (&mv, &mt, [220, 40, 40])], None, None);
         return;
     }
     let t0 = std::time::Instant::now();

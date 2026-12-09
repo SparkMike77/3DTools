@@ -224,7 +224,7 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   drum, a bevel pinion turning a bevel gear on top of the drum (ratio, teeth, module, face, pressure
   angle, backlash), the pinion's collar taking the 24 mm shaft with an M3 set screw. *Cycloidal*: pin ring (printed pins or dowels)
   on a NEMA 17 floor, the lobed disc, eccentric cam and output plate, checked for fit and printability.
-- **Miniatures** (toolbar): *Figure*: a human figure for tabletop games from Quaternius's CC0 rigged
+- **Models** (toolbar): *Figure*: a human figure for tabletop games from Quaternius's CC0 rigged
   base bodies (male, female, male and female mannequins) or modular characters (a man and a woman), reshaped per vertex about its bones
   (height; weight through the body mass index, most at the waist and in front; muscle), its skeleton
   posed (shoulder and hip span, head and hand size for heroic proportions; standing with the arms at
@@ -234,8 +234,9 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   to eyes of a man 1.8 m tall) or 1 : N, on a bevelled round base (25 to 60 mm) or none. Dressed and
   equipped from Quaternius's CC0 packs, per family: on the male and female bodies the fantasy
   outfits' tunics, trousers and shoes are *pieces* that replace the part of the body they cover (the
-  piece as modelled, its own bare skin joining the body, nothing stacked), with pauldrons, a hood,
-  hair, a beard and a belt worn over; the modular man and woman are made of their own head, top, legs
+  piece as modelled, its own bare skin joining the body, nothing stacked), with pauldrons or chest armour
+  (leather, plate, spiked: rigid props fitted to the outfits' torso and skinned from it), a hood or a crown,
+  hair, a beard and a belt worn over (the body, and a tunic, kept under armour); the modular man and woman are made of their own head, top, legs
   and feet pieces, mixed freely. Every body takes a pack, cape or wings, something on each hip and in
   each hand (the hand curls into a loose grip round it, the same in every pose). Items are moved from the skeleton they were made
   on onto the body's (bone by bone; hats, hair and shoes by the box the head or foot fills), reshaped
@@ -250,6 +251,12 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   goes to one part, the bare body last so nothing cuts the face or hands; non-zero winding, exact
   crossings along every grid line, made well-composed, as surface nets, crumbs dropped, simplified). The `figures`
   crate does the bodies and items, `makers/src/voxel.rs` the rebuilding.
+  *Model*: Quaternius's CC0 mechs, cyberpunk drones and turrets, aliens and sci-fi creatures, each on
+  its own skeleton (linear blend skinning; rigid meshes ride their node) as modelled or at a moment
+  (every 5 %) of one of its own animations, at the figures' scales and any size, rebuilt on the same
+  labelled grid by material colour or as one solid, on the smallest standard round base its
+  footprint fits (flyers on a post); islands that touch nothing (the packs' pieces need not) are
+  joined to their nearest neighbour by struts, nearest first.
 - **Texture:** wraps a printable surface pattern around the selected objects: knurl, hex, bumps,
   ribs, stone, wood grain, or your own picture tiled across it (white raised, black flat). Size of
   one tile, depth, turn; **From the sides** projects it along X, Y and Z (any shape), **Wrap around**
