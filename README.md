@@ -251,7 +251,9 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   round or tower shield (made here: a closed curved plate with a rim, a boss on the round ones, and a
   grip bar in the fist) in either hand stands along the forearm on the outside of the fist, between
   it and what comes at it; a sword, greatsword, dagger or knife (made here too: plain blades no thinner
-  than the least wall, a round guard, grip and pommel) is held with the fist just under the guard. Items are moved from the skeleton they were made
+  than the least wall, a round guard, grip and pommel) is held with the fist just under the guard, and
+  the same blade hangs at either hip. What is held stays whole where the fist closes round it (the fist
+  keeps a channel the grip fits in), so a sword prints in one piece. Items are moved from the skeleton they were made
   on onto the body's (bone by bone; hats, hair and shoes by the box the head or foot fills), reshaped
   with it and posed with it; worn-over ones are pushed out from their bones and made solid where they
   are open shells; carried ones ride on the hand, hip or back. The male and female head can be

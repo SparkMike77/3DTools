@@ -1749,9 +1749,25 @@ async function runMaker(m, params, old = null, newShapes = null) {
     const res = await engine.run(old ? `Updating ${old.name}` : `Making ${m.name.toLowerCase()}`, 'make', { maker: m.id, params, shapes });
     const id = old?.recipe.batch || `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const byIndex = new Map(batch.map((p) => [p.recipe.part, p]));
+    // each new part's predecessor: the old part made as the same thing (by what the maker called
+    // it), else the one at its place in the set, if that one was not made as something else
+    // (a label made twice, a sword in the hand and one at the hip, counted: the first to the first)
+    const keyed = (list, label) => {
+      const seen = new Map();
+      return list.map((x) => { const l = label(x); if (!l) return null; const n = (seen.get(l) || 0) + 1; seen.set(l, n); return `${l}#${n}`; });
+    };
+    const oldSet = [...batch].sort((a, b) => a.recipe.part - b.recipe.part);
+    const byLabel = new Map(keyed(oldSet, (p) => p.recipe.label).map((k, j) => [k, oldSet[j]]).filter(([k]) => k));
+    const newKeys = keyed(res, (r) => r.recipe?.label);
+    const labels = new Set(res.map((r) => r.recipe?.label).filter(Boolean));
+    const before = (i) => {
+      if (newKeys[i] && byLabel.has(newKeys[i])) return byLabel.get(newKeys[i]);
+      const p = byIndex.get(i);
+      return p && !(p.recipe.label && labels.has(p.recipe.label)) ? p : null;
+    };
     const made = res.map((r, i) => {
       // a maker may colour its parts (a figure and each thing it wears); otherwise each keeps the colour it had
-      const part = Part.fromEngine(r, { matrix: translation(...r.center), color: r.color ?? byIndex.get(i)?.color });
+      const part = Part.fromEngine(r, { matrix: translation(...r.center), color: r.color ?? before(i)?.color });
       part.recipe = { ...r.recipe, batch: id };
       return part;
     });
@@ -1760,7 +1776,7 @@ async function runMaker(m, params, old = null, newShapes = null) {
       const anchor = byIndex.get(0) || old;
       const onPlate = keepOnPlate && Math.abs(anchor.worldBox().min.z) < 1e-3;
       for (const [i, part] of made.entries()) {
-        const prev = byIndex.get(i) || anchor;
+        const prev = before(i) || anchor;
         const [x0, y0, z0] = prev.genCenter;
         part.setMatrix(prev.mesh.matrix.clone().multiply(translation(-x0, -y0, -z0)).multiply(translation(...res[i].center)));
       }

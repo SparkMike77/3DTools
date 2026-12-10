@@ -382,12 +382,24 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 (blades::label(id).unwrap_or_default().to_string(), v.iter().map(|p| scale(*p, 1.0 / k)).collect(), tris)
             }
             Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight | Slot::Back if !matches!(id.as_str(), "cape") => {
-                let item = w.item(slot, id, female, family).ok_or_else(|| format!("no {} item '{id}'", slot.label().to_lowercase()))?;
-                if item.rig.is_some() {
-                    continue; // a worn back item (done above)
-                }
-                let mut v: Vec<V3> = item.positions.iter().map(|p| scale(*p, 1.0 / k)).collect();
-                let mut tris = item.triangles.clone();
+                // a blade at the hip: the one held in the hand (see [`blades`]), hung point down
+                // from the top of its inner side, the flat of it outward
+                let (name, mut v, mut tris) = match blades::label(id).filter(|_| matches!(slot, Slot::HipLeft | Slot::HipRight)) {
+                    Some(label) => {
+                        let (v, tris) = blades::make(id, depth * k).ok_or("no blade")?;
+                        let v: Vec<V3> = v.iter().map(|p| [-p[0], -p[1], p[2]]).collect();
+                        let (lo, hi) = bounds(&v);
+                        let o = [lo[0], hi[1], (lo[2] + hi[2]) / 2.0];
+                        (label.to_string(), v.iter().map(|p| scale(sub(*p, o), 1.0 / k)).collect::<Vec<V3>>(), tris)
+                    }
+                    None => {
+                        let item = w.item(slot, id, female, family).ok_or_else(|| format!("no {} item '{id}'", slot.label().to_lowercase()))?;
+                        if item.rig.is_some() {
+                            continue; // a worn back item (done above)
+                        }
+                        (item.label.clone(), item.positions.iter().map(|p| scale(*p, 1.0 / k)).collect(), item.triangles.clone())
+                    }
+                };
                 if matches!(slot, Slot::HipLeft | Slot::HipRight) {
                     if matches!(id.as_str(), "pistol" | "revolver") {
                         holster(&mut v, &mut tris, 0.004 / k);
@@ -405,7 +417,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                     Slot::HipRight => (hip_frame(t, &collider, posed, -1.0, &v)?, true),
                     _ => (back_frame(t, &collider, posed, 0.0)?, false),
                 });
-                (item.label.clone(), v, tris)
+                (name, v, tris)
             }
             _ => continue,
         };

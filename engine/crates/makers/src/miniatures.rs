@@ -617,7 +617,10 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     // straps (a belt and what hangs off it) made at least the thinnest wall thick all round, so
     // they print whole however thin the model made them
     let mut least = vec![0.0];
+    // (what is held in a hand: it stays whole where the fist closes round it, see below)
+    let mut held = vec![false];
     for p in f.parts {
+        held.push(matches!(p.slot, Slot::HandLeft | Slot::HandRight));
         // (the plain belt is made the wall thick already)
         least.push(if p.slot == Slot::Belt && p.name != "Plain belt" { v.f("wall") / 2.0 } else { 0.0 });
         parts.push((p.name, colour(p.slot), p.positions.iter().map(place).collect(), p.triangles));
@@ -664,14 +667,18 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         let (rv, rt) = crate::voxel::layered_thick(&all, &thick, one_grid, smooth, true).pop().unwrap_or_default();
         return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
     }
-    // the bare body last: where anything worn or carried passes into it, the body keeps its shape
-    // (a hood or a collar must not cut into the face, a grip into the hand); what it wears covers it
-    parts.rotate_left(1);
-    least.rotate_left(1);
-    let surfaces: Vec<(&[[f64; 3]], &[[u32; 3]])> = parts.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())).collect();
-    let mut made = crate::voxel::layered_thick(&surfaces, &least, grid, smooth, false);
-    parts.rotate_right(1);
-    made.rotate_right(1);
+    // the bare body after what it wears: where anything worn passes into it, the body keeps its
+    // shape (a hood or a collar must not cut into the face); what it wears covers it. What is held
+    // after the body: whole where the fist closes round it (a sword's grip not cut in two by the
+    // hand; the fist keeps a channel the grip fits in)
+    let order: Vec<usize> = (1..parts.len()).filter(|&i| !held[i]).chain([0]).chain((1..parts.len()).filter(|&i| held[i])).collect();
+    let surfaces: Vec<(&[[f64; 3]], &[[u32; 3]])> = order.iter().map(|&i| (parts[i].2.as_slice(), parts[i].3.as_slice())).collect();
+    let thick: Vec<f64> = order.iter().map(|&i| least[i]).collect();
+    let layered = crate::voxel::layered_thick(&surfaces, &thick, grid, smooth, false);
+    let mut made = vec![Default::default(); parts.len()];
+    for (&i, m) in order.iter().zip(layered) {
+        made[i] = m;
+    }
     let mut out = Vec::new();
     for ((name, rgb, _, _), (rv, rt)) in parts.iter().zip(made) {
         // an item wholly covered by others (a beard under a mask) has nothing left to show
@@ -843,6 +850,23 @@ mod tests {
             let d = check::diagnose(&p.v, &p.f, None);
             assert!(d.valid(), "{hair}: {d:?}");
             assert_eq!(d.shells, 1, "{hair} in {} pieces", d.shells);
+        }
+    }
+
+    /// A blade held or worn at the hip comes out one piece: the fist does not cut the grip in two.
+    #[test]
+    fn blades_come_out_whole() {
+        let v = Map::from_iter([("top", "g_shirt"), ("legs", "g_trousers"), ("hand_right", "sword"), ("hand_left", "dagger"), ("hip_left", "sword"), ("hip_right", "knife")]
+            .map(|(k, v)| (k.to_string(), json!(v))));
+        let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
+        for name in ["Sword", "Dagger", "Knife"] {
+            let found: Vec<_> = parts.iter().filter(|p| p.name == name).collect();
+            assert!(!found.is_empty(), "no {name}");
+            for p in found {
+                let d = check::diagnose(&p.v, &p.f, None);
+                assert!(d.valid(), "{name}: {d:?}");
+                assert_eq!(d.shells, 1, "{name} in {} pieces", d.shells);
+            }
         }
     }
 }

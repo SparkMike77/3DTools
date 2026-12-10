@@ -721,7 +721,7 @@ pub(crate) fn tube(path: &[(V3, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
 
 /// A closed tube along a path of (centre, half-width across (along X), half-depth), capped at both
 /// ends: elliptical where the two differ.
-pub(crate) fn wedge(path: &[(V3, f64, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
+fn wedge(path: &[(V3, f64, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
     let segs = 16usize;
     let mut v = Vec::new();
     for (i, &(p, rx, rz)) in path.iter().enumerate() {

@@ -592,7 +592,9 @@ fn make(e: &mut Engine, a: &mut Args) -> Res {
         if let Some(c) = color {
             res.insert("color".into(), json!(c));
         }
-        let mut recipe = json!({"kind": "maker", "maker": maker, "params": used, "part": i});
+        // (and what it is, so a remade set's parts are matched to their predecessors by it: one
+        // more or fewer part, a hat put on, must not shift a part into another one's place)
+        let mut recipe = json!({"kind": "maker", "maker": maker, "params": used, "part": i, "label": res.get("name").cloned().unwrap_or(Value::Null)});
         if let Some(s) = &shapes {
             recipe["shapes"] = s.clone();
         }
