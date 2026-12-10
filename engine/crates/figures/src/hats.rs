@@ -20,8 +20,9 @@ pub(crate) enum Hat {
     Ballcap,
     Fedora,
     TopHat,
-    /// The peak of a peaked hood: over the hood's top, coming to a point out over the brow.
-    Peak,
+    /// A peaked hood: a roomy cowl round the head, its face opening a pointed arch under a peak
+    /// over the brow (its mantle over the shoulders is grown, see [`crate::grown`]).
+    PeakedHood,
 }
 
 /// Directions round the head the rings are made of (from the way the face looks, +Z, toward +X).
@@ -50,13 +51,57 @@ pub(crate) struct Head<'a> {
     lo: V3,
     /// Room left round the head: the hair on it and a little more.
     room: f64,
+    /// The neck and shoulders below it (rest pose, no arms), for what comes down onto them.
+    body: &'a [V3],
 }
 
 impl<'a> Head<'a> {
     pub fn new(points: &'a [V3], (lo, hi): (V3, V3), hair: f64) -> Head<'a> {
         let c = scale(add(lo, hi), 0.5);
         let top = points.iter().map(|p| p[1]).fold(hi[1], f64::max);
-        Head { points, c, hy: (hi[1] - lo[1]) / 2.0, top, lo, room: hair + 0.003 }
+        Head { points, c, hy: (hi[1] - lo[1]) / 2.0, top, lo, room: hair + 0.003, body: &[] }
+    }
+
+    /// With the neck and shoulders below the head.
+    pub fn on(mut self, body: &'a [V3]) -> Head<'a> {
+        self.body = body;
+        self
+    }
+
+    /// How far out from the head's middle line each way round the head's surface is near height
+    /// `y`, moved out `r` all over (the head's level slices, each grown by a ball of that size):
+    /// following the head in and out, unlike [`Head::fit`]. Rounded off round the ring.
+    fn offset(&self, y: f64, r: f64) -> Vec<f64> {
+        let mut raw = vec![0.0f64; N];
+        let dirs: Vec<V3> = (0..N).map(dir).collect();
+        for p in self.points {
+            let dy = (p[1] - y).abs();
+            if dy > r {
+                continue;
+            }
+            let q = [p[0] - self.c[0], 0.0, p[2] - self.c[2]];
+            let reach = (r * r - dy * dy).sqrt();
+            for i in 0..N {
+                raw[i] = raw[i].max(dot(q, dirs[i]) + reach);
+            }
+        }
+        let mut out = raw.clone();
+        for _ in 0..4 {
+            let prev = out.clone();
+            for i in 0..N {
+                out[i] = ((prev[(i + N - 1) % N] + 2.0 * prev[i] + prev[(i + 1) % N]) / 4.0).max(raw[i]);
+            }
+        }
+        out
+    }
+
+    /// How far the neck and shoulders reach each way round near height `y` (None: nothing there).
+    fn body_reach(&self, y: f64) -> Option<Vec<f64>> {
+        let near: Vec<&V3> = self.body.iter().filter(|p| (p[1] - y).abs() < 0.02).collect();
+        if near.is_empty() {
+            return None;
+        }
+        Some((0..N).map(|i| near.iter().map(|p| dot([p[0] - self.c[0], 0.0, p[2] - self.c[2]], dir(i))).fold(0.0, f64::max)).collect())
     }
 
     /// Height `k` of the way up the head's box from its middle (-1 the chin, 1 the crown).
@@ -112,7 +157,7 @@ pub(crate) fn make(h: Hat, head: &Head, wall: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
         Hat::Ballcap => ballcap(head, &mut out),
         Hat::GreatHelm => helm(head, false, &mut out),
         Hat::RoundHelm => helm(head, true, &mut out),
-        Hat::Peak => peak(head, &mut out),
+        Hat::PeakedHood => peaked_hood(head, wall, &mut out),
     }
     (out.v, out.t)
 }
@@ -346,32 +391,128 @@ fn helm(head: &Head, round: bool, out: &mut Mesh) {
     out.add(sweep(&rings, false));
 }
 
-/// A peaked hood's peak: a cap over the head, coming forward to a point over the brow and
-/// shading the eyes. It goes with a grown hood a little thicker than it (see [`crate::grown`]),
-/// rising out of it from the brow up: only the point stands out of the hood, and the hood's top
-/// is rounded up toward it.
-fn peak(head: &Head, out: &mut Mesh) {
+/// A peaked hood: cloth `wall` thick (or a little more) close round the head, following it in and
+/// out, its face opening a pointed arch from beside the jaw up to a sharp peak over the brow, a
+/// crease from the peak back over the crown; below the jaw it flares out and comes down onto the
+/// neck and shoulders. Below the peak it is a sheet round the sides and back (open at the face);
+/// from the peak up, a dome over the head (filled, like the helms: what of it is inside the head
+/// is the head's), its underside sloping from the point back up to the forehead.
+fn peaked_hood(head: &Head, wall: f64, out: &mut Mesh) {
     let room = head.room;
-    let (thick, point, droop) = (0.03, 0.06, 0.035);
-    let yb = head.at(0.24);
-    let ytop = head.top + room + thick - 0.002;
-    // how much of the point each way round: most straight ahead, none past 55 degrees
-    let g = |i: usize| { let a = angle(i).abs() / 55.0; if a >= 1.0 { 0.0 } else { (a * std::f64::consts::FRAC_PI_2).cos() } };
-    // the underside, inside the hood: up from the point's edge
-    let yu = yb + 0.04;
-    let under = head.fit_level(yu, room);
+    let th = wall.max(0.006);
+    let (off, back, point, ridge) = (0.004, 0.008, 0.04, 0.01);
+    let reach = room + off + th;
+    let y_p = head.at(0.16);
+    let y_c = head.at(-0.45);
+    let ytop = head.top + reach - 0.002;
+    let y_lo = head.lo[1];
+    let y_bot = y_lo - 0.1;
+    // the face opening's half-width (degrees round from the front) at height y: a pointed arch
+    // (and below the jaw closing in round the front of the neck, to a V on the chest)
+    let open = |y: f64| {
+        let a = (60.0 * ((y_p - y) / (y_p - y_c)).clamp(0.0, 1.0)).max(3.0);
+        if y < y_lo { a - 40.0 * ((y_lo - y) / (y_lo - y_bot)).min(1.0) } else { a }
+    };
+    let wrap = |a: f64| { let a = a.rem_euclid(360.0); if a > 180.0 { a - 360.0 } else { a } };
+    // how much of the peak at height y: all of it at the peak, none toward the crown or the cheeks
+    let lift = |y: f64| if y >= y_p { (1.0 - (y - y_p) / (ytop - y_p)).max(0.0).powf(1.5) } else { (1.0 - (y_p - y) / 0.05).max(0.0) };
+    // out beyond the head: a little looser behind, the peak, the crease
+    let extra = |a: f64, y: f64| {
+        let a = wrap(a);
+        let fall = if y > y_p { (1.0 - (y - y_p) / (ytop - y_p)).max(0.0) } else { 1.0 };
+        back * (-a.to_radians().cos()).max(0.0) * fall
+            + point * lift(y) * (-(a / 10.0).powi(2)).exp()
+            + if y >= y_p { ridge * fall.sqrt() * (-(a / 6.0).powi(2)).exp() } else { 0.0 }
+    };
+    let interp = |r: &[f64], a: f64| { let f = a.rem_euclid(360.0) / 360.0 * N as f64; let i = f.floor() as usize % N; let u = f - f.floor(); r[i] * (1.0 - u) + r[(i + 1) % N] * u };
+    // (the head's slices, averaged with those just above and below it: a low-poly head ripples)
+    // and, below where the head is widest, hanging from it mostly straight down (cloth does not
+    // follow in under the jaw and the back of the skull, and the neck is not the head's to fit)
+    let smooth = |y: f64, r: f64| -> Vec<f64> {
+        let (a, b, c) = (head.offset(y - 0.012, r), head.offset(y, r), head.offset(y + 0.012, r));
+        let hang = head.fit_level(y, r);
+        (0..N).map(|i| { let o = ((a[i] + 2.0 * b[i] + c[i]) / 4.0).max(b[i] * 0.97); o + 0.8 * (hang[i] - o).max(0.0) }).collect()
+    };
+    // below the jaw: flaring out from the head's last slice, down onto the neck and shoulders;
+    // where they reach out further than that it goes into them, and where the back of the neck
+    // and the back are behind it, it hangs straight down over them, never in toward the neck
+    let r_lo = smooth(y_lo, reach);
+    let radius = |y: f64| -> Vec<f64> {
+        if y >= y_lo {
+            return smooth(y, reach);
+        }
+        let d = y_lo - y;
+        let cone: Vec<f64> = r_lo.iter().map(|r| r + 1.1 * d).collect();
+        match head.body_reach(y) {
+            Some(b) => (0..N).map(|i| cone[i].min((b[i] + th * 0.5).max(r_lo[i]))).collect(),
+            None => cone,
+        }
+    };
+    // the sheet round the sides and back: each level a loop out along its outside, back along its inside
+    let m = 48usize;
+    let mut ys: Vec<f64> = (0..8).map(|k| y_bot + (y_lo - y_bot) * k as f64 / 8.0).collect();
+    ys.extend((0..=16).map(|k| y_lo + (y_p + 0.012 - y_lo) * k as f64 / 16.0));
+    let mut loops: Vec<Vec<V3>> = Vec::new();
+    for &y in &ys {
+        let r = radius(y);
+        let a0 = open(y);
+        let outer = |i: usize| { let a = a0 + (360.0 - 2.0 * a0) * i as f64 / m as f64; (a, interp(&r, a) + extra(a, y)) };
+        let at = |a: f64, rad: f64| { let ar = a.to_radians(); [head.c[0] + ar.sin() * rad, y, head.c[2] + ar.cos() * rad] };
+        let mut l: Vec<V3> = (0..=m).map(|i| { let (a, r) = outer(i); at(a, r) }).collect();
+        l.extend((0..=m).rev().map(|i| { let (a, r) = outer(i); at(a, (r - th).max(0.0)) }));
+        loops.push(l);
+    }
+    out.add(sheet(&loops));
+    // the dome from the peak up
+    let yu = y_p + 0.03;
+    let under = head.offset(yu, room);
     let mut rings = vec![head.ring(|_| yu, |i| under[i])];
-    let k_max = 16;
-    for k in 0..=k_max {
-        let s = k as f64 / k_max as f64;
-        // the edge dipping to a point over the nose; the top sloping down to it from the crown
-        let ys: Vec<f64> = (0..N).map(|i| yb + (ytop - yb) * (s * std::f64::consts::FRAC_PI_2).sin().max(s) - droop * g(i) * (1.0 - s).powi(2)).collect();
-        // (coming out of the hood gradually from the brow up, so no step round the back)
-        let t = thick * (s / 0.3).min(1.0);
-        let r = head.fit(&ys, room + t);
-        rings.push(head.ring(|i| ys[i], |i| r[i] + point * g(i) * (1.0 - s)));
+    for k in 0..=14 {
+        let f = k as f64 / 14.0;
+        let y = y_p + (ytop - y_p) * (f * std::f64::consts::FRAC_PI_2).sin();
+        let r = smooth(y, reach);
+        rings.push(head.ring(|_| y, |i| r[i] + extra(angle(i), y)));
     }
     out.add(sweep(&rings, false));
+}
+
+/// A closed solid through loops, each out along a sheet's outside and back along its inside (the
+/// same number of points each way), in order up: the sides between them, each end closed across
+/// the sheet's thickness. Facing out.
+fn sheet(loops: &[Vec<V3>]) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let (k_n, n) = (loops.len(), loops[0].len());
+    let m = n / 2 - 1;
+    let v: Vec<V3> = loops.iter().flatten().copied().collect();
+    let at = |k: usize, j: usize| (k * n + j % n) as u32;
+    let mut t = Vec::new();
+    for k in 0..k_n - 1 {
+        for j in 0..n {
+            let (a, b, c, d) = (at(k, j), at(k, j + 1), at(k + 1, j), at(k + 1, j + 1));
+            t.push([a, b, d]);
+            t.push([a, d, c]);
+        }
+    }
+    // the ends: across from outside (j = i) to inside (j = n - 1 - i)
+    for (k, flip) in [(0, false), (k_n - 1, true)] {
+        for i in 0..m {
+            let (o0, o1, i0, i1) = (at(k, i), at(k, i + 1), at(k, n - 1 - i), at(k, n - 2 - i));
+            let (p, q) = ([o1, o0, i0], [o1, i0, i1]);
+            if flip {
+                t.push([p[0], p[2], p[1]]);
+                t.push([q[0], q[2], q[1]]);
+            } else {
+                t.push(p);
+                t.push(q);
+            }
+        }
+    }
+    let vol: f64 = t.iter().map(|tr| { let (a, b, c) = (v[tr[0] as usize], v[tr[1] as usize], v[tr[2] as usize]); dot(a, crate::cross(b, c)) }).sum();
+    if vol < 0.0 {
+        for tr in &mut t {
+            tr.swap(1, 2);
+        }
+    }
+    (v, t)
 }
 
 /// A closed surface through rings of points (each N round), in order: joined last to first
@@ -422,7 +563,7 @@ mod tests {
             let head_j = t.names.iter().position(|n| n == "Head").unwrap();
             let points: Vec<V3> = t.positions.iter().zip(&t.skin).filter(|(_, sk)| sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize == head_j).map(|(p, _)| *p).collect();
             let head = Head::new(&points, t.head_box, 0.016);
-            for h in [Hat::Crown, Hat::GreatHelm, Hat::RoundHelm, Hat::Ballcap, Hat::Fedora, Hat::TopHat, Hat::Peak] {
+            for h in [Hat::Crown, Hat::GreatHelm, Hat::RoundHelm, Hat::Ballcap, Hat::Fedora, Hat::TopHat, Hat::PeakedHood] {
                 let (v, tris) = make(h, &head, 0.006);
                 assert!(v.iter().all(|p| p.iter().all(|c| c.is_finite())));
                 assert!(wear::rim(&tris).is_empty(), "{body:?}: a hat is open");

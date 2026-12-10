@@ -152,7 +152,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
         // (hats over the hair: what of the hair is inside one is the hat's)
         order.sort_by_key(|g| match g.slot { Slot::Hat => 11, _ if on_head(g) => 10, _ => g.slot.layer() });
         // (long hair and what is gathered up tucked into a hood)
-        let hooded = order.iter().any(|g| g.slot == Slot::Hat && g.shells.iter().any(|s| s.head.is_some()));
+        let hooded = order.iter().any(|g| g.slot == Slot::Hat && (g.shells.iter().any(|s| s.head.is_some()) || matches!(g.hat, Some(hats::Hat::PeakedHood))));
         let hair = if swap { 0.0 } else {
             b.wear.iter().filter_map(|(s, id)| grown::find(*s, id)).filter(|g| g.slot == Slot::Hair)
                 .flat_map(|g| g.shells.iter()).map(|sh| sh.thick).fold(0.0, f64::max).min(0.02)
@@ -245,7 +245,13 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 } else {
                     (shaped.iter().zip(&t.skin).filter(|(_, sk)| bone(sk) == "Head").map(|(p, _)| *p).collect(), t.head_box)
                 };
-                let head = hats::Head::new(&points, head_box, hair);
+                // (the neck and shoulders under it, at rest: no arms, which a T-pose holds out level)
+                let below = (head_box.0[1] - 0.16, head_box.0[1]);
+                let arms = ["upperarm", "lowerarm", "hand", "index", "middle", "ring", "pinky", "thumb"];
+                let body_pts: Vec<V3> = shaped.iter().zip(&t.skin)
+                    .filter(|(p, sk)| p[1] > below.0 && p[1] < below.1 && { let b = bone(sk); b != "Head" && !arms.iter().any(|a| b.starts_with(a)) })
+                    .map(|(p, _)| *p).collect();
+                let head = hats::Head::new(&points, head_box, hair).on(&body_pts);
                 let (v, tris) = hats::make(h, &head, b.thickness);
                 let mv = moved(t, posed, joint(t, "Head")?);
                 join(&mut parts, g, v.iter().map(|p| mv.point(*p)).collect(), tris);

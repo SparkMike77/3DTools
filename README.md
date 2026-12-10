@@ -241,8 +241,8 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   the posed figure, hung from the waist straight over whatever lies below (a knee raised tents them)
   and down, as long hair down the back and a long beard down the chest; a ponytail or bun rides on the
   head. They are the base bodies' only clothes, hair and beards. Hats are made the same way: a hood
-  grown from the head and shoulders (long hair tucked in), a peaked hood (grown deeper round the face,
-  a peak over the brow built round the head), and a crown, a flat-topped great helm, a
+  grown from the head and shoulders (long hair tucked in), a peaked hood (built close round the head:
+  a pointed arch over the face under a sharp peak, flaring out onto the shoulders), and a crown, a flat-topped great helm, a
   round-topped knight's helm, a ball cap, a fedora and a top hat built up round the head's own outline
   (as far in as the head lets a hat slide down) as closed solids fixed to the head. Then from
   Quaternius's CC0 packs: a belt worn over; the modular man and woman are made of their own head, top, legs

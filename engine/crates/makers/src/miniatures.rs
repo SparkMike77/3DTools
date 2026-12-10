@@ -525,7 +525,7 @@ fn slot_help(slot: Slot) -> &'static str {
         Slot::Coat => "Worn over the shirt: coats, a robe and a jerkin (their tails hang from the waist) and plate, grown from the body",
         Slot::Hair => "Grown from the scalp; long hair hangs down the back, a ponytail or bun rides on the head. Not with another head in place of the body's own (it brings its own)",
         Slot::Beard => "Grown from the jaw and lip; a long beard hangs down the chest. Not with another head in place of the body's own",
-        Slot::Hat => "Made round the head (or the head in its place): a crown, helms, a ball cap, a fedora, a top hat; the hoods (plain or peaked) are grown from the head and shoulders (the body's own head only) and tucks long hair, a ponytail or a bun in",
+        Slot::Hat => "Made round the head (or the head in its place): a crown, helms, a ball cap, a fedora, a top hat, a peaked hood; the plain hood is grown from the head and shoulders (the body's own head only) and tucks long hair, a ponytail or a bun in",
         Slot::Back => "A pack strapped to the back, a cape, or wings",
         Slot::Belt => "Worn at the hips, over the trousers and shirt",
         Slot::HipLeft | Slot::HipRight => "Hung at the belt line on that side",
