@@ -807,8 +807,9 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
     let mut triangles = t.triangles.clone();
     let mut parts = dress::dress(t, b, &girth, &shaped, &posed, k, &mut positions, &mut triangles)?;
     // the body's own hands taken off at the wrist and made instead, a fist or open (see
-    // [`hands`]); gauntlets over them
-    if positions.len() == t.skin.len() {
+    // [`hands`]); gauntlets over them. (Whatever was taken off or put on before, boots for the
+    // feet, another head, adds its vertices after the body's own.)
+    if positions.len() >= t.skin.len() {
         let fists = fists(b);
         if b.wear.iter().any(|(s, _)| *s == Slot::Gloves) {
             let (v, tris) = hands::gauntlets(t, &positions, &posed, fists, b.thickness.max(0.003));
@@ -1025,6 +1026,23 @@ mod tests {
         let (_, h1) = span_y(&other.positions);
         assert!((h0 - h1).abs() < 0.03, "{h0} vs {h1}");
         assert!(other.triangles.len() != own.triangles.len());
+    }
+
+    /// None of the body's own hand is left, whatever else is worn (boots take the feet off, and
+    /// the body's vertices are added to): only the made hands.
+    #[test]
+    fn the_bodys_own_hands_are_always_replaced() {
+        let t = template(Body::Male).unwrap();
+        for wear in [vec![], vec![(Slot::Feet, "g_boots".to_string()), (Slot::HandRight, "sword".to_string())], vec![(Slot::Top, "g_shirt".to_string()), (Slot::Feet, "g_shoes".to_string())]] {
+            let b = Build { wear: wear.clone(), smoothing: 0, ..Build::default() };
+            let f = figure(&b).unwrap();
+            let hand = |i: u32| (i as usize) < t.skin.len() && {
+                let j = t.skin[i as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize;
+                matches!(base_name(&t.names[j]), "hand" | "finger")
+            };
+            let left = f.triangles.iter().filter(|tr| tr.iter().all(|&i| hand(i))).count();
+            assert_eq!(left, 0, "{wear:?}: {left} triangles of the body's own hands left");
+        }
     }
 
     #[test]
