@@ -48,7 +48,7 @@ Python output before that was removed.
   (head, top, legs, feet) that make their bodies, and items worn over a body (belts, a pack), retargeted from their own skeletons by
   joint name and posed with the body (`wear.rs`, `dress.rs`; poses carried onto the modular rig joint
   by joint), props on the hands, hips and back, a cape, wings, a belt; and another head in place of
-  the body's (a modular man's or a scan). Hats built up round the head's own outline as closed solids (`hats.rs`: crown, helms, ball cap, fedora, top hat, a peaked hood; the plain hood is grown). Shields and blades made as closed solids (`shields.rs`, `blades.rs`); hands made solid in two poses, fist or open, and gauntlets over them (`hands.rs`). Clothes, hair and beards grown from the body itself (`grown.rs`):
+  the body's (a modular man's or a scan). Hats built up round the head's own outline as closed solids (`hats.rs`: crown, helms, ball cap, fedora, top hat, a peaked hood; the plain hood is grown). Shields and blades made as closed solids (`shields.rs`, `blades.rs`); the body's hands replaced by made ones in two poses, fist or open, and plate gauntlets over them (`hands.rs`). Clothes, hair and beards grown from the body itself (`grown.rs`):
   the part of the body a garment covers cut out and stood off it as a closed shell, skirts, tails,
   long hair and beards hung on the posed figure. `examples/look.rs` renders one. And the Models menu's
   models (`models.rs`, `assets/models.bin` made by `assets/extract_models.py`): mechs, drones,

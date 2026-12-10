@@ -806,14 +806,16 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
     let mut positions = unfold(t, &shaped, &posed, skin(t, &shaped, &posed));
     let mut triangles = t.triangles.clone();
     let mut parts = dress::dress(t, b, &girth, &shaped, &posed, k, &mut positions, &mut triangles)?;
-    // the hands made solid (see [`hands`]), and gauntlets over them
+    // the body's own hands taken off at the wrist and made instead, a fist or open (see
+    // [`hands`]); gauntlets over them
     if positions.len() == t.skin.len() {
         let fists = fists(b);
         if b.wear.iter().any(|(s, _)| *s == Slot::Gloves) {
             let (v, tris) = hands::gauntlets(t, &positions, &posed, fists, b.thickness.max(0.003));
             parts.push(Part { slot: Slot::Gloves, name: "Gauntlets".into(), positions: v, triangles: tris, fitted: false });
         }
-        for (v, tris) in hands::solid(t, &positions, fists) {
+        dress::uncover(t, &mut positions, &mut triangles, &["hand", "finger"]);
+        for (v, tris) in hands::solid(t, &posed, fists) {
             let at = positions.len() as u32;
             positions.extend(v);
             triangles.extend(tris.into_iter().map(|tr| tr.map(|i| i + at)));

@@ -521,7 +521,7 @@ fn submesh(v: &[V3], sk: &[[(u16, f64); 4]], tris: &[[u32; 3]]) -> (Vec<V3>, Vec
 
 /// The parts of the body pieces of an outfit cover taken off it (its triangles whose corners all
 /// hang on those bones most), and the holes closed: the pieces are what shows there.
-fn uncover(t: &Template, body: &mut Vec<V3>, tris: &mut Vec<[u32; 3]>, bones: &[&str]) {
+pub(crate) fn uncover(t: &Template, body: &mut Vec<V3>, tris: &mut Vec<[u32; 3]>, bones: &[&str]) {
     let gone = |i: u32| -> bool {
         let Some(sk) = t.skin.get(i as usize) else { return false };
         let j = sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize;

@@ -1,68 +1,115 @@
-//! Hands made printable, and gauntlets made from them.
+//! Hands made printable, and gauntlets made over them.
 //!
 //! A figure's fingers are far too thin to print apart, and the gaps between them and round what
-//! they hold leave slivers. So a hand takes one of two poses: empty (the fingers straight, a
-//! little relaxed) or holding (a tight fist, the same for something in it or a punch). Then it
-//! is made solid: each hand's own surface is filled out to its convex hull, a fist as one, an empty
-//! hand as the palm and four fingers together (a mitten) and the thumb. What is held passes
-//! through the fist with no gap round it, so they print together.
+//! they hold leave slivers. So the body's own hands are taken off at the wrist and made here
+//! instead, in one of two poses: a fist (holding something, or punching) or an open hand. Each is
+//! a few rounded solids in the posed hand's frame, sized by it: the back of the hand and the palm;
+//! for a fist, the fingers curled round where a held item's grip goes (it passes through them,
+//! no gap) and the thumb laid across the front of them; for an open hand, the fingers together,
+//! a little toward the palm, and the thumb out to the side. A short plug at the wrist joins it to
+//! the arm.
 //!
-//! Gauntlets are those same hulls grown out by the least wall, and a cuff over the wrist, flaring
-//! up the forearm.
+//! Gauntlets are the same shapes grown out by the least wall, with plates over them (across the
+//! back of the hand and the fingers, a ridge over the knuckles) and a cuff flaring up the forearm.
 
 use crate::Template;
-use crate::math::{V3, add, dot, norm, scale, sub, unit};
+use crate::math::{Mat4, V3, add, dot, norm, scale, sub, unit};
 
 /// Poses whose hands are fists (punches).
 pub(crate) const FIST_POSES: &[&str] = &["Punch_Cross", "Punch_Jab", "Melee_Hook", "Melee_Hook_Rec"];
 
-const FINGERS: [&str; 4] = ["index", "middle", "ring", "pinky"];
-
-/// The bone a vertex is skinned to most.
-fn bone(t: &Template, i: usize) -> &str {
-    let sk = &t.skin[i];
-    t.names[sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize].as_str()
+/// A rounded solid in the hand's own measure: x across (toward the index finger, in hand widths),
+/// y along the hand (wrist to knuckles) and z out of the palm (both in hand lengths).
+#[derive(Clone, Copy)]
+enum Shape {
+    /// A rounded box: centre, half-sizes, how square (1 an ellipsoid, less squarer).
+    Block(V3, V3, f64),
+    /// A rod from one point to another, this thick round (in hand lengths), its ends rounded.
+    Rod(V3, V3, f64),
 }
 
-/// The groups of vertices (indices) each hull of hand `side` is made round.
-fn groups(t: &Template, side: &str, fist: bool) -> Vec<Vec<usize>> {
-    let palm = format!("hand_{side}");
-    let finger = |b: &str| FINGERS.iter().any(|f| b.starts_with(f)) && b.ends_with(&format!("_{side}"));
-    let thumb = |b: &str| b.starts_with("thumb") && b.ends_with(&format!("_{side}"));
-    let (mut hand, mut th) = (Vec::new(), Vec::new());
-    for i in 0..t.skin.len() {
-        let b = bone(t, i);
-        if b == palm || finger(b) {
-            hand.push(i);
-        } else if thumb(b) {
-            th.push(i);
+/// The shapes of a hand (`fist` or open), and, `armour`, a gauntlet's plates over it.
+fn shapes(fist: bool, armour: bool) -> Vec<Shape> {
+    use Shape::*;
+    // a gauntlet's plate: a band round `of` (a block) at `y` along the hand, standing proud of it
+    let band = |of: Shape, y: f64, thick: f64| match of {
+        Block(c, r, e) => Block([c[0], y, c[2]], [r[0] + 0.035, thick, r[2] + 0.035], e.min(0.6)),
+        rod => rod,
+    };
+    // the wrist, into the arm
+    let mut s = vec![Block([0.0, 0.04, 0.0], [0.32, 0.2, 0.17], 0.8)];
+    if fist {
+        let palm = Block([0.0, 0.45, 0.02], [0.47, 0.5, 0.19], 0.6);
+        // the fingers curled round the grip (0.62 along, 0.32 out of the palm)
+        let curl = Block([0.0, 0.66, 0.3], [0.5, 0.36, 0.36], 0.7);
+        s.extend([
+            palm,
+            curl,
+            // the ball of the thumb, and the thumb across the front of the fingers
+            Block([0.38, 0.28, 0.22], [0.16, 0.26, 0.16], 0.9),
+            Rod([0.42, 0.36, 0.4], [0.04, 0.64, 0.66], 0.12),
+        ]);
+        if armour {
+            // plates across the back of the hand, and over the curled fingers (a ring round
+            // them for each finger)
+            s.extend([band(palm, 0.28, 0.06), band(palm, 0.52, 0.06)]);
+            for x in [-0.33, -0.11, 0.11, 0.33] {
+                s.push(Block([x, 0.66, 0.3], [0.05, 0.39, 0.39], 0.7));
+            }
+        }
+    } else {
+        let palm = Block([0.0, 0.48, 0.0], [0.47, 0.52, 0.15], 0.6);
+        // the fingers together, a little toward the palm
+        let fingers = Block([0.0, 1.38, 0.08], [0.45, 0.48, 0.11], 0.7);
+        s.extend([
+            palm,
+            fingers,
+            // the ball of the thumb, and the thumb out to the side and forward
+            Block([0.36, 0.3, 0.08], [0.16, 0.24, 0.14], 0.9),
+            Rod([0.42, 0.38, 0.12], [0.56, 0.78, 0.2], 0.12),
+        ]);
+        if armour {
+            s.extend([band(palm, 0.3, 0.06), band(palm, 0.6, 0.06), band(palm, 0.9, 0.07)]);
+            s.extend([1.12, 1.36, 1.6].map(|y| band(fingers, y, 0.06)));
         }
     }
-    if fist {
-        hand.extend(th);
-        vec![hand]
-    } else {
-        vec![hand, th]
+    s
+}
+
+/// A hand's frame in the posed body: the wrist; across, along, out of the palm; its length and width.
+struct Frame {
+    o: V3,
+    x: V3,
+    y: V3,
+    z: V3,
+    len: f64,
+    width: f64,
+}
+
+impl Frame {
+    fn of(t: &Template, posed: &[Mat4], side: &str) -> Option<Frame> {
+        let h = crate::hand(t, posed, side)?;
+        let at = |n: &str| t.names.iter().position(|x| *x == format!("{n}_{side}")).map(|j| posed[j].origin());
+        let width = norm(sub(at("index_01")?, at("pinky_01")?)) * 1.45;
+        Some(Frame { o: h.wrist, x: h.across, y: h.fingers, z: h.palm, len: h.length, width })
     }
 }
 
-/// The closed hulls of each hand (`fists`: left, right), from the posed body `points`.
-pub(crate) fn solid(t: &Template, points: &[V3], fists: [bool; 2]) -> Vec<(Vec<V3>, Vec<[u32; 3]>)> {
+/// The made hands (`fists`: left, right) of the posed body.
+pub(crate) fn solid(t: &Template, posed: &[Mat4], fists: [bool; 2]) -> Vec<(Vec<V3>, Vec<[u32; 3]>)> {
     let mut out = Vec::new();
     for (side, fist) in [("l", fists[0]), ("r", fists[1])] {
-        for g in groups(t, side, fist) {
-            let pts: Vec<V3> = g.iter().map(|&i| points[i]).collect();
-            if let Some(h) = hull(&pts) {
-                out.push(h);
-            }
+        let Some(f) = Frame::of(t, posed, side) else { continue };
+        for s in shapes(fist, false) {
+            out.push(mesh(&f, s, 0.0));
         }
     }
     out
 }
 
-/// Gauntlets on both hands: each hand's hulls grown out by `wall`, and a cuff over the wrist, from
-/// the hand up the forearm, widening.
-pub(crate) fn gauntlets(t: &Template, points: &[V3], posed: &[crate::math::Mat4], fists: [bool; 2], wall: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
+/// Gauntlets on both hands: the hands grown out by `wall`, plates over them, and a cuff over the
+/// wrist widening up the forearm (round the body's posed `points`).
+pub(crate) fn gauntlets(t: &Template, points: &[V3], posed: &[Mat4], fists: [bool; 2], wall: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
     let (mut v, mut tris) = (Vec::new(), Vec::new());
     let mut add_mesh = |(hv, ht): (Vec<V3>, Vec<[u32; 3]>)| {
         let at = v.len() as u32;
@@ -71,22 +118,20 @@ pub(crate) fn gauntlets(t: &Template, points: &[V3], posed: &[crate::math::Mat4]
     };
     let joint = |n: &str| t.names.iter().position(|x| x == n).map(|j| posed[j].origin());
     for (side, fist) in [("l", fists[0]), ("r", fists[1])] {
-        for g in groups(t, side, fist) {
-            let pts: Vec<V3> = g.iter().map(|&i| points[i]).collect();
-            if let Some(h) = hull(&pts).and_then(|h| grown(&h, wall)) {
-                add_mesh(h);
-            }
+        let Some(f) = Frame::of(t, posed, side) else { continue };
+        for s in shapes(fist, true) {
+            add_mesh(mesh(&f, s, wall));
         }
-        // the cuff: the forearm from the wrist a third of the way to the elbow, out from its line
-        // by the wall and, toward its top, more
+        // the cuff: round the forearm from the wrist a third of the way to the elbow, out from its
+        // line by the wall and, toward its top, more
         let (Some(wrist), Some(elbow)) = (joint(&format!("hand_{side}")), joint(&format!("lowerarm_{side}"))) else { continue };
-        let len = norm(sub(elbow, wrist));
         let up = unit(sub(elbow, wrist));
-        let reach = 0.36 * len;
+        let reach = 0.36 * norm(sub(elbow, wrist));
         let arm = format!("lowerarm_{side}");
         let mut cuff = Vec::new();
-        for (i, p) in points.iter().enumerate() {
-            if bone(t, i) != arm {
+        for (i, p) in points.iter().enumerate().take(t.skin.len()) {
+            let sk = &t.skin[i];
+            if t.names[sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0) as usize] != arm {
                 continue;
             }
             let s = dot(sub(*p, wrist), up);
@@ -103,6 +148,81 @@ pub(crate) fn gauntlets(t: &Template, points: &[V3], posed: &[crate::math::Mat4]
         }
     }
     (v, tris)
+}
+
+/// Shape `s` in frame `f`, grown out `grow` all round. Closed, facing out.
+fn mesh(f: &Frame, s: Shape, grow: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let m = |p: V3| [p[0] * f.width, p[1] * f.len, p[2] * f.len];
+    let (local, tris) = match s {
+        Shape::Block(c, r, e) => {
+            let r = m(r);
+            block(m(c), [r[0] + grow, r[1] + grow, r[2] + grow], e)
+        }
+        Shape::Rod(a, b, r) => rod(m(a), m(b), r * f.len + grow),
+    };
+    let v = local.iter().map(|p| add(f.o, add(scale(f.x, p[0]), add(scale(f.y, p[1]), scale(f.z, p[2]))))).collect();
+    outward(v, tris)
+}
+
+/// x to the power `e`, keeping its sign.
+fn spow(x: f64, e: f64) -> f64 {
+    x.signum() * x.abs().powf(e)
+}
+
+/// A rounded box (a superellipsoid) at `c`, half-sizes `r`, `e` how square; its poles along y.
+fn block(c: V3, r: V3, e: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let (rings, segs) = (14usize, 24usize);
+    let mut v = vec![[c[0], c[1] + r[1], c[2]]];
+    for i in 1..rings {
+        let a = std::f64::consts::FRAC_PI_2 - std::f64::consts::PI * i as f64 / rings as f64;
+        for j in 0..segs {
+            let b = std::f64::consts::TAU * j as f64 / segs as f64;
+            let (ca, sa) = (spow(a.cos(), e), spow(a.sin(), e));
+            v.push([c[0] + r[0] * ca * spow(b.cos(), e), c[1] + r[1] * sa, c[2] + r[2] * ca * spow(b.sin(), e)]);
+        }
+    }
+    v.push([c[0], c[1] - r[1], c[2]]);
+    (v, sphere_tris(rings, segs))
+}
+
+/// A rod from `a` to `b`, `r` thick round, its ends rounded (a capsule).
+fn rod(a: V3, b: V3, r: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let w = unit(sub(b, a));
+    let u = unit(crate::cross(w, if w[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
+    let n = crate::cross(w, u);
+    let (rings, segs) = (14usize, 16usize);
+    let mut v = vec![add(b, scale(w, r))];
+    for i in 1..rings {
+        let t = std::f64::consts::PI * i as f64 / rings as f64;
+        // the first half round b, the rest round a
+        let base = if i * 2 <= rings { b } else { a };
+        for j in 0..segs {
+            let s = std::f64::consts::TAU * j as f64 / segs as f64;
+            let round = add(scale(u, s.cos()), scale(n, s.sin()));
+            v.push(add(add(base, scale(w, r * t.cos())), scale(round, r * t.sin())));
+        }
+    }
+    v.push(sub(a, scale(w, r)));
+    (v, sphere_tris(rings, segs))
+}
+
+/// The triangles of a pole, `rings - 1` rings of `segs` points and a pole.
+fn sphere_tris(rings: usize, segs: usize) -> Vec<[u32; 3]> {
+    let ring = |i: usize, j: usize| (1 + (i - 1) * segs + j % segs) as u32;
+    let last = (1 + (rings - 1) * segs) as u32;
+    let mut t = Vec::new();
+    for j in 0..segs {
+        t.push([0, ring(1, j + 1), ring(1, j)]);
+        t.push([last, ring(rings - 1, j), ring(rings - 1, j + 1)]);
+    }
+    for i in 1..rings - 1 {
+        for j in 0..segs {
+            let (a, b, c, d) = (ring(i, j), ring(i, j + 1), ring(i + 1, j), ring(i + 1, j + 1));
+            t.push([a, b, d]);
+            t.push([a, d, c]);
+        }
+    }
+    t
 }
 
 /// The convex hull of `pts`, closed, facing out, holding only the points on it.
@@ -123,26 +243,15 @@ fn hull(pts: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
         }
         new[i as usize]
     })).collect();
-    // facing out: by the sign of the volume it encloses
+    Some(outward(v, t))
+}
+
+/// Facing out: by the sign of the volume it encloses.
+fn outward(v: Vec<V3>, t: Vec<[u32; 3]>) -> (Vec<V3>, Vec<[u32; 3]>) {
     let c = scale(v.iter().fold([0.0; 3], |s, p| add(s, *p)), 1.0 / v.len() as f64);
     let vol: f64 = t.iter().map(|tr| { let (a, b, d) = (sub(v[tr[0] as usize], c), sub(v[tr[1] as usize], c), sub(v[tr[2] as usize], c)); dot(a, crate::cross(b, d)) }).sum();
     let t = if vol < 0.0 { t.into_iter().map(|tr| [tr[0], tr[2], tr[1]]).collect() } else { t };
-    Some((v, t))
-}
-
-/// A hull grown out by `by`: each of its points moved out along its faces' way out, and the hull
-/// of those.
-fn grown((v, t): &(Vec<V3>, Vec<[u32; 3]>), by: f64) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
-    let mut n = vec![[0.0; 3]; v.len()];
-    for tr in t {
-        let (a, b, c) = (v[tr[0] as usize], v[tr[1] as usize], v[tr[2] as usize]);
-        let f = crate::cross(sub(b, a), sub(c, a));
-        for &i in tr {
-            n[i as usize] = add(n[i as usize], f);
-        }
-    }
-    let pts: Vec<V3> = v.iter().zip(&n).map(|(p, d)| add(*p, scale(unit(*d), by))).collect();
-    hull(&pts)
+    (v, t)
 }
 
 #[cfg(test)]
@@ -153,10 +262,9 @@ mod tests {
     fn hands_and_gauntlets_are_closed() {
         let t = crate::template(crate::Body::Male).unwrap();
         for fist in [false, true] {
-            let shells = solid(t, &t.positions, [fist, fist]);
-            assert_eq!(shells.len(), if fist { 2 } else { 4 });
-            for (_, tris) in &shells {
-                assert!(crate::wear::rim(tris).is_empty());
+            for (v, tris) in solid(t, &t.rest, [fist, fist]) {
+                assert!(crate::wear::rim(&tris).is_empty());
+                assert!(v.iter().all(|p| p.iter().all(|c| c.is_finite())));
             }
             let (v, tris) = gauntlets(t, &t.positions, &t.rest, [fist, fist], 0.01);
             assert!(!v.is_empty() && crate::wear::rim(&tris).is_empty());
