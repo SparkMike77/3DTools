@@ -233,7 +233,7 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   the base skeleton's is), at 28 / 32 / 35 / 54 / 75 mm scale (feet
   to eyes of a man 1.8 m tall) or 1 : N, on a bevelled round base (25 to 60 mm) or none. Clothes
   *grown from the body* (figures/src/grown.rs) come first: on the base bodies and the mannequins, a
-  shirt, tunic, trousers, breeches, shorts, shoes, boots, a coat, robe, jerkin, breastplate or plate
+  shirt, tunic, trousers, breeches, shorts, plate leg armour (with knee cops), shoes, boots, a coat, robe, jerkin, breastplate or plate
   (and hair and beards, cut on the head's box) is the part of the body it covers (cut in the T-posed rest pose at level and cross-arm planes, the
   cut shared along mesh edges so it stays whole), stood out along smoothed normals into a closed shell
   (inner copy under the skin, walls along the cut, a raised lip at the cut, a sole underfoot; boots and
@@ -246,7 +246,9 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   (as far in as the head lets a hat slide down) as closed solids fixed to the head. Then from
   Quaternius's CC0 packs: a belt worn over; the modular man and woman are made of their own head, top, legs
   and feet pieces, mixed freely. Every body takes a pack, cape or wings, something on each hip and in
-  each hand (the hand curls into a loose grip round it, the same in every pose). Items are moved from the skeleton they were made
+  each hand (the hand curls into a loose grip round it, the same in every pose); a buckler, heater,
+  round or tower shield (made here: a closed curved plate with a rim, a boss on the round ones, and a
+  grip bar in the fist) in either hand stands along the forearm, its face out past the back of the hand. Items are moved from the skeleton they were made
   on onto the body's (bone by bone; hats, hair and shoes by the box the head or foot fills), reshaped
   with it and posed with it; worn-over ones are pushed out from their bones and made solid where they
   are open shells; carried ones ride on the hand, hip or back. The male and female head can be

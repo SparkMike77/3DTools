@@ -63,7 +63,7 @@ const TOPICS = [
           pistol, spells, crouching, kneeling, sitting, fallen, zombie…), at the <b>moment</b> through it you choose; at 28, 32, 35, 54 or 75 mm scale (feet to eyes of a man 1.8 m tall) or 1 : N, on a
           round base of 25 to 60 mm or none. Dress and equip it. The clothes, <b>hair</b> and <b>beards</b> are <b>grown
           from the body itself</b>, so they always print whole: a shirt (short or long sleeves, or sleeveless), a tunic,
-          trousers, knee breeches, shorts, skirts, shoes, boots and tall boots, a long coat, a robe, a jerkin, a
+          trousers, knee breeches, shorts, plate leg armour, skirts, shoes, boots and tall boots, a long coat, a robe, a jerkin, a
           breastplate and plate with pauldrons; cropped, short, bob, shoulder-length, long, ponytail, bun or mohawk hair;
           a moustache, goatee, short, full or long beard. Each is the part of the body it covers cut at clean lines and
           stood out from it as a closed layer, with a raised band at its cuffs and hems and a sole under footwear (hair
@@ -74,7 +74,7 @@ const TOPICS = [
           a fedora or a top hat, each built up round the head's own outline as one closed solid; and a <b>belt</b>. The <b>modular</b> man and woman are built from their own <b>head</b>, <b>top</b>, <b>legs</b> and
           <b>feet</b> pieces (a witch, a king, a space suit…, the head with its hat or hair on), mixed as you like. Every body
           takes a <b>pack, cape or wings</b> on the back, something hung on <b>each hip</b> (a pouch, a knife, a holstered
-          pistol…) and something held in <b>each hand</b> (swords, axes, a bow, darts, guns, a torch, books, a chalice, crystals, a skull, a pan, a mug, a grenade…), the hand curling
+          pistol…) and something held in <b>each hand</b> (swords, axes, a bow, darts, guns, a torch, books, a chalice, crystals, a skull, a pan, a mug, a grenade, a buckler, a heater, round or tower shield…), the hand curling
           into a loose grip round it. Everything follows the body into any pose. The male and female <b>head</b> can be swapped for
           a modular man's or for a <b>head scan</b> (STL, OBJ or 3MF, Z up and facing the front), sized to the head and cut
           at the neck.

@@ -119,6 +119,10 @@ pub(crate) const MADE: &[(&str, &str, &str)] = &[
     ("back", "wings", "Feathered wings"),
     ("back", "bat_wings", "Bat wings"),
     ("belt", "belt", "Plain belt"),
+    ("hand", "buckler", "Buckler"),
+    ("hand", "heater_shield", "Heater shield"),
+    ("hand", "round_shield", "Round shield"),
+    ("hand", "tower_shield", "Tower shield"),
 ];
 
 /// Which wardrobe a body takes: the base characters' (their outfits are cut for them), or one of

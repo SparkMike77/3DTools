@@ -1,7 +1,7 @@
 //! Putting a figure's items on it (see [`crate::wear`]) and its head in place of the body's own.
 
 use crate::math::{Mat4, V3, add, norm, scale, sub};
-use crate::{grown, hats};
+use crate::{grown, hats, shields};
 use crate::wear::{self, Collider, Slot};
 use crate::{Build, Girth, HeadSwap, Part, Template, cross, hand, reshape_points, skin_points};
 
@@ -355,6 +355,11 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 let (v, tris) = wings(id == "bat_wings", b.thickness.max(0.012));
                 place = Some((back_frame(t, &collider, posed, 0.06)?, false));
                 (if id == "wings" { "Feathered wings" } else { "Bat wings" }.to_string(), v, tris)
+            }
+            Slot::HandLeft | Slot::HandRight if shields::label(id).is_some() => {
+                let (v, tris) = shields::make(id).ok_or("no shield")?;
+                place = Some((hand_frame(t, posed, if slot == Slot::HandLeft { "l" } else { "r" })?, false));
+                (shields::label(id).unwrap_or_default().to_string(), v.iter().map(|p| scale(*p, 1.0 / k)).collect(), tris)
             }
             Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight | Slot::Back if !matches!(id.as_str(), "cape") => {
                 let item = w.item(slot, id, female, family).ok_or_else(|| format!("no {} item '{id}'", slot.label().to_lowercase()))?;

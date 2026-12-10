@@ -87,6 +87,14 @@ pub(crate) struct Hang {
     pub taper: f64,
 }
 
+/// Where what hangs from the head starts (up the head, as in [`HeadCut`]): above the hairline at
+/// the sides, inside the scalp's hair, so the two are one.
+const HANG_FROM: f64 = 0.45;
+
+/// How far into the head the top edge of what hangs from it is taken (metres): grown out of it,
+/// not resting on it.
+const HANG_ROOT: f64 = 0.015;
+
 /// How far to the side of each way out a point may be and still hold what hangs out (hair falls
 /// down the back over what is behind it, not out over the shoulders beside it).
 const HANG_BAND: f64 = 0.04;
@@ -157,6 +165,9 @@ pub(crate) const GARMENTS: &[Garment] = &[
     Garment { slot: Slot::Legs, id: "g_trousers", label: "Trousers", shells: &[shell(1.15, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None, hat: None },
     Garment { slot: Slot::Legs, id: "g_breeches", label: "Knee breeches", shells: &[shell(1.8, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None, hat: None },
     Garment { slot: Slot::Legs, id: "g_shorts", label: "Shorts", shells: &[shell(2.25, 3.7, Arm::Any, NONE, CLOTH).lip(0.4)], skirt: None, hang: None, knot: None, hat: None },
+    // plate on the thighs and shins (over hose: what shows between is the plate's), a cop round each knee
+    Garment { slot: Slot::Legs, id: "g_leg_plate", label: "Plate leg armour", skirt: None, hang: None, knot: None, hat: None,
+              shells: &[shell(1.1, 3.65, Arm::Any, NONE, PLATE).smooth(24).lip(0.35), shell(1.82, 2.22, Arm::Any, NONE, PLATE * 1.7).smooth(60).lip(-0.5)] },
     Garment { slot: Slot::Legs, id: "g_skirt", label: "Skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 1.85, flare: 0.2 }), hang: None, knot: None, hat: None },
     Garment { slot: Slot::Legs, id: "g_long_skirt", label: "Long skirt", shells: &[], skirt: Some(Skirt { top: 3.6, hem: 0.3, flare: 0.22 }), hang: None, knot: None, hat: None },
     Garment { slot: Slot::Feet, id: "g_shoes", label: "Shoes", shells: &[shell(-9.0, 1.1, Arm::Any, NONE, 0.016).sole(0.012).smooth(40)], skirt: None, hang: None, knot: None, hat: None },
@@ -174,12 +185,11 @@ pub(crate) const GARMENTS: &[Garment] = &[
     // hair: the scalp, and what hangs from it or is gathered on it
     Garment { slot: Slot::Hair, id: "g_crop", label: "Cropped", shells: &[on_head(scalp, 0.006)], skirt: None, hang: None, knot: None, hat: None },
     Garment { slot: Slot::Hair, id: "g_short", label: "Short", shells: &[on_head(scalp, 0.014)], skirt: None, hang: None, knot: None, hat: None },
-    Garment { slot: Slot::Hair, id: "g_bob", label: "Bob", shells: &[on_head(scalp, 0.016)], skirt: None, knot: None,
-              hat: None, hang: Some(Hang { from: 0.25, drop: 0.11, arc: (62.0, 298.0), thick: 0.016, flare: 0.15, taper: 1.0 }) },
+    Garment { slot: Slot::Hair, id: "g_bob", label: "Bob", shells: &[on_head(bob, 0.026).smooth(30).lip(0.5)], skirt: None, hang: None, knot: None, hat: None },
     Garment { slot: Slot::Hair, id: "g_shoulder", label: "Shoulder length", shells: &[on_head(scalp, 0.016)], skirt: None, knot: None,
-              hat: None, hang: Some(Hang { from: 0.3, drop: 0.26, arc: (132.0, 228.0), thick: 0.016, flare: 0.0, taper: 0.9 }) },
+              hat: None, hang: Some(Hang { from: HANG_FROM, drop: 0.26, arc: (132.0, 228.0), thick: 0.016, flare: 0.0, taper: 0.9 }) },
     Garment { slot: Slot::Hair, id: "g_long", label: "Long", shells: &[on_head(scalp, 0.016)], skirt: None, knot: None,
-              hat: None, hang: Some(Hang { from: 0.3, drop: 0.47, arc: (132.0, 228.0), thick: 0.018, flare: 0.0, taper: 0.75 }) },
+              hat: None, hang: Some(Hang { from: HANG_FROM, drop: 0.47, arc: (132.0, 228.0), thick: 0.018, flare: 0.0, taper: 0.75 }) },
     Garment { slot: Slot::Hair, id: "g_ponytail", label: "Ponytail", shells: &[on_head(scalp, 0.01)], skirt: None, hang: None, knot: Some(Knot::Ponytail), hat: None },
     Garment { slot: Slot::Hair, id: "g_bun", label: "Bun", shells: &[on_head(scalp, 0.01)], skirt: None, hang: None, knot: Some(Knot::Bun), hat: None },
     Garment { slot: Slot::Hair, id: "g_mohawk", label: "Mohawk", shells: &[on_head(mohawk, 0.045).smooth(30)], skirt: None, hang: None, knot: None, hat: None },
@@ -220,6 +230,10 @@ const MOUTH: f64 = -0.62;
 
 fn scalp(_x: f64, y: f64, z: f64) -> f64 {
     y - hairline(z)
+}
+/// The scalp, and down over the ears and the back of the head to the jaw line (behind the cheeks).
+fn bob(x: f64, y: f64, z: f64) -> f64 {
+    scalp(x, y, z).max((y + 0.55).min(0.2 - z))
 }
 fn mohawk(x: f64, y: f64, z: f64) -> f64 {
     scalp(x, y, z).min(0.2 - x)
@@ -536,7 +550,18 @@ pub(crate) fn hang(t: &Template, points: &[V3], head: &[V3], on_head: f64, under
     let (lo, hi) = m.head;
     let o = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0 + h.from * (hi[1] - lo[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
     // (the models face +Z at rest)
-    drape(o, h.drop, Some((h.arc.0.to_radians(), h.arc.1.to_radians())), h.taper, Some(HANG_BAND), points, head, on_head, under, ground, h.flare)
+    let (mut v, t) = drape(o, h.drop, Some((h.arc.0.to_radians(), h.arc.1.to_radians())), h.taper, Some(HANG_BAND), points, head, on_head, under, ground, h.flare)?;
+    // its top edge taken in under the scalp's hair, into the head: rooted in it
+    let into = on_head + 0.008 + HANG_ROOT;
+    for p in v.iter_mut().filter(|p| p[1] >= o[1] - 1e-9) {
+        let d = [p[0] - o[0], 0.0, p[2] - o[2]];
+        let r = norm(d);
+        if r > 1e-9 {
+            let k = (r - into).max(0.0) / r;
+            *p = [o[0] + d[0] * k, p[1], o[2] + d[2] * k];
+        }
+    }
+    Ok((v, t))
 }
 
 /// A hanging sheet, facing out, on the posed figure: from `o` straight down `drop` metres (stopping
@@ -688,7 +713,7 @@ pub(crate) fn blob(c: V3, r: [f64; 3]) -> (Vec<V3>, Vec<[u32; 3]>) {
 }
 
 /// A closed tube along a path of (centre, radius), capped at both ends.
-fn tube(path: &[(V3, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
+pub(crate) fn tube(path: &[(V3, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
     wedge(&path.iter().map(|&(p, r)| (p, r, r)).collect::<Vec<_>>())
 }
 

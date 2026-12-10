@@ -520,7 +520,7 @@ fn rod(r: f64, z0: f64, z1: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
 fn slot_help(slot: Slot) -> &'static str {
     match slot {
         Slot::Top => "Grown from the body itself: closed, printable, following it into any pose",
-        Slot::Legs => "Trousers and breeches are grown from the legs; skirts hang from the waist round the legs, wherever the pose puts them",
+        Slot::Legs => "Trousers, breeches and plate leg armour are grown from the legs; skirts hang from the waist round the legs, wherever the pose puts them",
         Slot::Feet => "Shoes and boots grown from the feet, with a sole",
         Slot::Coat => "Worn over the shirt: coats, a robe and a jerkin (their tails hang from the waist) and plate, grown from the body",
         Slot::Hair => "Grown from the scalp; long hair hangs down the back, a ponytail or bun rides on the head. Not with another head in place of the body's own (it brings its own)",
@@ -529,7 +529,7 @@ fn slot_help(slot: Slot) -> &'static str {
         Slot::Back => "A pack strapped to the back, a cape, or wings",
         Slot::Belt => "Worn at the hips, over the trousers and shirt",
         Slot::HipLeft | Slot::HipRight => "Hung at the belt line on that side",
-        Slot::HandLeft | Slot::HandRight => "Held in that hand, which closes into a fist round it",
+        Slot::HandLeft | Slot::HandRight => "Held in that hand, which closes into a fist round it; a shield stands along the forearm, facing out",
         _ => "",
     }
 }
@@ -832,6 +832,19 @@ mod tests {
             }
         }
     }
+
+    /// Hair comes out one piece: what hangs grown out of the scalp, not resting on it.
+    #[test]
+    fn grown_hair_comes_out_in_one_piece() {
+        for hair in ["g_bob", "g_shoulder", "g_long", "g_ponytail"] {
+            let v = Map::from_iter([("hair", hair), ("top", "g_shirt"), ("back", "cape")].map(|(k, v)| (k.to_string(), json!(v))));
+            let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
+            let p = parts.iter().find(|p| p.color == Some(colour(Slot::Hair))).unwrap_or_else(|| panic!("{hair}: no hair"));
+            let d = check::diagnose(&p.v, &p.f, None);
+            assert!(d.valid(), "{hair}: {d:?}");
+            assert_eq!(d.shells, 1, "{hair} in {} pieces", d.shells);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1033,8 +1046,8 @@ mod dressed {
     fn outfits_make_valid_parts() {
         let outfits: &[&[(&str, &str)]] = &[
             &[("top", "g_tunic"), ("legs", "g_trousers"), ("feet", "g_shoes"), ("hair", "g_long"), ("beard", "g_full_beard"), ("hat", "g_ballcap"), ("hand_right", "sword"), ("belt", "belt")],
-            &[("top", "g_shirt"), ("coat", "g_coat"), ("legs", "g_trousers"), ("feet", "g_boots"), ("hat", "g_crown"), ("hair", "g_short"), ("hand_left", "pistol"), ("hip_right", "pistol"), ("back", "adventurer_pack")],
-            &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "g_robe"), ("feet", "g_boots"), ("hat", "g_hood"), ("hair", "g_ponytail"), ("hand_right", "greatsword"), ("back", "cape"), ("hip_left", "pouch")],
+            &[("top", "g_shirt"), ("coat", "g_coat"), ("legs", "g_leg_plate"), ("feet", "g_boots"), ("hat", "g_crown"), ("hair", "g_short"), ("hand_left", "heater_shield"), ("hip_right", "pistol"), ("back", "adventurer_pack")],
+            &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "g_robe"), ("feet", "g_boots"), ("hat", "g_hood"), ("hair", "g_ponytail"), ("hand_right", "greatsword"), ("hand_left", "buckler"), ("back", "cape"), ("hip_left", "pouch")],
             &[("body", "mannequin_female"), ("pose", "Pistol_Aim_Neutral"), ("coat", "g_plate"), ("legs", "g_long_skirt"), ("feet", "g_tall_boots"), ("hair", "g_bun"), ("hat", "g_top_hat"), ("hand_right", "pistol"), ("back", "wings")],
             &[("head_swap", "suit"), ("top", "g_vest"), ("legs", "g_shorts"), ("feet", "g_shoes"), ("hat", "g_great_helm"), ("belt", "ranger_belt"), ("hand_left", "bow"), ("back", "bat_wings"), ("parts", "one")],
         ];

@@ -23,6 +23,7 @@
 pub mod glb;
 mod grown;
 mod hats;
+mod shields;
 pub mod math;
 pub mod models;
 pub mod poses;
