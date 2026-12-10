@@ -1,7 +1,7 @@
 //! Putting a figure's items on it (see [`crate::wear`]) and its head in place of the body's own.
 
 use crate::math::{Mat4, V3, add, norm, scale, sub};
-use crate::{grown, hats, shields};
+use crate::{blades, grown, hats, shields};
 use crate::wear::{self, Collider, Slot};
 use crate::{Build, Girth, HeadSwap, Part, Template, cross, hand, reshape_points, skin_points};
 
@@ -358,8 +358,22 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
             }
             Slot::HandLeft | Slot::HandRight if shields::label(id).is_some() => {
                 let (v, tris) = shields::make(id).ok_or("no shield")?;
-                place = Some((hand_frame(t, posed, if slot == Slot::HandLeft { "l" } else { "r" })?, false));
+                let mut f = hand_frame(t, posed, if slot == Slot::HandLeft { "l" } else { "r" })?;
+                // on the outside of the fist, between it and what comes at it: if its face (the
+                // frame's -X) would turn in toward the body, turned half round the fingers' way
+                let (face, grip) = (scale([f.0[0], f.0[1], f.0[2]], -1.0), f.origin());
+                let chest = posed[joint(t, "spine_02")?].origin();
+                let away = [grip[0] - chest[0], 0.0, grip[2] - chest[2]];
+                if crate::math::dot(face, away) < 0.0 {
+                    f = f.mul(&Mat4([-1., 0., 0., 0., 0., -1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.]));
+                }
+                place = Some((f, false));
                 (shields::label(id).unwrap_or_default().to_string(), v.iter().map(|p| scale(*p, 1.0 / k)).collect(), tris)
+            }
+            Slot::HandLeft | Slot::HandRight if blades::label(id).is_some() => {
+                let (v, tris) = blades::make(id, depth * k).ok_or("no blade")?;
+                place = Some((hand_frame(t, posed, if slot == Slot::HandLeft { "l" } else { "r" })?, false));
+                (blades::label(id).unwrap_or_default().to_string(), v.iter().map(|p| scale(*p, 1.0 / k)).collect(), tris)
             }
             Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight | Slot::Back if !matches!(id.as_str(), "cape") => {
                 let item = w.item(slot, id, female, family).ok_or_else(|| format!("no {} item '{id}'", slot.label().to_lowercase()))?;

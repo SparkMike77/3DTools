@@ -525,11 +525,11 @@ fn slot_help(slot: Slot) -> &'static str {
         Slot::Coat => "Worn over the shirt: coats, a robe and a jerkin (their tails hang from the waist) and plate, grown from the body",
         Slot::Hair => "Grown from the scalp; long hair hangs down the back, a ponytail or bun rides on the head. Not with another head in place of the body's own (it brings its own)",
         Slot::Beard => "Grown from the jaw and lip; a long beard hangs down the chest. Not with another head in place of the body's own",
-        Slot::Hat => "Made round the head (or the head in its place): a crown, helms, a ball cap, a fedora, a top hat; the hood is grown from the head and shoulders (the body's own head only) and tucks long hair, a ponytail or a bun in",
+        Slot::Hat => "Made round the head (or the head in its place): a crown, helms, a ball cap, a fedora, a top hat; the hoods (plain or peaked) are grown from the head and shoulders (the body's own head only) and tucks long hair, a ponytail or a bun in",
         Slot::Back => "A pack strapped to the back, a cape, or wings",
         Slot::Belt => "Worn at the hips, over the trousers and shirt",
         Slot::HipLeft | Slot::HipRight => "Hung at the belt line on that side",
-        Slot::HandLeft | Slot::HandRight => "Held in that hand, which closes into a fist round it; a shield stands along the forearm, facing out",
+        Slot::HandLeft | Slot::HandRight => "Held in that hand, which closes into a fist round it; a blade is held just under its guard; a shield stands along the forearm on the outside of the fist",
         _ => "",
     }
 }
@@ -1047,7 +1047,7 @@ mod dressed {
         let outfits: &[&[(&str, &str)]] = &[
             &[("top", "g_tunic"), ("legs", "g_trousers"), ("feet", "g_shoes"), ("hair", "g_long"), ("beard", "g_full_beard"), ("hat", "g_ballcap"), ("hand_right", "sword"), ("belt", "belt")],
             &[("top", "g_shirt"), ("coat", "g_coat"), ("legs", "g_leg_plate"), ("feet", "g_boots"), ("hat", "g_crown"), ("hair", "g_short"), ("hand_left", "heater_shield"), ("hip_right", "pistol"), ("back", "adventurer_pack")],
-            &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "g_robe"), ("feet", "g_boots"), ("hat", "g_hood"), ("hair", "g_ponytail"), ("hand_right", "greatsword"), ("hand_left", "buckler"), ("back", "cape"), ("hip_left", "pouch")],
+            &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "g_robe"), ("feet", "g_boots"), ("hat", "g_peaked_hood"), ("hair", "g_ponytail"), ("hand_right", "greatsword"), ("hand_left", "buckler"), ("back", "cape"), ("hip_left", "pouch")],
             &[("body", "mannequin_female"), ("pose", "Pistol_Aim_Neutral"), ("coat", "g_plate"), ("legs", "g_long_skirt"), ("feet", "g_tall_boots"), ("hair", "g_bun"), ("hat", "g_top_hat"), ("hand_right", "pistol"), ("back", "wings")],
             &[("head_swap", "suit"), ("top", "g_vest"), ("legs", "g_shorts"), ("feet", "g_shoes"), ("hat", "g_great_helm"), ("belt", "ranger_belt"), ("hand_left", "bow"), ("back", "bat_wings"), ("parts", "one")],
         ];

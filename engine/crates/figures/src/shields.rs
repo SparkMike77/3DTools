@@ -4,7 +4,8 @@
 //! the grip at the origin running along +Y (the way the fist holds it, out past the thumb). The
 //! shield lies in the plane of the grip and the fingers, its top toward the wrist (along the
 //! forearm, as a strapped shield is), its face out past the back of the hand. Made facing +Z, up
-//! +Y, the grip along X, then turned so. The fist closes round a bar on two posts from the back of
+//! +Y, the grip along X, then turned so (and, where the dress puts it, turned half round so the face
+//! is on the outside of the fist, away from the body). The fist closes round a bar on two posts from the back of
 //! the shield; the shield's face is curved out (domed, or bent round its upright for a
 //! tower shield), with a raised rim and a boss over the fist on the round ones.
 

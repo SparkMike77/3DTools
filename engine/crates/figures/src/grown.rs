@@ -202,6 +202,8 @@ pub(crate) const GARMENTS: &[Garment] = &[
     // hats: a hood grown over the head and shoulders; the rest made round the head (see [`crate::hats`])
     Garment { slot: Slot::Hat, id: "g_hood", label: "Hood", skirt: None, hang: None, knot: None, hat: None,
               shells: &[on_head(hood, 0.03).smooth(50).lip(0.0).reach([9.0, 9.0, 9.0])] },
+    Garment { slot: Slot::Hat, id: "g_peaked_hood", label: "Peaked hood", skirt: None, hang: None, knot: None, hat: Some(Hat::Peak),
+              shells: &[on_head(cowl, 0.045).smooth(50).lip(0.0).reach([9.0, 9.0, 9.0])] },
     Garment { slot: Slot::Hat, id: "g_crown", label: "Crown", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::Crown) },
     Garment { slot: Slot::Hat, id: "g_great_helm", label: "Great helm (flat top)", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::GreatHelm) },
     Garment { slot: Slot::Hat, id: "g_round_helm", label: "Knight's helm (round top)", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::RoundHelm) },
@@ -258,6 +260,12 @@ fn full_beard(x: f64, y: f64, z: f64) -> f64 {
 /// shoulders.
 fn hood(x: f64, y: f64, z: f64) -> f64 {
     let face = (1.0 - (x / 0.74).powi(2) - ((y + 0.26) / 0.78).powi(2)).min(z + 0.05);
+    (-face).min(y + HOOD_DOWN).min(HOOD_ACROSS - x)
+}
+/// A peaked hood's: deeper round the face than a hood's (its peak comes down over the brow, see
+/// [`crate::hats`]).
+fn cowl(x: f64, y: f64, z: f64) -> f64 {
+    let face = (1.0 - (x / 0.64).powi(2) - ((y + 0.3) / 0.74).powi(2)).min(z + 0.05);
     (-face).min(y + HOOD_DOWN).min(HOOD_ACROSS - x)
 }
 /// How far the hood comes down the chest and back, and out over the shoulders (halves of the head's box).
@@ -719,7 +727,7 @@ pub(crate) fn tube(path: &[(V3, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
 
 /// A closed tube along a path of (centre, half-width across (along X), half-depth), capped at both
 /// ends: elliptical where the two differ.
-fn wedge(path: &[(V3, f64, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
+pub(crate) fn wedge(path: &[(V3, f64, f64)]) -> (Vec<V3>, Vec<[u32; 3]>) {
     let segs = 16usize;
     let mut v = Vec::new();
     for (i, &(p, rx, rz)) in path.iter().enumerate() {

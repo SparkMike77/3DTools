@@ -20,6 +20,8 @@ pub(crate) enum Hat {
     Ballcap,
     Fedora,
     TopHat,
+    /// The peak of a peaked hood: over the hood's top, coming to a point out over the brow.
+    Peak,
 }
 
 /// Directions round the head the rings are made of (from the way the face looks, +Z, toward +X).
@@ -110,6 +112,7 @@ pub(crate) fn make(h: Hat, head: &Head, wall: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
         Hat::Ballcap => ballcap(head, &mut out),
         Hat::GreatHelm => helm(head, false, &mut out),
         Hat::RoundHelm => helm(head, true, &mut out),
+        Hat::Peak => peak(head, &mut out),
     }
     (out.v, out.t)
 }
@@ -343,6 +346,34 @@ fn helm(head: &Head, round: bool, out: &mut Mesh) {
     out.add(sweep(&rings, false));
 }
 
+/// A peaked hood's peak: a cap over the head, coming forward to a point over the brow and
+/// shading the eyes. It goes with a grown hood a little thicker than it (see [`crate::grown`]),
+/// rising out of it from the brow up: only the point stands out of the hood, and the hood's top
+/// is rounded up toward it.
+fn peak(head: &Head, out: &mut Mesh) {
+    let room = head.room;
+    let (thick, point, droop) = (0.03, 0.06, 0.035);
+    let yb = head.at(0.24);
+    let ytop = head.top + room + thick - 0.002;
+    // how much of the point each way round: most straight ahead, none past 55 degrees
+    let g = |i: usize| { let a = angle(i).abs() / 55.0; if a >= 1.0 { 0.0 } else { (a * std::f64::consts::FRAC_PI_2).cos() } };
+    // the underside, inside the hood: up from the point's edge
+    let yu = yb + 0.04;
+    let under = head.fit_level(yu, room);
+    let mut rings = vec![head.ring(|_| yu, |i| under[i])];
+    let k_max = 16;
+    for k in 0..=k_max {
+        let s = k as f64 / k_max as f64;
+        // the edge dipping to a point over the nose; the top sloping down to it from the crown
+        let ys: Vec<f64> = (0..N).map(|i| yb + (ytop - yb) * (s * std::f64::consts::FRAC_PI_2).sin().max(s) - droop * g(i) * (1.0 - s).powi(2)).collect();
+        // (coming out of the hood gradually from the brow up, so no step round the back)
+        let t = thick * (s / 0.3).min(1.0);
+        let r = head.fit(&ys, room + t);
+        rings.push(head.ring(|i| ys[i], |i| r[i] + point * g(i) * (1.0 - s)));
+    }
+    out.add(sweep(&rings, false));
+}
+
 /// A closed surface through rings of points (each N round), in order: joined last to first
 /// (`looped`: a band), or capped at both ends (a fan from each end ring's middle). Facing out.
 fn sweep(rings: &[Vec<V3>], looped: bool) -> (Vec<V3>, Vec<[u32; 3]>) {
@@ -391,7 +422,7 @@ mod tests {
             let head_j = t.names.iter().position(|n| n == "Head").unwrap();
             let points: Vec<V3> = t.positions.iter().zip(&t.skin).filter(|(_, sk)| sk.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize == head_j).map(|(p, _)| *p).collect();
             let head = Head::new(&points, t.head_box, 0.016);
-            for h in [Hat::Crown, Hat::GreatHelm, Hat::RoundHelm, Hat::Ballcap, Hat::Fedora, Hat::TopHat] {
+            for h in [Hat::Crown, Hat::GreatHelm, Hat::RoundHelm, Hat::Ballcap, Hat::Fedora, Hat::TopHat, Hat::Peak] {
                 let (v, tris) = make(h, &head, 0.006);
                 assert!(v.iter().all(|p| p.iter().all(|c| c.is_finite())));
                 assert!(wear::rim(&tris).is_empty(), "{body:?}: a hat is open");

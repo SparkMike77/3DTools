@@ -21,6 +21,7 @@
 //! side): callers that need a valid solid merge it (3DTools' repair does).
 
 pub mod glb;
+mod blades;
 mod grown;
 mod hats;
 mod shields;

@@ -241,14 +241,17 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   the posed figure, hung from the waist straight over whatever lies below (a knee raised tents them)
   and down, as long hair down the back and a long beard down the chest; a ponytail or bun rides on the
   head. They are the base bodies' only clothes, hair and beards. Hats are made the same way: a hood
-  grown from the head and shoulders (long hair tucked in), and a crown, a flat-topped great helm, a
+  grown from the head and shoulders (long hair tucked in), a peaked hood (grown deeper round the face,
+  a peak over the brow built round the head), and a crown, a flat-topped great helm, a
   round-topped knight's helm, a ball cap, a fedora and a top hat built up round the head's own outline
   (as far in as the head lets a hat slide down) as closed solids fixed to the head. Then from
   Quaternius's CC0 packs: a belt worn over; the modular man and woman are made of their own head, top, legs
   and feet pieces, mixed freely. Every body takes a pack, cape or wings, something on each hip and in
   each hand (the hand curls into a loose grip round it, the same in every pose); a buckler, heater,
   round or tower shield (made here: a closed curved plate with a rim, a boss on the round ones, and a
-  grip bar in the fist) in either hand stands along the forearm, its face out past the back of the hand. Items are moved from the skeleton they were made
+  grip bar in the fist) in either hand stands along the forearm on the outside of the fist, between
+  it and what comes at it; a sword, greatsword, dagger or knife (made here too: plain blades no thinner
+  than the least wall, a round guard, grip and pommel) is held with the fist just under the guard. Items are moved from the skeleton they were made
   on onto the body's (bone by bone; hats, hair and shoes by the box the head or foot fills), reshaped
   with it and posed with it; worn-over ones are pushed out from their bones and made solid where they
   are open shells; carried ones ride on the hand, hip or back. The male and female head can be

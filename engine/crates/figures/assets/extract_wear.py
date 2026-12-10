@@ -168,15 +168,11 @@ MODULAR_BODIES = [('body_modular_men', MEN, 'Casual_2'), ('body_modular_women', 
 
 # held: (id, label, file, up, forward, grip (source units), real length (m) of the longest side)
 HELD = [
-    ('sword', 'Sword', f'{RPG}/Sword.obj', '+y', '+x', (0, -0.17, 0), 0.95),
-    ('greatsword', 'Greatsword', f'{RPG}/Sword_big.obj', '+y', '+x', (0, 0.08, 0), 1.3),
-    ('dagger', 'Dagger', f'{RPG}/Dagger.obj', '+y', '+x', (0, -0.12, 0), 0.4),
     ('hand_axe', 'Hand axe', f'{RPG}/Axe_small.obj', '+y', '+x', (0, -0.45, 0), 0.6),
     ('battle_axe', 'Battle axe', f'{RPG}/Axe_Double.obj', '+y', '+x', (0, -0.42, 0), 0.95),
     ('warhammer', 'Warhammer', f'{RPG}/Hammer_Double.obj', '+y', '+x', (0, -0.6, 0), 0.9),
     ('bow', 'Bow', f'{RPG}/Bow_Wooden.obj', '+y', '-x', (-0.06, 0, 0), 1.4),
     ('woodsman_axe', 'Woodsman\'s axe', f'{SURVIVAL}/Axe.obj', '+y', '-x', (0, -0.55, 0), 0.75),
-    ('knife', 'Knife', f'{SURVIVAL}/Knife.obj', '+y', '-x', (0, -0.15, 0), 0.3),
     ('shovel', 'Shovel', f'{SURVIVAL}/Shovel.obj', '+y', '+z', (0, 0.85, 0), 1.0),
     ('torch', 'Torch', f'{SURVIVAL}/WoodenTorch_Fire.obj', '+y', '+x', (0, -0.2, 0), 0.6),
     ('flashlight', 'Flashlight', f'{SURVIVAL}/Torch.obj', '+y', '+x', (0, -0.55, 0), 0.25),
