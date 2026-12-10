@@ -37,7 +37,7 @@ fn shapes(fist: bool, armour: bool) -> Vec<Shape> {
         rod => rod,
     };
     // the wrist, into the arm
-    let mut s = vec![Block([0.0, 0.04, 0.0], [0.32, 0.2, 0.17], 0.8)];
+    let mut s = vec![Block([0.0, 0.1, 0.0], [0.32, 0.26, 0.17], 0.8)];
     if fist {
         let palm = Block([0.0, 0.45, 0.02], [0.47, 0.5, 0.19], 0.6);
         // the fingers curled round the grip (0.62 along, 0.32 out of the palm)
@@ -58,19 +58,18 @@ fn shapes(fist: bool, armour: bool) -> Vec<Shape> {
             }
         }
     } else {
-        let palm = Block([0.0, 0.48, 0.0], [0.47, 0.52, 0.15], 0.6);
-        // the fingers together, a little toward the palm
-        let fingers = Block([0.0, 1.38, 0.08], [0.45, 0.48, 0.11], 0.7);
+        // the palm and the fingers together: one piece, wrist to fingertips (two pieces meeting
+        // only at their rounded ends come apart once the figure is smoothed)
+        let hand = Block([0.0, 0.9, 0.03], [0.47, 0.95, 0.14], 0.55);
         s.extend([
-            palm,
-            fingers,
-            // the ball of the thumb, and the thumb out to the side and forward
-            Block([0.36, 0.3, 0.08], [0.16, 0.24, 0.14], 0.9),
-            Rod([0.42, 0.38, 0.12], [0.56, 0.78, 0.2], 0.12),
+            hand,
+            // the ball of the thumb, and the thumb out to the side and forward, both from well
+            // inside the palm
+            Block([0.3, 0.32, 0.08], [0.2, 0.26, 0.15], 0.9),
+            Rod([0.22, 0.28, 0.08], [0.56, 0.78, 0.18], 0.13),
         ]);
         if armour {
-            s.extend([band(palm, 0.3, 0.06), band(palm, 0.6, 0.06), band(palm, 0.9, 0.07)]);
-            s.extend([1.12, 1.36, 1.6].map(|y| band(fingers, y, 0.06)));
+            s.extend([0.3, 0.6, 0.9, 1.12, 1.36, 1.6].map(|y| band(hand, y, 0.06)));
         }
     }
     s
@@ -257,6 +256,42 @@ fn outward(v: Vec<V3>, t: Vec<[u32; 3]>) -> (Vec<V3>, Vec<[u32; 3]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether hand-measure point `p` is inside shape `s` (x in hand widths; `w` the width over the length).
+    fn inside(s: Shape, p: V3, w: f64) -> bool {
+        let m = |q: V3| [q[0] * w, q[1], q[2]];
+        let p = m(p);
+        match s {
+            Shape::Block(c, r, e) => {
+                let (c, r) = (m(c), m(r));
+                let f = |k: usize| ((p[k] - c[k]) / r[k]).abs().powf(2.0 / e);
+                (f(0) + f(2)) + f(1) <= 1.0
+            }
+            Shape::Rod(a, b, r) => {
+                let (a, b) = (m(a), m(b));
+                let d = sub(b, a);
+                let t = (dot(sub(p, a), d) / dot(d, d)).clamp(0.0, 1.0);
+                norm(sub(p, add(a, scale(d, t)))) <= r
+            }
+        }
+    }
+
+    /// No narrow neck anywhere from the wrist to the fingertips: across most of the hand's width
+    /// it is solid all the way (a neck the smoothing would part, or too thin to print).
+    #[test]
+    fn hands_are_solid_wrist_to_fingertips() {
+        let w = 0.85;
+        for (fist, to) in [(false, 1.7), (true, 0.9)] {
+            let s = shapes(fist, false);
+            let mut y = 0.0;
+            while y <= to {
+                for x in [-0.3, -0.15, 0.0, 0.15, 0.3] {
+                    assert!(s.iter().any(|&sh| inside(sh, [x, y, 0.03], w)), "fist {fist}: a gap at ({x}, {y})");
+                }
+                y += 0.02;
+            }
+        }
+    }
 
     #[test]
     fn hands_and_gauntlets_are_closed() {
