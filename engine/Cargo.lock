@@ -1132,6 +1132,7 @@ name = "figures"
 version = "1.0.0"
 dependencies = [
  "serde_json",
+ "spatial",
 ]
 
 [[package]]

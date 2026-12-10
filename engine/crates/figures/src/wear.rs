@@ -31,6 +31,7 @@ pub enum Slot {
     Beard,
     Back,
     Belt,
+    Gloves,
     HipLeft,
     HipRight,
     HandLeft,
@@ -38,7 +39,7 @@ pub enum Slot {
 }
 
 impl Slot {
-    pub const ALL: [Slot; 14] = [Slot::Head, Slot::Top, Slot::Coat, Slot::Legs, Slot::Feet, Slot::Hat, Slot::Hair, Slot::Beard, Slot::Back, Slot::Belt, Slot::HipLeft, Slot::HipRight, Slot::HandLeft, Slot::HandRight];
+    pub const ALL: [Slot; 15] = [Slot::Head, Slot::Top, Slot::Coat, Slot::Legs, Slot::Feet, Slot::Hat, Slot::Hair, Slot::Beard, Slot::Back, Slot::Belt, Slot::Gloves, Slot::HipLeft, Slot::HipRight, Slot::HandLeft, Slot::HandRight];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -52,6 +53,7 @@ impl Slot {
             Slot::Beard => "beard",
             Slot::Back => "back",
             Slot::Belt => "belt",
+            Slot::Gloves => "gloves",
             Slot::HipLeft => "hip_left",
             Slot::HipRight => "hip_right",
             Slot::HandLeft => "hand_left",
@@ -71,6 +73,7 @@ impl Slot {
             Slot::Beard => "Beard",
             Slot::Back => "Back",
             Slot::Belt => "Belt",
+            Slot::Gloves => "Gloves / gauntlets",
             Slot::HipLeft => "Left hip",
             Slot::HipRight => "Right hip",
             Slot::HandLeft => "Left hand",
@@ -106,6 +109,7 @@ impl Slot {
             Slot::Hair | Slot::Beard => 2,
             Slot::Coat => 3,
             Slot::Belt => 4,
+            Slot::Gloves => 3,
             Slot::Hat => 5,
             Slot::Back => 6,
             _ => 7,
@@ -119,6 +123,7 @@ pub(crate) const MADE: &[(&str, &str, &str)] = &[
     ("back", "wings", "Feathered wings"),
     ("back", "bat_wings", "Bat wings"),
     ("belt", "belt", "Plain belt"),
+    ("gloves", "gauntlets", "Gauntlets"),
     ("hand", "sword", "Sword"),
     ("hand", "greatsword", "Greatsword"),
     ("hand", "dagger", "Dagger"),

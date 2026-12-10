@@ -273,7 +273,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
     for (slot, id) in order {
         let (slot, id) = (*slot, id.as_str());
         let (label, mut v, tris, sk) = match (slot, id) {
-            (Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight | Slot::Head, _) => continue,
+            (Slot::HandLeft | Slot::HandRight | Slot::HipLeft | Slot::HipRight | Slot::Head | Slot::Gloves, _) => continue,
             (s, id) if grown::find(s, id).is_some() => continue, // grown (above)
             (Slot::Top | Slot::Legs | Slot::Feet, _) => continue,
             (Slot::Back, "wings" | "bat_wings") => continue,

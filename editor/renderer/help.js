@@ -74,8 +74,8 @@ const TOPICS = [
           a fedora or a top hat, each built up round the head's own outline as one closed solid; and a <b>belt</b>. The <b>modular</b> man and woman are built from their own <b>head</b>, <b>top</b>, <b>legs</b> and
           <b>feet</b> pieces (a witch, a king, a space suit…, the head with its hat or hair on), mixed as you like. Every body
           takes a <b>pack, cape or wings</b> on the back, something hung on <b>each hip</b> (a pouch, a sword, dagger or knife, a holstered
-          pistol…) and something held in <b>each hand</b> (a sword, greatsword, dagger or knife, axes, a bow, darts, guns, a torch, books, a chalice, crystals, a skull, a pan, a mug, a grenade, a buckler, a heater, round or tower shield…), the hand curling
-          into a loose grip round it: a blade held just under its guard, a shield on the outside of the fist. Everything follows the body into any pose. The male and female <b>head</b> can be swapped for
+          pistol…) and something held in <b>each hand</b> (a sword, greatsword, dagger or knife, axes, a bow, darts, guns, a torch, books, a chalice, crystals, a skull, a pan, a mug, a grenade, a buckler, a heater, round or tower shield…), the hand closing
+          into a solid fist round it (an empty hand is a solid open hand, a punch a fist; <b>gauntlets</b> go over either): a blade held just under its guard, a shield on the outside of the fist. Everything follows the body into any pose. The male and female <b>head</b> can be swapped for
           a modular man's or for a <b>head scan</b> (STL, OBJ or 3MF, Z up and facing the front), sized to the head and cut
           at the neck.
           Each item comes out as its own part in its own colour, so you can see them apart (or choose one solid to print).

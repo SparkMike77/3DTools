@@ -50,6 +50,7 @@ fn colour(slot: Slot) -> u32 {
         Slot::Beard => 0xd0802c,
         Slot::Back => 0x1f9e95,
         Slot::Belt => 0x3c4a5c,
+        Slot::Gloves => 0x8c99a6,
         Slot::HipLeft => 0xe67e22,
         Slot::HipRight => 0xe0609a,
         Slot::HandLeft => 0xa7b4c8,
@@ -529,7 +530,8 @@ fn slot_help(slot: Slot) -> &'static str {
         Slot::Back => "A pack strapped to the back, a cape, or wings",
         Slot::Belt => "Worn at the hips, over the trousers and shirt",
         Slot::HipLeft | Slot::HipRight => "Hung at the belt line on that side",
-        Slot::HandLeft | Slot::HandRight => "Held in that hand, which closes into a fist round it; a blade is held just under its guard; a shield stands along the forearm on the outside of the fist",
+        Slot::Gloves => "Gauntlets over both hands, in the hands' pose (a fist holding something or punching, otherwise open), with a cuff flaring up the forearm",
+        Slot::HandLeft | Slot::HandRight => "Held in that hand, which closes into a solid fist round it (an empty hand is a solid open hand); a blade is held just under its guard; a shield stands along the forearm on the outside of the fist",
         _ => "",
     }
 }
@@ -574,7 +576,7 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     for slot in Slot::ALL {
         let offered = match slot {
             Slot::Head => false,
-            Slot::Top | Slot::Legs | Slot::Feet | Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt => body.family() == figures::Family::Base,
+            Slot::Top | Slot::Legs | Slot::Feet | Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt | Slot::Gloves => body.family() == figures::Family::Base,
             _ => true,
         };
         let id = v.s(slot.id());
@@ -1069,7 +1071,8 @@ mod dressed {
     #[ignore]
     fn outfits_make_valid_parts() {
         let outfits: &[&[(&str, &str)]] = &[
-            &[("top", "g_tunic"), ("legs", "g_trousers"), ("feet", "g_shoes"), ("hair", "g_long"), ("beard", "g_full_beard"), ("hat", "g_ballcap"), ("hand_right", "sword"), ("belt", "belt")],
+            &[("top", "g_tunic"), ("legs", "g_trousers"), ("feet", "g_shoes"), ("hair", "g_long"), ("beard", "g_full_beard"), ("hat", "g_ballcap"), ("gloves", "gauntlets"), ("hand_right", "sword"), ("belt", "belt")],
+            &[("pose", "Punch_Jab"), ("top", "g_shirt"), ("legs", "g_trousers"), ("feet", "g_boots"), ("gloves", "gauntlets")],
             &[("top", "g_shirt"), ("coat", "g_coat"), ("legs", "g_leg_plate"), ("feet", "g_boots"), ("hat", "g_crown"), ("hair", "g_short"), ("hand_left", "heater_shield"), ("hip_right", "pistol"), ("back", "adventurer_pack")],
             &[("body", "female"), ("pose", "Sword_Idle"), ("coat", "g_robe"), ("feet", "g_boots"), ("hat", "g_peaked_hood"), ("hair", "g_ponytail"), ("hand_right", "greatsword"), ("hand_left", "buckler"), ("back", "cape"), ("hip_left", "pouch")],
             &[("body", "mannequin_female"), ("pose", "Pistol_Aim_Neutral"), ("coat", "g_plate"), ("legs", "g_long_skirt"), ("feet", "g_tall_boots"), ("hair", "g_bun"), ("hat", "g_top_hat"), ("hand_right", "pistol"), ("back", "wings")],

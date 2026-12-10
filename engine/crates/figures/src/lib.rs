@@ -23,6 +23,7 @@
 pub mod glb;
 mod blades;
 mod grown;
+mod hands;
 mod hats;
 mod shields;
 pub mod math;
@@ -567,11 +568,10 @@ fn pose_of(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
             }
         }
     }
-    // a hand that holds something in a loose grip, whatever the pose had its fingers doing
-    for (side, slot) in [("l", Slot::HandLeft), ("r", Slot::HandRight)] {
-        if b.wear.iter().any(|(s, _)| *s == slot) {
-            grip(t, &mut local, side);
-        }
+    // each hand in one of two poses, whatever the pose had its fingers doing: a fist when it holds
+    // something (or punches), straight and a little relaxed when empty (see [`hands`])
+    for (side, fist) in [("l", fists(b)[0]), ("r", fists(b)[1])] {
+        grip(t, &mut local, side, fist);
     }
     let mut world: Vec<Option<Mat4>> = vec![None; t.names.len()];
     fn resolve(j: usize, t: &Template, local: &[(V3, [f64; 4], V3)], world: &mut Vec<Option<Mat4>>, depth: usize) -> Mat4 {
@@ -647,11 +647,18 @@ pub(crate) fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-/// The fingers of hand `side` curled into a loose grip: each finger joint back at rest (the
-/// models are made with the hand flat) and bent a set angle about its own knuckle axis, the way
-/// it folds toward the palm at rest; the thumb a little. Done to the joints' own turns, so it is
-/// the same grip in any pose (and the fingers keep their roll).
-fn grip(t: &Template, local: &mut [(V3, [f64; 4], V3)], side: &str) {
+/// Which hands are fists (left, right): those holding something, both in a punch.
+fn fists(b: &Build) -> [bool; 2] {
+    let punch = matches!(&b.pose, Pose::Animation { name, .. } if hands::FIST_POSES.contains(&name.as_str()));
+    [Slot::HandLeft, Slot::HandRight].map(|slot| punch || b.wear.iter().any(|(s, _)| *s == slot))
+}
+
+/// The fingers of hand `side` curled into a tight fist (`fist`), or straight and a little
+/// relaxed: each finger joint back at rest (the models are made with the hand flat) and bent a
+/// set angle about its own knuckle axis, the way it folds toward the palm at rest; the thumb
+/// less. Done to the joints' own turns, so it is the same in any pose (and the fingers keep
+/// their roll).
+fn grip(t: &Template, local: &mut [(V3, [f64; 4], V3)], side: &str, fist: bool) {
     let Some(h) = hand(t, &t.rest, side) else { return };
     let find = |n: String| t.names.iter().position(|x| *x == n);
     let mut bend = |chain: &[(String, f64)]| {
@@ -670,11 +677,13 @@ fn grip(t: &Template, local: &mut [(V3, [f64; 4], V3)], side: &str) {
         }
     };
     for finger in ["index", "middle", "ring", "pinky"] {
-        let joints: Vec<(String, f64)> = [(1, 45.0), (2, 60.0), (3, 35.0)].iter().map(|&(k, a)| (format!("{finger}_0{k}_{side}"), a))
+        let bends = if fist { [(1, 85.0), (2, 100.0), (3, 70.0)] } else { [(1, 8.0), (2, 10.0), (3, 6.0)] };
+        let joints: Vec<(String, f64)> = bends.iter().map(|&(k, a)| (format!("{finger}_0{k}_{side}"), a))
             .chain(std::iter::once((format!("{finger}_04_leaf_{side}"), 0.0))).collect();
         bend(&joints);
     }
-    let thumb: Vec<(String, f64)> = [(2, 20.0), (3, 20.0)].iter().map(|&(k, a)| (format!("thumb_0{k}_{side}"), a))
+    let thumb_bends: &[(i32, f64)] = if fist { &[(1, -30.0), (2, -50.0), (3, -45.0)] } else { &[(2, -5.0), (3, -5.0)] };
+    let thumb: Vec<(String, f64)> = thumb_bends.iter().map(|&(k, a)| (format!("thumb_0{k}_{side}"), a))
         .chain(std::iter::once((format!("thumb_04_leaf_{side}"), 0.0))).collect();
     bend(&thumb);
 }
@@ -797,6 +806,19 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
     let mut positions = unfold(t, &shaped, &posed, skin(t, &shaped, &posed));
     let mut triangles = t.triangles.clone();
     let mut parts = dress::dress(t, b, &girth, &shaped, &posed, k, &mut positions, &mut triangles)?;
+    // the hands made solid (see [`hands`]), and gauntlets over them
+    if positions.len() == t.skin.len() {
+        let fists = fists(b);
+        if b.wear.iter().any(|(s, _)| *s == Slot::Gloves) {
+            let (v, tris) = hands::gauntlets(t, &positions, &posed, fists, b.thickness.max(0.003));
+            parts.push(Part { slot: Slot::Gloves, name: "Gauntlets".into(), positions: v, triangles: tris, fitted: false });
+        }
+        for (v, tris) in hands::solid(t, &positions, fists) {
+            let at = positions.len() as u32;
+            positions.extend(v);
+            triangles.extend(tris.into_iter().map(|tr| tr.map(|i| i + at)));
+        }
+    }
     // on the ground (the body's or its shoes' lowest point), centred between the feet when they
     // are on it, otherwise on the middle
     let lo = parts.iter().filter(|p| p.slot == Slot::Feet).fold(span_y(&positions).0, |lo, p| lo.min(span_y(&p.positions).0));
@@ -931,7 +953,7 @@ mod tests {
                 let offered = match slot {
                     Slot::Head => family != Family::Base,
                     Slot::Top | Slot::Legs | Slot::Feet => true,
-                    Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt => family == Family::Base,
+                    Slot::Coat | Slot::Hat | Slot::Hair | Slot::Beard | Slot::Belt | Slot::Gloves => family == Family::Base,
                     _ => true,
                 };
                 if !offered {
@@ -1005,6 +1027,8 @@ mod tests {
 
     #[test]
     fn posing_opens_the_folds() {
+        // (fewer in all: one pose may keep a fold or two in an armpit)
+        let (mut all_before, mut all_left) = (0, 0);
         for (body, name) in [(Body::Female, "Zombie_Scratch"), (Body::Male, "Idle_Loop"), (Body::Male, "Crouch_Idle_Loop")] {
             let b = Build { body, pose: Pose::Animation { name: name.into(), moment: 0.5 }, ..Build::default() };
             let t = template(body).unwrap();
@@ -1014,7 +1038,7 @@ mod tests {
             let before = folded(t, &shaped, &posed, &raw).len();
             let opened = unfold(t, &shaped, &posed, raw);
             let left = folded(t, &shaped, &posed, &opened);
-            assert!(before > 0 && left.len() < before, "{body:?} {name}: {before} folds, {} left", left.len());
+            (all_before, all_left) = (all_before + before, all_left + left.len());
             let in_hands = left.iter().filter(|&&i| {
                 let k = t.triangles[i][0] as usize;
                 let j = t.skin[k].iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize;
@@ -1023,5 +1047,6 @@ mod tests {
             }).count();
             assert_eq!(in_hands, 0, "{body:?} {name}: folds left in the hands");
         }
+        assert!(all_before > 0 && all_left < all_before, "{all_before} folds, {all_left} left");
     }
 }

@@ -253,7 +253,10 @@ wrong fail with a message, and the engine restart, instead of taking the whole m
   it and what comes at it; a sword, greatsword, dagger or knife (made here too: plain blades no thinner
   than the least wall, a round guard, grip and pommel) is held with the fist just under the guard, and
   the same blade hangs at either hip. What is held stays whole where the fist closes round it (the fist
-  keeps a channel the grip fits in), so a sword prints in one piece. Items are moved from the skeleton they were made
+  keeps a channel the grip fits in), so a sword prints in one piece. Hands take two poses, made solid
+  (fingers are too thin to print apart): a fist when holding something or punching, filled out to its
+  hull round what it holds, and an open hand (palm and fingers together, the thumb beside them).
+  Gauntlets are those hands grown out by the wall, with a cuff flaring up the forearm. Items are moved from the skeleton they were made
   on onto the body's (bone by bone; hats, hair and shoes by the box the head or foot fills), reshaped
   with it and posed with it; worn-over ones are pushed out from their bones and made solid where they
   are open shells; carried ones ride on the hand, hip or back. The male and female head can be
