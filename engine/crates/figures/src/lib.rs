@@ -31,6 +31,7 @@ pub mod models;
 pub mod poses;
 pub mod wear;
 mod dress;
+pub mod fitted;
 
 pub use wear::{Family, Slot};
 

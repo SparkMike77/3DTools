@@ -245,43 +245,16 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 } else {
                     (shaped.iter().zip(&t.skin).filter(|(_, sk)| bone(sk) == "Head").map(|(p, _)| *p).collect(), t.head_box)
                 };
-                // (the neck and shoulders under it, at rest: no arms, which a T-pose holds out level)
-                let below = (head_box.0[1] - 0.16, head_box.0[1]);
-                let arms = ["upperarm", "lowerarm", "hand", "index", "middle", "ring", "pinky", "thumb"];
-                let under: Vec<usize> = (0..t.skin.len())
-                    .filter(|&k| { let (p, sk) = (shaped[k], &t.skin[k]); p[1] > below.0 && p[1] < below.1 && { let b = bone(sk); b != "Head" && !arms.iter().any(|a| b.starts_with(a)) } })
-                    .collect();
-                let body_pts: Vec<V3> = under.iter().map(|&k| shaped[k]).collect();
-                let head = hats::Head::new(&points, head_box, hair).on(&body_pts);
-                let (v, tris) = hats::make(h, &head, b.thickness);
-                let mv = moved(t, posed, joint(t, "Head")?);
-                // what comes down below the jaw onto the neck and shoulders moves with them, not
-                // with the head (a bowed head would swing it off the chest)
-                let jaw = head_box.0[1];
-                let v: Vec<V3> = v.iter().map(|p| {
-                    let on_head = mv.point(*p);
-                    let w = { let u = ((jaw + 0.015 - p[1]) / 0.05).clamp(0.0, 1.0); u * u * (3.0 - 2.0 * u) };
-                    if w == 0.0 || under.is_empty() {
-                        return on_head;
-                    }
-                    // (how the body near it moves, averaged over a few cm: a single nearest
-                    // point jumps from one to the next and would tear it)
-                    let (mut sum, mut wt) = ([0.0; 3], 0.0);
-                    for &k in &under {
-                        let d = norm(sub(shaped[k], *p));
-                        if d < 0.1 {
-                            let g = (-(d / 0.035).powi(2)).exp();
-                            sum = add(sum, scale(sub(posed_body[k], shaped[k]), g));
-                            wt += g;
-                        }
-                    }
-                    if wt < 1e-9 {
-                        return on_head;
-                    }
-                    let on_body = add(*p, scale(sum, 1.0 / wt));
-                    add(scale(on_head, 1.0 - w), scale(on_body, w))
-                }).collect();
-                join(&mut parts, g, v, tris);
+                // (the peaked hood: kept as a mesh, skinned to the body, see [`crate::fitted`])
+                if matches!(h, hats::Hat::PeakedHood) {
+                    let (v, tris) = crate::fitted::hood(t, shaped, posed, &points, head_box, hair)?;
+                    join(&mut parts, g, v, tris);
+                } else {
+                    let head = hats::Head::new(&points, head_box, hair);
+                    let (v, tris) = hats::make(h, &head, b.thickness);
+                    let mv = moved(t, posed, joint(t, "Head")?);
+                    join(&mut parts, g, v.iter().map(|p| mv.point(*p)).collect(), tris);
+                }
             }
         }
     }
@@ -402,6 +375,12 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 }
                 place = Some((f, false));
                 (shields::label(id).unwrap_or_default().to_string(), v.iter().map(|p| scale(*p, 1.0 / k)).collect(), tris)
+            }
+            // (the staff: kept as a mesh in the hand's frame, see [`crate::fitted`])
+            Slot::HandLeft | Slot::HandRight if id == "staff" => {
+                let (v, tris) = crate::fitted::staff();
+                place = Some((hand_frame(t, posed, if slot == Slot::HandLeft { "l" } else { "r" })?, false));
+                ("Staff".to_string(), v.iter().map(|p| scale(*p, 1.0 / k)).collect(), tris.clone())
             }
             Slot::HandLeft | Slot::HandRight if blades::label(id).is_some() => {
                 let (v, tris) = blades::make(id, depth * k).ok_or("no blade")?;
@@ -670,7 +649,7 @@ fn compact(v: &mut Vec<V3>, tris: &mut [[u32; 3]]) {
 }
 
 /// Where a held item goes: its grip in the fist, +Y out past the thumb, +Z the way the fingers point.
-fn hand_frame(t: &Template, posed: &[Mat4], side: &str) -> Result<Mat4, String> {
+pub(crate) fn hand_frame(t: &Template, posed: &[Mat4], side: &str) -> Result<Mat4, String> {
     let h = hand(t, posed, side).ok_or("the body has no hands")?;
     let grip = add(add(h.wrist, scale(h.fingers, 0.62 * h.length)), scale(h.palm, 0.32 * h.length));
     Ok(frame(cross(h.across, h.fingers), h.across, h.fingers, grip))
