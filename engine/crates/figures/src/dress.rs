@@ -248,13 +248,40 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 // (the neck and shoulders under it, at rest: no arms, which a T-pose holds out level)
                 let below = (head_box.0[1] - 0.16, head_box.0[1]);
                 let arms = ["upperarm", "lowerarm", "hand", "index", "middle", "ring", "pinky", "thumb"];
-                let body_pts: Vec<V3> = shaped.iter().zip(&t.skin)
-                    .filter(|(p, sk)| p[1] > below.0 && p[1] < below.1 && { let b = bone(sk); b != "Head" && !arms.iter().any(|a| b.starts_with(a)) })
-                    .map(|(p, _)| *p).collect();
+                let under: Vec<usize> = (0..t.skin.len())
+                    .filter(|&k| { let (p, sk) = (shaped[k], &t.skin[k]); p[1] > below.0 && p[1] < below.1 && { let b = bone(sk); b != "Head" && !arms.iter().any(|a| b.starts_with(a)) } })
+                    .collect();
+                let body_pts: Vec<V3> = under.iter().map(|&k| shaped[k]).collect();
                 let head = hats::Head::new(&points, head_box, hair).on(&body_pts);
                 let (v, tris) = hats::make(h, &head, b.thickness);
                 let mv = moved(t, posed, joint(t, "Head")?);
-                join(&mut parts, g, v.iter().map(|p| mv.point(*p)).collect(), tris);
+                // what comes down below the jaw onto the neck and shoulders moves with them, not
+                // with the head (a bowed head would swing it off the chest)
+                let jaw = head_box.0[1];
+                let v: Vec<V3> = v.iter().map(|p| {
+                    let on_head = mv.point(*p);
+                    let w = { let u = ((jaw + 0.015 - p[1]) / 0.05).clamp(0.0, 1.0); u * u * (3.0 - 2.0 * u) };
+                    if w == 0.0 || under.is_empty() {
+                        return on_head;
+                    }
+                    // (how the body near it moves, averaged over a few cm: a single nearest
+                    // point jumps from one to the next and would tear it)
+                    let (mut sum, mut wt) = ([0.0; 3], 0.0);
+                    for &k in &under {
+                        let d = norm(sub(shaped[k], *p));
+                        if d < 0.1 {
+                            let g = (-(d / 0.035).powi(2)).exp();
+                            sum = add(sum, scale(sub(posed_body[k], shaped[k]), g));
+                            wt += g;
+                        }
+                    }
+                    if wt < 1e-9 {
+                        return on_head;
+                    }
+                    let on_body = add(*p, scale(sum, 1.0 / wt));
+                    add(scale(on_head, 1.0 - w), scale(on_body, w))
+                }).collect();
+                join(&mut parts, g, v, tris);
             }
         }
     }

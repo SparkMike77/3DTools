@@ -391,87 +391,134 @@ fn helm(head: &Head, round: bool, out: &mut Mesh) {
     out.add(sweep(&rings, false));
 }
 
-/// A peaked hood: cloth `wall` thick (or a little more) close round the head, following it in and
-/// out, its face opening a pointed arch from beside the jaw up to a sharp peak over the brow, a
-/// crease from the peak back over the crown; below the jaw it flares out and comes down onto the
-/// neck and shoulders. Below the peak it is a sheet round the sides and back (open at the face);
-/// from the peak up, a dome over the head (filled, like the helms: what of it is inside the head
-/// is the head's), its underside sloping from the point back up to the forehead.
+/// A peaked hood: cloth `wall` thick (or a little more) lying on the head, following it in and
+/// out, the top drawn up into a soft point forward of the crown. The face opening is a rounded
+/// triangle, its point on the forehead and widest at the jaw. Just below the jaw it comes in onto
+/// the neck and ends in the cowl grown on the body under it (see `grown::cowl`), which closes the
+/// front. Below the opening's top it is a sheet round the sides and back, thicker along the
+/// opening (a rolled edge); from there up a dome over the head (filled, like the helms: what of it
+/// is inside the head is the head's).
 fn peaked_hood(head: &Head, wall: f64, out: &mut Mesh) {
     let room = head.room;
     let th = wall.max(0.006);
-    let (off, back, point, ridge) = (0.004, 0.008, 0.04, 0.01);
+    let (off, back, lip) = (0.002, 0.003, 0.008);
     let reach = room + off + th;
-    let y_p = head.at(0.16);
-    let y_c = head.at(-0.45);
-    let ytop = head.top + reach - 0.002;
+    let y_p = head.at(0.4);
     let y_lo = head.lo[1];
-    let y_bot = y_lo - 0.1;
-    // the face opening's half-width (degrees round from the front) at height y: a pointed arch
-    // (and below the jaw closing in round the front of the neck, to a V on the chest)
+    let y_c = y_lo;
+    let y_bot = y_lo - 0.035;
+    // the face opening's half-width (degrees round from the front) at height y: a rounded
+    // triangle, its point up on the forehead, widest at the jaw (below it the cowl closes the front)
     let open = |y: f64| {
-        let a = (60.0 * ((y_p - y) / (y_p - y_c)).clamp(0.0, 1.0)).max(3.0);
-        if y < y_lo { a - 40.0 * ((y_lo - y) / (y_lo - y_bot)).min(1.0) } else { a }
+        if y >= y_c {
+            (64.0 * ((y_p - y) / (y_p - y_c)).clamp(0.0, 1.0).powf(0.85)).max(1.5)
+        } else {
+            64.0
+        }
     };
     let wrap = |a: f64| { let a = a.rem_euclid(360.0); if a > 180.0 { a - 360.0 } else { a } };
-    // how much of the peak at height y: all of it at the peak, none toward the crown or the cheeks
-    let lift = |y: f64| if y >= y_p { (1.0 - (y - y_p) / (ytop - y_p)).max(0.0).powf(1.5) } else { (1.0 - (y_p - y) / 0.05).max(0.0) };
-    // out beyond the head: a little looser behind, the peak, the crease
+    // out beyond the head: a little looser behind, and the front edge standing out over the brow
     let extra = |a: f64, y: f64| {
         let a = wrap(a);
-        let fall = if y > y_p { (1.0 - (y - y_p) / (ytop - y_p)).max(0.0) } else { 1.0 };
-        back * (-a.to_radians().cos()).max(0.0) * fall
-            + point * lift(y) * (-(a / 10.0).powi(2)).exp()
-            + if y >= y_p { ridge * fall.sqrt() * (-(a / 6.0).powi(2)).exp() } else { 0.0 }
+        back * (-a.to_radians().cos()).max(0.0) + lip * (-(a / 40.0).powi(2)).exp() * (-((y - y_p) / 0.04).powi(2)).exp()
     };
     let interp = |r: &[f64], a: f64| { let f = a.rem_euclid(360.0) / 360.0 * N as f64; let i = f.floor() as usize % N; let u = f - f.floor(); r[i] * (1.0 - u) + r[(i + 1) % N] * u };
     // (the head's slices, averaged with those just above and below it: a low-poly head ripples)
     // and, below where the head is widest, hanging from it mostly straight down (cloth does not
-    // follow in under the jaw and the back of the skull, and the neck is not the head's to fit)
+    // follow in under the jaw and the back of the skull)
     let smooth = |y: f64, r: f64| -> Vec<f64> {
-        let (a, b, c) = (head.offset(y - 0.012, r), head.offset(y, r), head.offset(y + 0.012, r));
+        let (a, b, c) = (head.offset(y - 0.018, r), head.offset(y, r), head.offset(y + 0.018, r));
         let hang = head.fit_level(y, r);
         (0..N).map(|i| { let o = ((a[i] + 2.0 * b[i] + c[i]) / 4.0).max(b[i] * 0.97); o + 0.8 * (hang[i] - o).max(0.0) }).collect()
     };
-    // below the jaw: flaring out from the head's last slice, down onto the neck and shoulders;
-    // where they reach out further than that it goes into them, and where the back of the neck
-    // and the back are behind it, it hangs straight down over them, never in toward the neck
+    // below the jaw: in the front coming in onto the neck and chest, at the sides and behind
+    // hanging straight down from the head until the shoulders and back come out under it, then on
+    // them; never further out than a cone down from the jaw (what of the shoulders is out beyond
+    // that, it goes into)
     let r_lo = smooth(y_lo, reach);
     let radius = |y: f64| -> Vec<f64> {
         if y >= y_lo {
             return smooth(y, reach);
         }
         let d = y_lo - y;
-        let cone: Vec<f64> = r_lo.iter().map(|r| r + 1.1 * d).collect();
-        match head.body_reach(y) {
-            Some(b) => (0..N).map(|i| cone[i].min((b[i] + th * 0.5).max(r_lo[i]))).collect(),
-            None => cone,
+        let s = { let u = (d / 0.035).min(1.0); u * u * (3.0 - 2.0 * u) };
+        // (averaged over a little height: the body's slices step)
+        let body = match (head.body_reach(y - 0.01), head.body_reach(y), head.body_reach(y + 0.01)) {
+            (Some(a), Some(b), Some(c)) => Some((0..N).map(|i| (a[i] + 2.0 * b[i] + c[i]) / 4.0).collect::<Vec<f64>>()),
+            (_, b, _) => b,
+        };
+        let mut on: Vec<f64> = (0..N).map(|i| {
+            let cone = r_lo[i] + 1.6 * d;
+            body.as_ref().map_or(cone, |b| (b[i] + th * 0.5 + 0.002).min(cone))
+        }).collect();
+        for _ in 0..3 {
+            let prev = on.clone();
+            for i in 0..N {
+                on[i] = (prev[(i + N - 1) % N] + 2.0 * prev[i] + prev[(i + 1) % N]) / 4.0;
+            }
         }
+        // (and over the last of it, its edge going in under the body's surface: no ledge)
+        let sink = ((d - (y_lo - y_bot) + 0.015) / 0.015).clamp(0.0, 1.0);
+        (0..N).map(|i| {
+            let r = on[i].max(r_lo[i] * (1.0 - s));
+            match &body {
+                Some(b) if sink > 0.0 => r.min(b[i] + th * 0.5 + 0.002 - sink * (th * 1.5 + 0.002)),
+                _ => r,
+            }
+        }).collect()
     };
     // the sheet round the sides and back: each level a loop out along its outside, back along its inside
     let m = 48usize;
-    let mut ys: Vec<f64> = (0..8).map(|k| y_bot + (y_lo - y_bot) * k as f64 / 8.0).collect();
-    ys.extend((0..=16).map(|k| y_lo + (y_p + 0.012 - y_lo) * k as f64 / 16.0));
+    let mut ys: Vec<f64> = (0..5).map(|k| y_bot + (y_lo - y_bot) * k as f64 / 5.0).collect();
+    ys.extend((0..=16).map(|k| y_lo + (y_p - 0.004 - y_lo) * k as f64 / 16.0));
+    // (and each way round averaged with the levels just above and below it, over the head: what
+    // is left of the head's steps)
+    let mut rs: Vec<Vec<f64>> = ys.iter().map(|&y| radius(y)).collect();
+    for _ in 0..3 {
+        let prev = rs.clone();
+        for k in 1..ys.len() - 1 {
+            if ys[k] > y_lo {
+                for i in 0..N {
+                    rs[k][i] = (prev[k - 1][i] + 2.0 * prev[k][i] + prev[k + 1][i]) / 4.0;
+                }
+            }
+        }
+    }
     let mut loops: Vec<Vec<V3>> = Vec::new();
-    for &y in &ys {
-        let r = radius(y);
+    for (&y, r) in ys.iter().zip(&rs) {
         let a0 = open(y);
         let outer = |i: usize| { let a = a0 + (360.0 - 2.0 * a0) * i as f64 / m as f64; (a, interp(&r, a) + extra(a, y)) };
         let at = |a: f64, rad: f64| { let ar = a.to_radians(); [head.c[0] + ar.sin() * rad, y, head.c[2] + ar.cos() * rad] };
         let mut l: Vec<V3> = (0..=m).map(|i| { let (a, r) = outer(i); at(a, r) }).collect();
-        l.extend((0..=m).rev().map(|i| { let (a, r) = outer(i); at(a, (r - th).max(0.0)) }));
+        // (thicker along the face opening: a rolled edge)
+        let roll = |i: usize| { let e = i.min(m - i) as f64 * (360.0 - 2.0 * a0) / m as f64; 1.0 + 0.9 * (-(e / 8.0).powi(2)).exp() };
+        l.extend((0..=m).rev().map(|i| { let (a, r) = outer(i); at(a, (r - th * roll(i)).max(0.0)) }));
         loops.push(l);
     }
     out.add(sheet(&loops));
-    // the dome from the peak up
+    // the dome from the opening's top up: close round the head, then the top of it drawn up
+    // into a soft point a little forward of the crown, like cloth lifted there
     let yu = y_p + 0.03;
     let under = head.offset(yu, room);
     let mut rings = vec![head.ring(|_| yu, |i| under[i])];
+    let y_s = *ys.last().unwrap();
+    let last = rs.last().unwrap();
+    let start = smooth(y_s, reach);
+    let y_t = head.top + reach - 0.002;
+    let (tip, wide, fwd) = (0.035, 0.085, 0.035);
     for k in 0..=14 {
         let f = k as f64 / 14.0;
-        let y = y_p + (ytop - y_p) * (f * std::f64::consts::FRAC_PI_2).sin();
-        let r = smooth(y, reach);
-        rings.push(head.ring(|_| y, |i| r[i] + extra(angle(i), y)));
+        // (starting a little down inside the sheet's top: overlapping it, no seam)
+        let y = y_s - 0.008 + (y_t - y_s + 0.008) * (f * std::f64::consts::FRAC_PI_2).sin();
+        let fit = smooth(y, reach);
+        rings.push((0..N).map(|i| {
+            // (from the sheet's last level, its smoothing let go of on the way up)
+            let r = fit[i] + extra(angle(i), y) + (last[i] - start[i]) * (1.0 - f);
+            let d = dir(i);
+            let p = [head.c[0] + d[0] * r, y, head.c[2] + d[2] * r];
+            let off = ((p[0] - head.c[0]).powi(2) + (p[2] - head.c[2] - fwd).powi(2)).sqrt();
+            [p[0], y + tip * (1.0 - off / wide).max(0.0).powf(1.6), p[2]]
+        }).collect());
     }
     out.add(sweep(&rings, false));
 }

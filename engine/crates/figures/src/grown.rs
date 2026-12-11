@@ -202,8 +202,9 @@ pub(crate) const GARMENTS: &[Garment] = &[
     // hats: a hood grown over the head and shoulders; the rest made round the head (see [`crate::hats`])
     Garment { slot: Slot::Hat, id: "g_hood", label: "Hood", skirt: None, hang: None, knot: None, hat: None,
               shells: &[on_head(hood, 0.03).smooth(50).lip(0.0).reach([9.0, 9.0, 9.0])] },
+    // (the peaked hood: made round the head, on the plain hood's cowl below the jaw)
     Garment { slot: Slot::Hat, id: "g_peaked_hood", label: "Peaked hood", skirt: None, hang: None, knot: None, hat: Some(Hat::PeakedHood),
-              shells: &[] },
+              shells: &[on_head(cowl, 0.03).smooth(50).lip(0.0).reach([9.0, 9.0, 9.0])] },
     Garment { slot: Slot::Hat, id: "g_crown", label: "Crown", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::Crown) },
     Garment { slot: Slot::Hat, id: "g_great_helm", label: "Great helm (flat top)", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::GreatHelm) },
     Garment { slot: Slot::Hat, id: "g_round_helm", label: "Knight's helm (round top)", shells: &[], skirt: None, hang: None, knot: None, hat: Some(Hat::RoundHelm) },
@@ -261,6 +262,10 @@ fn full_beard(x: f64, y: f64, z: f64) -> f64 {
 fn hood(x: f64, y: f64, z: f64) -> f64 {
     let face = (1.0 - (x / 0.74).powi(2) - ((y + 0.26) / 0.78).powi(2)).min(z + 0.05);
     (-face).min(y + HOOD_DOWN).min(HOOD_ACROSS - x)
+}
+/// The hood below the jaw only: its cowl over the neck, shoulders, chest and back.
+fn cowl(x: f64, y: f64, z: f64) -> f64 {
+    hood(x, y, z).min(-0.9 - y)
 }
 /// How far the hood comes down the chest and back, and out over the shoulders (halves of the head's box).
 const HOOD_DOWN: f64 = 2.8;
