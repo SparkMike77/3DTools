@@ -9,7 +9,7 @@ const TOPICS = [
   {
     title: 'Add another object to what is already open',
     body: `
-      <p><b>Open</b> (the folder, far left of the top bar, or <kbd>Ctrl</kbd>+<kbd>O</kbd>) adds STL, 3MF, OBJ and STEP files to the scene without removing anything; each
+      <p><b>Add Object…</b> (in the Open menu, the folder button ▾ at the far left of the top bar, or <kbd>Ctrl</kbd>+<kbd>O</kbd>) adds STL, 3MF, OBJ and STEP files to the scene without removing anything; each
       is set down at a free spot on the plate. Pick several files at once in the dialog if you like.
       Dropping files onto the window does the same. STEP files (<code>.step</code>, <code>.stp</code>, from CAD
       programs such as Fusion, Onshape, SolidWorks or FreeCAD) are meshed from their exact surfaces, staying within
@@ -34,6 +34,7 @@ const TOPICS = [
       after saving and reopening.
       Combining, cutting, repairing or simplifying a STEP part makes it an ordinary mesh. 3MF files saved by slicers (Bambu Studio, OrcaSlicer,
       PrusaSlicer) open with every object they hold, at their own units (inches, centimetres and so on are turned into mm).</p>
+      <p><b>New Project</b> (in the same menu, or <kbd>Ctrl</kbd>+<kbd>N</kbd>) clears the scene for a fresh, unsaved project, asking first if there are unsaved changes.</p>
       <p>Opening a <b>.3dtools project</b> is different: it replaces the whole scene (and asks first if
       there are unsaved changes). <kbd>Ctrl</kbd>+<kbd>N</kbd> starts an empty scene.</p>
       <p>Other ways to add something alongside what is there:</p>

@@ -3627,7 +3627,9 @@ function fit() {
 }
 
 const actions = {
-  open: async () => { const paths = await host.openDialog(); if (paths.length) openFiles(paths); },
+  'open-menu': () => { $('#open-menu').hidden = !$('#open-menu').hidden; },
+  'new-project': () => { $('#open-menu').hidden = true; newProject(); },
+  open: async () => { $('#open-menu').hidden = true; const paths = await host.openDialog(); if (paths.length) openFiles(paths); },
   'file-menu': () => { $('#file-menu').hidden = !$('#file-menu').hidden; },
   save: () => { $('#file-menu').hidden = true; saveProject(); },
   'save-as': () => { $('#file-menu').hidden = true; saveProject(true); },

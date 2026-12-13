@@ -13,7 +13,13 @@
 <body>
   <header id="toolbar">
     <div class="group">
-      <button data-action="open" class="icon-btn" title="Open: add STL / 3MF / OBJ models, or open a 3DTools project (Ctrl+O)"><svg viewBox="0 0 16 16"><path d="M1.5 12.5V3.5a1 1 0 0 1 1-1h3.3l1.5 1.5h5.2a1 1 0 0 1 1 1V6"/><path d="M1.5 12.5 3.4 7a1 1 0 0 1 .95-.7H14.6a.6.6 0 0 1 .57.8l-1.7 5a1 1 0 0 1-.95.7H2.5a1 1 0 0 1-1-1"/></svg></button>
+      <div class="menu-wrap">
+        <button data-action="open-menu" class="icon-btn" title="Open: start a new project, or add STL / 3MF / OBJ / STEP models or a 3DTools project"><svg viewBox="0 0 16 16"><path d="M3 0.8v4.4M1.1 1.9l3.8 2.2M1.1 4.1l3.8-2.2"/><path d="M4.5 13.5V5.8a.8.8 0 0 1 .8-.8h2.6l1.3 1.3h4.4a.8.8 0 0 1 .8.8V8.2"/><path d="M4.5 13.5 6 9a.8.8 0 0 1 .76-.55H14.9a.5.5 0 0 1 .47.66l-1.4 4a.8.8 0 0 1-.76.54H5.3a.8.8 0 0 1-.8-.8"/></svg><span class="caret">▾</span></button>
+        <div class="menu" id="open-menu" hidden>
+          <button data-action="new-project" title="Clear the scene and start a new, unsaved project (asks first if there are unsaved changes)">New Project<kbd>Ctrl+N</kbd></button>
+          <button data-action="open" title="Add STL / 3MF / OBJ / STEP models to the scene, or open a 3DTools project">Add Object…<kbd>Ctrl+O</kbd></button>
+        </div>
+      </div>
       <div class="menu-wrap">
         <button data-action="file-menu" id="save-btn" class="icon-btn" title="Save and export"><svg viewBox="0 0 16 16"><path d="M2 2.5A.5.5 0 0 1 2.5 2h9.3L14 4.2v9.3a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5z"/><path d="M5 2v3.5h5.5V2"/><path d="M8.5 3v1.5"/><rect x="4.5" y="8.5" width="7" height="5.5"/></svg><span class="caret">▾</span></button>
         <div class="menu" id="file-menu" hidden>
@@ -62,7 +68,7 @@
         <div class="menu" id="module-menu" hidden><div class="menu-group">Loading…</div></div>
       </div>
       <div class="menu-wrap">
-        <button data-action="structural-menu" class="icon-btn" title="Structural: framing to build with: aluminium extrusions and the like, cut to length"><svg viewBox="0 0 16 16"><path d="M0.8 11.5h14.4"/><path d="M4 3.5v10M12 3.5v10"/><path d="M0.8 10 4 3.5Q8 11.5 12 3.5L15.2 10"/><path d="M6 7v4.5M8 7.6v3.9M10 7v4.5"/></svg><span class="caret">▾</span></button>
+        <button data-action="structural-menu" class="icon-btn" title="Structural: framing to build with: aluminium extrusions and the like, cut to length"><svg viewBox="0 0 16 16"><path d="M1.5 11.5h13"/><path d="M3.5 3v10.5M12.5 3v10.5"/><path d="M3.5 3Q8 12 12.5 3"/><path d="M5.75 6.4v5.1M8 7.5v4M10.25 6.4v5.1"/></svg><span class="caret">▾</span></button>
         <div class="menu" id="structural-menu" hidden><div class="menu-group">Loading…</div></div>
       </div>
       <div class="menu-wrap">
