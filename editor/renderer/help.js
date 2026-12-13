@@ -41,7 +41,7 @@ const TOPICS = [
         <li><b>Add a shape</b> (+ and a cylinder ▾): cube, cylinder, sphere and other shapes, gears, bolts, socket head cap screws and nuts.</li>
         <li><b>Add a 2D shape</b> (+ and a dotted square ▾): flat outlines to extrude or revolve, <b>Draw outline</b> (<kbd>P</kbd>), and from a file a <b>Picture / SVG</b> or <b>Trace a photo to scale</b>.</li>
         <li><b>Makers</b> (the hammer button ▾): ready-made parts with settings (boxes, Gridfinity bins, brackets, extrusion corner brackets and end caps…).</li>
-        <li><b>Modules ▾</b>: electronics to design a case around (Heltec LoRa boards, ESP32-C3 SuperMini,
+        <li><b>Modules</b> (the brick button ▾): electronics to design a case around (Heltec LoRa boards, ESP32-C3 SuperMini,
           T-Display, XIAO, Raspberry Pis, ReSpeaker), each optionally with <b>cut-outs</b> to subtract from the case and <b>standoffs</b>;
           <b>Motors</b> (NEMA 17 stepper, N20 and TT gear motors) with cut-outs for their mounts,
           and <b>Servos</b> (9 g micro and standard size), each with a horn (arms, cross or disc, splined to fit) and a panel cut-out.</li>
