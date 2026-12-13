@@ -18,6 +18,9 @@ const SCALE_EYE: f64 = 1.68;
 const SINK: f64 = 0.4;
 
 /// The poses besides the animations: standing, the arms lowered this far from the T-pose.
+/// A custom pose to start from: the start of the idle animation, nothing turned.
+const DEFAULT_POSE: &str = r#"{"format":"3dtools-pose","version":1,"name":"","from":{"clip":"Idle_Loop","moment":0},"joints":{}}"#;
+
 const STANDING: &[(&str, &str, f64)] = &[("stand", "Standing, arms at the sides", 75.0), ("a_pose", "A-pose", 45.0), ("t_pose", "T-pose", 0.0)];
 
 /// Heads that can stand in for the body's own, besides a scan.
@@ -62,6 +65,7 @@ pub fn makers() -> Vec<Maker> {
     let animations = figures::animations().unwrap_or_default();
     let mut poses: Vec<(serde_json::Value, String)> = STANDING.iter().map(|&(id, label, _)| (json!(id), label.to_string())).collect();
     poses.extend(animations.iter().map(|(id, label)| (json!(id), label.clone())));
+    poses.push((json!("custom"), "Custom".to_string()));
     let moving: Vec<&str> = animations.iter().map(|(id, _)| id.as_str()).collect();
     let scan = || json!({"head_swap": ["scan"]});
     let mut params = vec![
@@ -72,6 +76,8 @@ pub fn makers() -> Vec<Maker> {
             .help("Standing, or a moment of one of Quaternius's Universal Animation Library animations (CC0)"),
         Param::num("moment", "Moment", 50.0, 0.0, 100.0, 5.0).unit("%").show(json!({"pose": moving})).slider()
             .help("How far through the animation the figure is caught: 0 its start, 100 its end"),
+        Param::new("pose_data", "Pose data", "text", json!(DEFAULT_POSE)).show(json!({"pose": ["custom"]}))
+            .help("The custom pose, as the text of a .pose.json file: a moment of an animation to start from, then the joints turned from it"),
         // the body
         Param::choice("body", "Body", "male", &[("male", "Male"), ("female", "Female"), ("mannequin", "Mannequin"), ("mannequin_female", "Mannequin, female"), ("modular_man", "Modular man"), ("modular_woman", "Modular woman")])
             .help("The base characters (male, female) and the mannequins wear clothes, hair and beards grown from their own bodies; the modular man and woman are made of a character's head, body, legs and feet, each from any of their pack's characters")
@@ -600,6 +606,7 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         hands: v.f("hands") / 100.0,
         pose: match STANDING.iter().find(|s| s.0 == v.s("pose")) {
             Some(&(_, _, arms_down)) => Pose::Standing { arms_down },
+            None if v.s("pose") == "custom" => figures::custom::read(v.s("pose_data"))?.1,
             None => Pose::Animation { name: v.s("pose").to_string(), moment: v.f("moment") / 100.0 },
         },
         wear,
@@ -778,6 +785,25 @@ mod tests {
             let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
             assert!(check::diagnose(&parts[0].v, &parts[0].f, None).valid(), "base {base}");
         }
+    }
+
+    /// A custom pose comes in as pose file text: it builds a valid solid (here an arm turned
+    /// from a sword stance, holding a sword), the default one builds, and text that isn't a pose
+    /// is an error, not a figure.
+    #[test]
+    fn a_custom_pose_makes_a_valid_solid() {
+        let data = r#"{"format":"3dtools-pose","version":1,"name":"Raised","from":{"clip":"Sword_Idle","moment":0.5},"joints":{"upperarm_r":[0.3,0.0,0.4,0.866]}}"#;
+        for pose_data in [Some(data), None] {
+            let mut v = Map::from_iter([("pose".to_string(), json!("custom")), ("hand_right".to_string(), json!("sword")), ("parts".to_string(), json!("one"))]);
+            if let Some(d) = pose_data {
+                v.insert("pose_data".into(), json!(d));
+            }
+            let (parts, _) = crate::build("figure", &v, &Inputs::default()).unwrap();
+            let d = check::diagnose(&parts[0].v, &parts[0].f, None);
+            assert!(d.valid(), "{pose_data:?}: {d:?}");
+        }
+        let v = Map::from_iter([("pose".to_string(), json!("custom")), ("pose_data".to_string(), json!("{}"))]);
+        assert!(crate::build("figure", &v, &Inputs::default()).is_err());
     }
 
     #[test]

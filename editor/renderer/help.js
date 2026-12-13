@@ -40,23 +40,23 @@ const TOPICS = [
       <ul>
         <li><b>Add a shape</b> (+ and a cylinder ▾): cube, cylinder, sphere and other shapes, gears, bolts, socket head cap screws and nuts.</li>
         <li><b>Add a 2D shape</b> (+ and a dotted square ▾): flat outlines to extrude or revolve, <b>Draw outline</b> (<kbd>P</kbd>), and from a file a <b>Picture / SVG</b> or <b>Trace a photo to scale</b>.</li>
-        <li><b>Makers ▾</b>: ready-made parts with settings (boxes, Gridfinity bins, brackets, extrusion corner brackets and end caps…).</li>
+        <li><b>Makers</b> (the hammer button ▾): ready-made parts with settings (boxes, Gridfinity bins, brackets, extrusion corner brackets and end caps…).</li>
         <li><b>Modules ▾</b>: electronics to design a case around (Heltec LoRa boards, ESP32-C3 SuperMini,
           T-Display, XIAO, Raspberry Pis, ReSpeaker), each optionally with <b>cut-outs</b> to subtract from the case and <b>standoffs</b>;
           <b>Motors</b> (NEMA 17 stepper, N20 and TT gear motors) with cut-outs for their mounts,
           and <b>Servos</b> (9 g micro and standard size), each with a horn (arms, cross or disc, splined to fit) and a panel cut-out.</li>
-        <li><b>Structural ▾</b>: framing to build with: <b>2020</b>, <b>2040</b> and <b>4040 extrusion</b> (T-slot or V-slot) cut to any length,
+        <li><b>Structural</b> (the bridge button ▾): framing to build with: <b>2020</b>, <b>2040</b> and <b>4040 extrusion</b> (T-slot or V-slot) cut to any length,
           standing or lying, <b>T-nuts</b> for their 6 mm slot (sliding or hammer-head, M3 to M5), printable <b>corner brackets</b>
           and <b>end caps</b>; <b>608</b> and <b>LM8UU bearings</b> and <b>smooth rod</b>, each with the pocket or hole to subtract;
           <b>heat-set inserts</b> (M2 to M5) with the pocket to print; and printable <b>zip-tie anchors</b>.</li>
-        <li><b>Machines ▾</b>: <b>gears</b> (straight, helical or herringbone, with round, D or hex bores and a hub with a set
+        <li><b>Machines</b> (the locomotive button ▾): <b>gears</b> (straight, helical or herringbone, with round, D or hex bores and a hub with a set
           screw) and <b>gear pairs</b> from a ratio (by the pinion's teeth, or by the distance between the shafts), and
           <b>bevel gears</b> turning the drive through 90° (mitre gears at 1:1), every tooth kept printable for your nozzle; a <b>capstan drive</b> (cable, no backlash) with its NEMA 17 plate, or a <b>geared capstan drive</b> (a gear
           pair in front of it, with all the gear pair's settings, the ratios multiplying, and a top bridge), or a
           <b>right-angle capstan drive</b> (the motor lying down, its shaft pointing at the drum through a bevel pair, the
           plate with an upright wall for the motor); and a
           <b>cycloidal drive</b> (10:1 to 40:1 in one stage), all laid out assembled.</li>
-        <li><b>Models ▾</b>: a human <b>figure</b> for tabletop games (male, female, a male or female mannequin, or a modular man or woman), shaped to the
+        <li><b>Models</b> (the figure button ▾): a human <b>figure</b> for tabletop games (male, female, a male or female mannequin, or a modular man or woman), shaped to the
           character's <b>height</b> and <b>weight</b> (the body mass index sets how much girth it carries, most at the
           waist), <b>muscle</b>, shoulder and hip span, and head and hand size (heroic proportions); standing (arms at the
           sides, A-pose or T-pose) or in any of 84 <b>poses</b> caught from Quaternius's animations (sword and shield,

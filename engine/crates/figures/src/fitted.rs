@@ -274,6 +274,15 @@ mod tests {
                 let kept = standing.iter().zip(&posed).filter(|(a, b)| (*a - *b).abs() < 0.015).count();
                 assert!(kept as f64 > 0.95 * posed.len() as f64, "{body:?} {name}: {kept} of {} kept to the body", posed.len());
             }
+            // a custom pose: Sword_Idle with the head turned and bowed
+            let custom = Pose::Custom {
+                from: Some(("Sword_Idle".into(), 0.5)),
+                turns: vec![("Head".into(), [0.25, 0.3, 0.0, 0.92])],
+                pelvis: None,
+            };
+            let posed = gaps(body, custom);
+            let kept = standing.iter().zip(&posed).filter(|(a, b)| (*a - *b).abs() < 0.015).count();
+            assert!(kept as f64 > 0.95 * posed.len() as f64, "{body:?} custom: {kept} of {} kept to the body", posed.len());
         }
     }
 

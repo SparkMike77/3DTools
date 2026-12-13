@@ -31,6 +31,7 @@ pub mod models;
 pub mod poses;
 pub mod wear;
 mod dress;
+pub mod custom;
 pub mod fitted;
 
 pub use wear::{Family, Slot};
@@ -179,6 +180,10 @@ pub enum Pose {
     Standing { arms_down: f64 },
     /// A moment (0..1) of an animation of the library, by name ([`animations`]).
     Animation { name: String, moment: f64 },
+    /// A pose made by hand ([`custom`]): from a moment of an animation (or, with none, the rest
+    /// pose the bodies are made in), the listed joints' local rotations (x, y, z, w) set, and the
+    /// pelvis moved (in the library mannequin's units, as an animation's) if given.
+    Custom { from: Option<(String, f64)>, turns: Vec<(String, [f64; 4])>, pelvis: Option<V3> },
 }
 
 /// The animations a figure can be posed in: (name, readable label), by label. The library's
@@ -554,19 +559,40 @@ fn pose_of(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
     if let Some(j) = find("Head") {
         local[j].2 = scale(local[j].2, b.head);
     }
-    if let Pose::Animation { name, moment } = pose {
+    let from = match pose {
+        Pose::Animation { name, moment } => Some((name.as_str(), *moment)),
+        Pose::Custom { from: Some((name, moment)), .. } => Some((name.as_str(), *moment)),
+        _ => None,
+    };
+    // the library's mannequin's pelvis moves, in proportion to this body
+    let move_pelvis = |local: &mut [(V3, [f64; 4], V3)], pelvis: V3| -> Result<(), String> {
+        let lib = poses::library()?;
+        if let Some(j) = t.names.iter().position(|n| n == "pelvis") {
+            let k = norm(t.local[j].0) / norm(lib.rest_pelvis).max(1e-9);
+            local[j].0 = scale(pelvis, k);
+        }
+        Ok(())
+    };
+    if let Some((name, moment)) = from {
         let lib = poses::library()?;
         let clip = lib.clip(name).ok_or_else(|| format!("no pose '{name}'"))?;
-        let (turns, pelvis) = clip.at(*moment);
+        let (turns, pelvis) = clip.at(moment);
         for (j, n) in t.names.iter().enumerate() {
             if let Some(k) = lib.joints.iter().position(|x| x == n) {
                 local[j].1 = turns[k];
             }
-            if n == "pelvis" {
-                // the library's mannequin's moves, in proportion to this body
-                let k = norm(t.local[j].0) / norm(lib.rest_pelvis).max(1e-9);
-                local[j].0 = scale(*pelvis, k);
+        }
+        move_pelvis(&mut local, *pelvis)?;
+    }
+    if let Pose::Custom { turns, pelvis, .. } = pose {
+        // a joint this body hasn't (a finger, or a name from elsewhere) is passed over
+        for (n, q) in turns {
+            if let Some(j) = t.names.iter().position(|x| x == n) {
+                local[j].1 = *q;
             }
+        }
+        if let Some(p) = pelvis {
+            move_pelvis(&mut local, *p)?;
         }
     }
     // each hand in one of two poses, whatever the pose had its fingers doing: a fist when it holds
@@ -650,7 +676,7 @@ pub(crate) fn cross(a: V3, b: V3) -> V3 {
 
 /// Which hands are fists (left, right): those holding something, both in a punch.
 fn fists(b: &Build) -> [bool; 2] {
-    let punch = matches!(&b.pose, Pose::Animation { name, .. } if hands::FIST_POSES.contains(&name.as_str()));
+    let punch = custom::clip_of(&b.pose).is_some_and(|name| hands::FIST_POSES.contains(&name));
     [Slot::HandLeft, Slot::HandRight].map(|slot| punch || b.wear.iter().any(|(s, _)| *s == slot))
 }
 
@@ -1043,6 +1069,63 @@ mod tests {
             };
             let left = f.triangles.iter().filter(|tr| tr.iter().all(|&i| hand(i))).count();
             assert_eq!(left, 0, "{wear:?}: {left} triangles of the body's own hands left");
+        }
+    }
+
+    /// A custom pose that copies an animation's frame joint by joint builds the same figure as
+    /// that frame, and so does one that only starts from it.
+    #[test]
+    fn a_custom_copy_of_a_frame_is_that_frame() {
+        let lib = poses::library().unwrap();
+        for (body, name, moment) in [(Body::Male, "Sword_Idle", 0.5), (Body::Female, "Crouch_Idle_Loop", 0.3)] {
+            let (turns, pelvis) = lib.clip(name).unwrap().at(moment);
+            let copy = Pose::Custom {
+                from: None,
+                turns: lib.joints.iter().cloned().zip(turns.iter().copied()).collect(),
+                pelvis: Some(*pelvis),
+            };
+            let started = Pose::Custom { from: Some((name.into(), moment)), turns: vec![], pelvis: None };
+            let wear = vec![(Slot::HandRight, "sword".to_string())];
+            let frame = figure(&Build { body, pose: Pose::Animation { name: name.into(), moment }, wear: wear.clone(), ..Build::default() }).unwrap();
+            for custom in [copy, started] {
+                let f = figure(&Build { body, pose: custom, wear: wear.clone(), ..Build::default() }).unwrap();
+                assert_eq!(f.positions.len(), frame.positions.len(), "{body:?} {name}");
+                let far = f.positions.iter().zip(&frame.positions).map(|(a, b)| norm(sub(*a, *b))).fold(0.0, f64::max);
+                assert!(far < 1e-9, "{body:?} {name}: {far} m off");
+            }
+        }
+    }
+
+    /// A custom pose (one upper arm turned from an animation's frame) builds on every body, and
+    /// the turned arm's hand moves.
+    #[test]
+    fn a_custom_pose_builds_on_every_body() {
+        let lib = poses::library().unwrap();
+        let k = lib.joints.iter().position(|n| n == "upperarm_l").unwrap();
+        let q0 = lib.clip("Idle_Loop").unwrap().at(0.0).0[k];
+        // 70 degrees more about the joint's own z axis
+        let (h, c) = (35f64.to_radians().sin(), 35f64.to_radians().cos());
+        let r = [0.0, 0.0, h, c];
+        let q = [
+            q0[3] * r[0] + q0[0] * r[3] + q0[1] * r[2] - q0[2] * r[1],
+            q0[3] * r[1] - q0[0] * r[2] + q0[1] * r[3] + q0[2] * r[0],
+            q0[3] * r[2] + q0[0] * r[1] - q0[1] * r[0] + q0[2] * r[3],
+            q0[3] * r[3] - q0[0] * r[0] - q0[1] * r[1] - q0[2] * r[2],
+        ];
+        let from = Some(("Idle_Loop".to_string(), 0.0));
+        let plain = Pose::Custom { from: from.clone(), turns: vec![], pelvis: None };
+        let turned = Pose::Custom { from, turns: vec![("upperarm_l".into(), q)], pelvis: None };
+        for body in Body::ALL {
+            let f = figure(&Build { body, pose: turned.clone(), smoothing: 0, ..Build::default() }).unwrap();
+            assert!(!f.positions.is_empty(), "{body:?}");
+            let t = template(body).unwrap();
+            let Some(hj) = t.names.iter().position(|n| n == "hand_l") else { continue };
+            let hand = |p: &Pose| {
+                let b = Build { body, pose: p.clone(), ..Build::default() };
+                pose(t, &b, p).unwrap()[hj].origin()
+            };
+            let moved = norm(sub(hand(&turned), hand(&plain)));
+            assert!(moved > 0.1, "{body:?}: the hand moved only {moved:.3} m");
         }
     }
 
