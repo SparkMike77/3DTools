@@ -34,6 +34,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "thread" => thread(e, &mut a),
         "makers" => Ok(makers::schema()),
         "make" => make(e, &mut a),
+        "figure_rig" => figure_rig(&mut a),
         "offset2d" => offset2d(&mut a),
         "texture" => texture(e, &mut a, progress),
         "texture_region" => texture_region(e, &mut a),
@@ -602,6 +603,31 @@ fn make(e: &mut Engine, a: &mut Args) -> Res {
         out.push(obj(res));
     }
     Ok(Value::Array(out))
+}
+
+fn figure_rig(a: &mut Args) -> Res {
+    // a figure's skeleton and bare body, for the editor to pose live (the pose editor); arrays as
+    // base64: f32 positions, u32 triangles, four u16 joints and four f32 weights a vertex
+    let values = params(a)?;
+    let (r, from) = makers::figure_rig(&values)?;
+    let b64 = |bytes: Vec<u8>| crate::b64::encode(&bytes);
+    let f32s = |xs: Vec<f64>| b64(xs.into_iter().flat_map(|x| (x as f32).to_le_bytes()).collect());
+    let tr = |l: &[([f64; 3], [f64; 4], [f64; 3])]| l.iter().map(|(t, q, s)| json!({"t": t, "q": q, "s": s})).collect::<Vec<_>>();
+    Ok(json!({
+        "names": r.names,
+        "parent": r.parent,
+        "base": r.base.iter().map(|m| m.to_vec()).collect::<Vec<_>>(),
+        "rest": r.rest.iter().map(|m| m.to_vec()).collect::<Vec<_>>(),
+        "local": tr(&r.local),
+        "from_local": tr(&r.from),
+        "from": from.map(|(c, m)| json!({"clip": c, "moment": m})),
+        "pelvis_scale": r.pelvis_scale,
+        "count": r.positions.len(),
+        "positions": f32s(r.positions.iter().flatten().copied().collect()),
+        "tris": b64(r.triangles.iter().flatten().flat_map(|i| i.to_le_bytes()).collect()),
+        "skin_joints": b64(r.skin.iter().flatten().flat_map(|(j, _)| j.to_le_bytes()).collect()),
+        "skin_weights": f32s(r.skin.iter().flatten().map(|(_, w)| *w).collect()),
+    }))
 }
 
 fn offset2d(a: &mut Args) -> Res {

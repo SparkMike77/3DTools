@@ -540,6 +540,41 @@ fn transfer(t: &Template, u: &Template, posed: &[Mat4], b: &Build) -> Vec<Mat4> 
 /// [`pose`] for a body of the base characters' skeleton (the poses' own).
 fn pose_of(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
     let find = |name: &str| t.names.iter().position(|n| n == name);
+    let local = locals(t, b, pose)?;
+    let mut world: Vec<Option<Mat4>> = vec![None; t.names.len()];
+    fn resolve(j: usize, t: &Template, local: &[(V3, [f64; 4], V3)], world: &mut Vec<Option<Mat4>>, depth: usize) -> Mat4 {
+        if let Some(m) = world[j] {
+            return m;
+        }
+        let (tr, q, s) = local[j];
+        let above = match t.parent[j] {
+            Some(p) if depth < 256 => resolve(p, t, local, world, depth + 1),
+            _ => t.base[j],
+        };
+        let m = above.mul(&math::compose(tr, q, s));
+        world[j] = Some(m);
+        m
+    }
+    let mut world: Vec<Mat4> = (0..t.names.len()).map(|j| resolve(j, t, &local, &mut world, 0)).collect();
+    if let Pose::Standing { arms_down } = pose {
+        for (side, sign) in [("l", 1.0), ("r", -1.0)] {
+            if let Some(j) = find(&format!("upperarm_{side}")) {
+                // the figure faces +Z: turning about it brings the left arm (+X) down to -Y
+                let e = Mat4::rotation([0.0, 0.0, 1.0], -sign * arms_down.to_radians()).about(world[j].origin());
+                for i in subtree(t, j) {
+                    world[i] = e.mul(&world[i]);
+                }
+            }
+        }
+    }
+    Ok(world)
+}
+
+/// Each joint's own transform (translation, rotation, scale; from its parent) in `pose`: the
+/// body's proportions, the pose's turns and the hands' grip. (Standing's lowered arms are
+/// turned after, in the world.)
+fn locals(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<(V3, [f64; 4], V3)>, String> {
+    let find = |name: &str| t.names.iter().position(|n| n == name);
     let parent_world = |j: usize| t.parent[j].map_or(t.base[j], |p| t.rest[p]);
     let mut local = t.local.clone();
     for side in ["l", "r"] {
@@ -600,33 +635,50 @@ fn pose_of(t: &Template, b: &Build, pose: &Pose) -> Result<Vec<Mat4>, String> {
     for (side, fist) in [("l", fists(b)[0]), ("r", fists(b)[1])] {
         grip(t, &mut local, side, fist);
     }
-    let mut world: Vec<Option<Mat4>> = vec![None; t.names.len()];
-    fn resolve(j: usize, t: &Template, local: &[(V3, [f64; 4], V3)], world: &mut Vec<Option<Mat4>>, depth: usize) -> Mat4 {
-        if let Some(m) = world[j] {
-            return m;
-        }
-        let (tr, q, s) = local[j];
-        let above = match t.parent[j] {
-            Some(p) if depth < 256 => resolve(p, t, local, world, depth + 1),
-            _ => t.base[j],
-        };
-        let m = above.mul(&math::compose(tr, q, s));
-        world[j] = Some(m);
-        m
-    }
-    let mut world: Vec<Mat4> = (0..t.names.len()).map(|j| resolve(j, t, &local, &mut world, 0)).collect();
-    if let Pose::Standing { arms_down } = pose {
-        for (side, sign) in [("l", 1.0), ("r", -1.0)] {
-            if let Some(j) = find(&format!("upperarm_{side}")) {
-                // the figure faces +Z: turning about it brings the left arm (+X) down to -Y
-                let e = Mat4::rotation([0.0, 0.0, 1.0], -sign * arms_down.to_radians()).about(world[j].origin());
-                for i in subtree(t, j) {
-                    world[i] = e.mul(&world[i]);
-                }
-            }
-        }
-    }
-    Ok(world)
+    Ok(local)
+}
+
+/// What the editor needs to pose a body itself, live, while a custom pose is made: the skeleton,
+/// each joint's own transform in the pose and in the pose it starts from, and the bare body
+/// (reshaped, at rest) skinned to it. Metres, Y up, facing +Z, as the template. A modular body is
+/// posed as the male body is, so it is the male body that is shown.
+pub struct Rig {
+    pub names: Vec<String>,
+    pub parent: Vec<Option<usize>>,
+    /// What a joint without a parent hangs from; each joint's rest transform in the world.
+    pub base: Vec<[f64; 16]>,
+    pub rest: Vec<[f64; 16]>,
+    /// Each joint's translation, rotation (x, y, z, w) and scale, in the pose and in its `from`.
+    pub local: Vec<(V3, [f64; 4], V3)>,
+    pub from: Vec<(V3, [f64; 4], V3)>,
+    /// The pelvis's translation is the library's (a pose's `pelvis`) times this.
+    pub pelvis_scale: f64,
+    pub positions: Vec<V3>,
+    pub triangles: Vec<[u32; 3]>,
+    pub skin: Vec<[(u16, f64); 4]>,
+}
+
+pub fn rig(b: &Build) -> Result<Rig, String> {
+    let b = if b.body.family() != Family::Base { Build { body: Body::Male, shoulders: 1.0, hips: 1.0, ..b.clone() } } else { b.clone() };
+    let t = template(b.body)?;
+    let from_pose = match &b.pose {
+        Pose::Custom { from, .. } => Pose::Custom { from: from.clone(), turns: vec![], pelvis: None },
+        p => p.clone(),
+    };
+    let lib = poses::library()?;
+    let pelvis_scale = t.names.iter().position(|n| n == "pelvis").map_or(1.0, |j| norm(t.local[j].0) / norm(lib.rest_pelvis).max(1e-9));
+    Ok(Rig {
+        names: t.names.clone(),
+        parent: t.parent.clone(),
+        base: t.base.iter().map(|m| m.0).collect(),
+        rest: t.rest.iter().map(|m| m.0).collect(),
+        local: locals(t, &b, &b.pose)?,
+        from: locals(t, &b, &from_pose)?,
+        pelvis_scale,
+        positions: reshape(t, &girths(t, &b)),
+        triangles: t.triangles.clone(),
+        skin: t.skin.clone(),
+    })
 }
 
 /// Joint `j` and every joint below it.
@@ -1126,6 +1178,32 @@ mod tests {
             };
             let moved = norm(sub(hand(&turned), hand(&plain)));
             assert!(moved > 0.1, "{body:?}: the hand moved only {moved:.3} m");
+        }
+    }
+
+    /// The rig's joint transforms, chained as the editor chains them, are the posed skeleton.
+    #[test]
+    fn the_rig_chains_to_the_posed_skeleton() {
+        for (body, pose) in [
+            (Body::Male, Pose::Animation { name: "Sword_Idle".into(), moment: 0.5 }),
+            (Body::Female, Pose::Custom { from: Some(("Crouch_Idle_Loop".into(), 0.3)), turns: vec![("Head".into(), [0.2, 0.0, 0.0, 0.98])], pelvis: Some([0.0, 0.8, 0.1]) }),
+        ] {
+            let b = Build { body, pose: pose.clone(), ..Build::default() };
+            let r = rig(&b).unwrap();
+            let t = template(body).unwrap();
+            let want = pose_of(t, &b, &pose).unwrap();
+            let mut world: Vec<Mat4> = Vec::new();
+            for j in 0..r.names.len() {
+                // (parents come before their children in the templates)
+                let above = r.parent[j].map_or(Mat4(r.base[j]), |p| world[p]);
+                let (tr, q, sc) = r.local[j];
+                world.push(above.mul(&math::compose(tr, q, sc)));
+            }
+            for (j, (a, w)) in world.iter().zip(&want).enumerate() {
+                let off = a.0.iter().zip(&w.0).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+                assert!(off < 1e-9, "{body:?} {}: {off}", r.names[j]);
+            }
+            assert_eq!(r.positions.len(), r.skin.len());
         }
     }
 

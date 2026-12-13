@@ -177,6 +177,15 @@ window.host = {
   saveDialog: (name) => invoke('save_dialog', { name }),
   projectSaveDialog: (name) => invoke('project_save_dialog', { name: name || `project.${PROJECT_EXT}` }),
   writeProject,
+  /** Pose files (the pose editor): a save dialog, and where "My poses" is kept. */
+  poseSaveDialog: (name) => invoke('pose_save_dialog', { name }),
+  posesPath: () => invoke('poses_path'),
+  /** A text file's contents, or null when it isn't there or can't be read. */
+  readText: async (file) => { try { return new TextDecoder().decode(await invoke('project_read', { path: file })); } catch { return null; } },
+  /** Write a text file (whole, or not at all). */
+  writeText: async (file, content) => {
+    try { return await invoke('project_write', text.encode(content), { headers: { 'x-path': encodeURIComponent(file) } }); } catch (err) { throw new Error(errorText(err)); }
+  },
   readProject,
   writeRecovery,
   clearRecovery: () => invoke('recovery_clear'),

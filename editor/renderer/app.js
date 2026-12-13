@@ -7,6 +7,7 @@ import { setupHelp, showHelp, hideHelp, helpOpen } from './help.js';
 import { setupRepairSettings, repairSettings, showRepairSettings, hideRepairSettings, repairSettingsOpen } from './repairsettings.js';
 import { setupInspect, inspectActions, refreshInspect, inspectEscape, stopFitting, inspectState, showTrace } from './inspect.js';
 import { setupAgent } from './agent.js';
+import { openPoseEditor, closePoseEditor, poseEditorProbe } from './poseeditor.js';
 
 const host = window.host;
 const $ = (sel) => document.querySelector(sel);
@@ -917,7 +918,7 @@ function showGenerator(kind, { path = null, editing = null, makerId = null } = {
   if (kind === 'text') { $('#t-text').focus(); $('#t-text').select(); }
 }
 
-function hideGenerator() { stopFacePick(); $('#gen-dialog').hidden = true; gen.editing = null; }
+function hideGenerator() { closePoseEditor(); stopFacePick(); $('#gen-dialog').hidden = true; gen.editing = null; }
 
 function setAlign(align) {
   for (const b of $$('#t-align button')) b.classList.toggle('on', b.dataset.align === align);
@@ -1653,6 +1654,7 @@ function buildMakerForm(m, values) {
     } else {
       box.append(c.row);
     }
+    if (m.id === 'figure' && p.key === 'pose') c.row.after(poseButton(m));
     c.input?.addEventListener('change', () => { refreshMakerVisibility(); makerChanged(); });
     c.input?.addEventListener('input', refreshMakerVisibility);
     c.input?.addEventListener('keydown', (e) => {
@@ -1683,10 +1685,33 @@ function buildMakerForm(m, values) {
   refreshMakerVisibility();
 }
 
+/** The figure maker's "Edit pose…": the pose editor on the figure as the settings describe it;
+ * each pose made there becomes the Custom pose and remakes the figure (Auto-update or not). */
+function poseButton(m) {
+  const row = document.createElement('div');
+  row.className = 'row mk-pose';
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = 'Edit pose…';
+  b.title = 'Pose the figure by hand: drag its hands, feet, head and hips (Custom pose)';
+  b.addEventListener('click', () => openPoseEditor({
+    values: () => makerValues(m),
+    rig: (values) => engine.run('Loading the body to pose', 'figure_rig', { params: values }),
+    setPose: (text) => {
+      makers.controls.get('pose')?.set('custom');
+      makers.controls.get('pose_data')?.set(text);
+      refreshMakerVisibility();
+      makerChanged(true);
+    },
+  }));
+  row.append(b);
+  return row;
+}
+
 /** A maker setting changed: with Auto-update on, remake it soon (once the changes stop for a
  * moment; one more time after a remake already under way). */
-function makerChanged() {
-  if (!makers.auto?.checked || gen.kind !== 'maker') return;
+function makerChanged(force = false) {
+  if (!(force || makers.auto?.checked) || gen.kind !== 'maker') return;
   clearTimeout(makers.autoTimer);
   makers.autoTimer = setTimeout(async () => {
     if (makers.autoBusy) { makers.autoAgain = true; return; }
@@ -1797,6 +1822,7 @@ async function runMaker(m, params, old = null, newShapes = null) {
 }
 
 function showMaker(id, editing = null) {
+  closePoseEditor();
   const m = makers.byId.get(id);
   if (!m) { toast('The makers are still loading; try again in a moment', { error: true }); return; }
   gen.makerId = id;
@@ -3817,7 +3843,7 @@ async function showVersion() {
 }
 
 // Debug / automation hook (DevTools console): window.editor.openFiles([...]), etc.
-window.editor = { inspect: inspectState, sweepEngine, keepRecovery, offerRecovery, get known() { return known; }, setCollapsed, showHeadDialog, hideHeadDialog, get keepOnPlate() { return keepOnPlate; }, setMode, resetRotation, applyTbar, refreshTbar, showSubtractPreview, setSubtractTarget, head, headRebuild, headMiddle, headMirror, headProfiles, headReshape, fitHead, makers, showMaker, applyMaker, loadMakers, applyTexture, tex, setTexturePattern, startTexturePick, clearTextureAreas, applyScale, startDrawing, drawPoint, finishDrawing, drawing, groupSelection, ungroupSelection, setFlag, showAll, offset2d, editRecipe, hull, project, openFiles, saveProject, openProject, newProject, projectData, alignSelection, spreadSelection, startLayFlat, toggleMeasure, measurePoint, makePattern, pattern, duplicate, addShape, addSketch, makeSolid, revolve, combine, startCut, setCutAxis, setCutOffset, flipCut, applyCut, cut, showGenerator, applyGenerator, placeOn, applyPlacement, importPicture, repair, simplify, separate, setSelection, get parts() { return sceneParts; }, get selection() { return selection; }, vp, history };
+window.editor = { poseEditorProbe, inspect: inspectState, sweepEngine, keepRecovery, offerRecovery, get known() { return known; }, setCollapsed, showHeadDialog, hideHeadDialog, get keepOnPlate() { return keepOnPlate; }, setMode, resetRotation, applyTbar, refreshTbar, showSubtractPreview, setSubtractTarget, head, headRebuild, headMiddle, headMirror, headProfiles, headReshape, fitHead, makers, showMaker, applyMaker, loadMakers, applyTexture, tex, setTexturePattern, startTexturePick, clearTextureAreas, applyScale, startDrawing, drawPoint, finishDrawing, drawing, groupSelection, ungroupSelection, setFlag, showAll, offset2d, editRecipe, hull, project, openFiles, saveProject, openProject, newProject, projectData, alignSelection, spreadSelection, startLayFlat, toggleMeasure, measurePoint, makePattern, pattern, duplicate, addShape, addSketch, makeSolid, revolve, combine, startCut, setCutAxis, setCutOffset, flipCut, applyCut, cut, showGenerator, applyGenerator, placeOn, applyPlacement, importPicture, repair, simplify, separate, setSelection, get parts() { return sceneParts; }, get selection() { return selection; }, vp, history };
 
 // An AI agent's tools (agent.js, through 3DTools --mcp): the editor's own commands, so what it
 // does shows here and can be undone.

@@ -568,6 +568,15 @@ fn scan(path: &str) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>), String> {
 
 fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     let k = mm_per_metre(v);
+    let build = build_of(v)?;
+    let plain = build.wear.is_empty() && matches!(build.head_swap, HeadSwap::Own);
+    let f = figures::figure(&build)?;
+    rest_of_figure(v, k, f, plain, build.height)
+}
+
+/// The figure the maker's settings describe.
+fn build_of(v: &Values) -> Result<Build, String> {
+    let k = mm_per_metre(v);
     let body = Body::from_id(v.s("body")).ok_or("unknown body")?;
     let head_swap = match v.s("head_swap") {
         _ if body.family() != figures::Family::Base => HeadSwap::Own,
@@ -616,8 +625,30 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         // the models' facets rounded off
         smoothing: 1,
     };
-    let plain = build.wear.is_empty() && matches!(build.head_swap, HeadSwap::Own);
-    let f = figures::figure(&build)?;
+    Ok(build)
+}
+
+/// The rig of the figure the settings describe, for the editor's pose editor (see
+/// [`figures::rig`]), and the animation moment its pose starts from (none: the rest pose). A
+/// standing figure starts from the idle animation.
+pub fn rig(values: &serde_json::Map<String, serde_json::Value>) -> Result<(figures::Rig, Option<(String, f64)>), String> {
+    let mut kw = crate::coerce("figure", values)?;
+    // (a head swap doesn't change the pose; a scan would need its file read)
+    kw.insert("head_swap".into(), json!("own"));
+    let mut build = build_of(&Values(kw))?;
+    if let Pose::Standing { .. } = build.pose {
+        build.pose = figures::custom::read(DEFAULT_POSE)?.1;
+    }
+    let from = match &build.pose {
+        Pose::Custom { from, .. } => from.clone(),
+        Pose::Animation { name, moment } => Some((name.clone(), *moment)),
+        Pose::Standing { .. } => None,
+    };
+    Ok((figures::rig(&build)?, from))
+}
+
+/// The figure made into printable parts, in millimetres, on its base. `plain`: the bare body.
+fn rest_of_figure(v: &Values, k: f64, f: figures::Figure, plain: bool, height: f64) -> Result<Vec<Solid>, String> {
     let base = v.s("base").parse::<f64>().ok();
     let lift = base.map_or(0.0, |_| v.f("base_height") - SINK);
     // Z up, facing -Y (toward the default view)
@@ -661,7 +692,7 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     let (steps, smooth) = DETAIL.iter().find(|d| d.0 == v.s("detail")).map_or((300.0, 0.35), |d| (d.2, d.3));
     // and a quarter of the thinnest wall at most, so thin parts (a hood, a cape) span cells enough
     // to come out smooth
-    let grid = (build.height * k / steps).min(v.f("wall") / 4.0).clamp(0.02, 0.6);
+    let grid = (height * k / steps).min(v.f("wall") / 4.0).clamp(0.02, 0.6);
     if v.s("parts") == "one" {
         let mut all: Vec<(&[[f64; 3]], &[[u32; 3]])> = Vec::new();
         let mut thick: Vec<f64> = Vec::new();
@@ -672,7 +703,7 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         all.extend(parts.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())));
         thick.extend(&least);
         // as one, thin parts are held up by what they are joined to: the grid need not follow them
-        let one_grid = (build.height * k / steps).clamp(0.02, 0.6);
+        let one_grid = (height * k / steps).clamp(0.02, 0.6);
         let (rv, rt) = crate::voxel::layered_thick(&all, &thick, one_grid, smooth, true).pop().unwrap_or_default();
         return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
     }

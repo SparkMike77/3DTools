@@ -331,6 +331,11 @@ pub fn coerce(id: &str, values: &Map<String, Value>) -> Result<Map<String, Value
 }
 
 /// The meshes maker `id` makes from `values` (coerced first), and the settings it used.
+/// The rig of a figure with these settings, for the editor's pose editor.
+pub fn figure_rig(values: &Map<String, Value>) -> Result<(figures::Rig, Option<(String, f64)>), String> {
+    miniatures::rig(values)
+}
+
 pub fn build(id: &str, values: &Map<String, Value>, inputs: &Inputs) -> Result<(Vec<Solid>, Map<String, Value>), String> {
     let m = find(id)?;
     let kw = coerce(id, values)?;

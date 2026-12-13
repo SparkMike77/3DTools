@@ -145,6 +145,19 @@ async fn project_save_dialog(window: WebviewWindow, name: String) -> Option<Stri
     save_as(&window, "Save project", &name, &[("3DTools project", &[PROJECT_EXT])]).await
 }
 
+#[tauri::command]
+async fn pose_save_dialog(window: WebviewWindow, name: String) -> Option<String> {
+    save_as(&window, "Export pose", &name, &[("3DTools pose", &["pose.json", "json"])]).await
+}
+
+/// Where "My poses" (the pose editor's library) is kept: poses.json in the app's data folder.
+#[tauri::command]
+fn poses_path(app: tauri::AppHandle) -> String {
+    let data = app.path().app_local_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("3DTools"));
+    let _ = std::fs::create_dir_all(&data);
+    data.join("poses.json").to_string_lossy().into_owned()
+}
+
 /// A question with up to three answers: the index of the one chosen (the last on closing it).
 #[tauri::command]
 async fn confirm(window: WebviewWindow, message: String, detail: String, buttons: Vec<String>, warning: Option<bool>) -> usize {
@@ -322,6 +335,8 @@ fn main() {
             open_file_dialog,
             save_dialog,
             project_save_dialog,
+            pose_save_dialog,
+            poses_path,
             confirm,
             project_write,
             project_read,
