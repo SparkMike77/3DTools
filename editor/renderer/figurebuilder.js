@@ -21,21 +21,56 @@ const BODIES = { male: 'Male', female: 'Female', mannequin: 'Mannequin', mannequ
 /** The pose every new figure starts in. */
 const A_POSE = 'a_pose';
 
-/** The sliders, in their groups: the maker's own settings (their ranges come from the maker, so
- * the two programs agree). `kind`: length (cm or in), mass (kg or lb), or the maker's own unit. */
+/** The sliders, in their groups (the required list: docs/figurebuilder/design.md). Each is a
+ * setting of the figure maker (its range comes from the maker, so the programs agree). `kind`:
+ * length (cm or in) or mass (kg or lb) for a setting in those units; `measure`: a setting kept as
+ * a share of the stock body's, shown as the body's own measurement (cm or in) that it sets. */
 const GROUPS = [
   { title: 'Overall', sliders: [
-    { key: 'height', kind: 'length' },
+    { key: 'height', kind: 'length', label: 'Overall height' },
     { key: 'weight', kind: 'mass' },
     { key: 'muscle' },
   ] },
-  { title: 'Proportions', sliders: [
-    { key: 'shoulders', label: 'Shoulder size' },
-    { key: 'hips', label: 'Hip width' },
-    { key: 'head', label: 'Head size' },
-    { key: 'hands', label: 'Hand size' },
+  { title: 'Head', sliders: [
+    { key: 'head', measure: 'head', label: 'Head diameter' },
+    { key: 'head_length', measure: 'head_length' },
+    { key: 'head_width', measure: 'head_width' },
+  ] },
+  { title: 'Face', sliders: [
+    { key: 'eye_distance', measure: 'eye_distance', label: 'Eye distance (PD)' },
+    { key: 'eye_height', measure: 'eye_height', label: 'Eye height (above the chin)' },
+    { key: 'cheekbones', measure: 'cheekbones' },
+    { key: 'jaw_width', measure: 'jaw_width' },
+    { key: 'jaw_depth', measure: 'jaw_depth' },
+  ] },
+  { title: 'Arms', sliders: [
+    { key: 'upper_arm', measure: 'upper_arm', label: 'Arm length (upper)' },
+    { key: 'lower_arm', measure: 'lower_arm', label: 'Arm length (lower)' },
+    { key: 'hands', measure: 'hands', label: 'Hand size (length)' },
+    { key: 'hand_width', measure: 'hand_width' },
+  ] },
+  { title: 'Torso', sliders: [
+    { key: 'torso', measure: 'torso' },
+    { key: 'neck', measure: 'neck' },
+    { key: 'shoulders', measure: 'shoulders', label: 'Shoulder size (span)' },
+    { key: 'chest', measure: 'chest' },
+    { key: 'bust', bust: true },
+    { key: 'waist', measure: 'waist' },
+    { key: 'hip', measure: 'hip' },
+  ] },
+  { title: 'Legs', sliders: [
+    { key: 'upper_leg', measure: 'upper_leg', label: 'Leg length (upper)' },
+    { key: 'thigh', measure: 'thigh', label: 'Leg diameter (upper)' },
+    { key: 'lower_leg', measure: 'lower_leg', label: 'Leg length (lower)' },
+    { key: 'calf', measure: 'calf', label: 'Leg diameter (lower)' },
+    { key: 'foot_length', measure: 'foot_length' },
+    { key: 'foot_width', measure: 'foot_width' },
   ] },
 ];
+/** Settings that change the body's height unless it is held (see "Height follows lengths"). */
+const LENGTHS = ['torso', 'upper_leg', 'lower_leg'];
+/** Each body's own bust, on the maker's scale (100: the female body's). */
+const OWN_BUST = { female: 100, mannequin_female: 60, male: 0, mannequin: 0 };
 
 // --- view --------------------------------------------------------------------------------------
 
@@ -149,12 +184,16 @@ function startFigure(body, params = null, file = null) {
   closePoseEditor();
   const p = { body, pose: A_POSE };
   for (const g of GROUPS) for (const s of g.sliders) p[s.key] = schema.get(s.key).default;
+  // the bust as the body has it, set on the female bodies
+  p.bust = OWN_BUST[body] ?? 0;
+  p.bust_on = body === 'female' || body === 'mannequin_female';
   fig = { params: params ? { ...p, ...params } : p, file, changed: false };
   $('#fb-choose').hidden = true;
   $('#fb-sliders').hidden = false;
+  measures = {};
   showSliders();
   refreshTitle();
-  rebuild(true);
+  rebuild(true).then(() => showSliders());
 }
 
 function chooseBody() {
@@ -182,51 +221,145 @@ function tidy(x, step) {
   return Number(x.toFixed(places));
 }
 
+/** The body's measurements (metres, life size) as last built: what measured sliders show. */
+let measures = {};
+/** Each measured slider's row: { def, range, box, perCent } (cm per 1 % of its setting). */
+let rows = [];
+let dragging = false;
+let heightFollows = false;
+
+/** A slider with its number box on the right. A measured one shows the measurement its setting
+ * gives, and a value typed in its box is reached by measuring again (girths aren't exactly in
+ * proportion). */
 function sliderRow(def) {
   const p = schema.get(def.key);
-  const [factor, unit, stepShown] = shown(def.kind, p.unit, p.step);
-  const step = def.kind ? stepShown : (p.step ?? 1);
   const row = document.createElement('label');
   row.className = 'fb-slider';
   row.title = p.help || '';
   const caption = document.createElement('span');
-  caption.innerHTML = `<b>${def.label || p.label}</b>${unit ? ` (${unit})` : ''}`;
   const range = document.createElement('input');
   range.type = 'range';
   const box = document.createElement('input');
   box.type = 'number';
-  for (const el of [range, box]) {
-    el.min = tidy(p.min * factor, step);
-    el.max = tidy(p.max * factor, step);
-    el.value = tidy(fig.params[def.key] * factor, Math.min(step, 0.1));
-  }
-  range.step = step;
   box.step = 'any';   // the box takes exact values, finer than the slider's steps
   box.dataset.key = def.key;
-  const set = (shownValue) => {
-    const metric = Math.min(p.max, Math.max(p.min, shownValue / factor));
-    if (metric === fig.params[def.key]) return false;
-    fig.params[def.key] = metric;
+  const set = (key, value) => {
+    const v = Math.min(schema.get(key).max, Math.max(schema.get(key).min, value));
+    if (v === fig.params[key]) return false;
+    fig.params[key] = v;
     setChanged();
     return true;
   };
-  range.addEventListener('input', () => {
-    box.value = range.value;
-    if (set(parseFloat(range.value))) rebuild();
-  });
-  box.addEventListener('change', () => {
-    const v = parseFloat(box.value);
-    if (Number.isFinite(v) && set(v)) rebuild();
-    box.value = tidy(fig.params[def.key] * factor, 0.01);
-    range.value = box.value;
-  });
+  if (def.measure) {
+    // in cm (or in): the measurement now, and what 1 % of the setting is worth
+    const [factor, unit] = CONVERT.length[units];
+    const cm = (measures[def.measure] ?? 0) * 100;
+    const pct = fig.params[def.key];
+    const perCent = pct > 0 ? cm / pct : 0;
+    const step = units === 'in' ? 0.05 : 0.1;
+    caption.innerHTML = `<b>${def.label || p.label}</b> (${unit})`;
+    range.min = tidy(perCent * p.min * factor, step);
+    range.max = tidy(perCent * p.max * factor, step);
+    range.step = step;
+    range.value = box.value = tidy(cm * factor, step / 10);
+    const r = { def, range, box, perCent, factor };
+    rows.push(r);
+    range.addEventListener('input', () => {
+      dragging = true;
+      box.value = range.value;
+      if (perCent > 0 && set(def.key, parseFloat(range.value) / factor / perCent)) rebuild({ lengths: LENGTHS.includes(def.key) });
+    });
+    range.addEventListener('change', async () => { dragging = false; await settled(); showSliders(); });
+    box.addEventListener('change', async () => {
+      // (the box is in cm or inches; measurements are in metres)
+      const want = parseFloat(box.value) / factor / 100;
+      if (!(want > 0)) return;
+      await reach(def, want);
+      showSliders();
+    });
+  } else if (def.bust) {
+    caption.innerHTML = `<b>Bust size</b> (%)`;
+    const on = document.createElement('input');
+    on.type = 'checkbox';
+    on.checked = !!fig.params.bust_on;
+    on.title = 'Set the bust (off: the chest as the body is modelled)';
+    caption.prepend(on);
+    for (const el of [range, box]) { el.min = p.min; el.max = p.max; el.value = fig.params.bust; el.disabled = !on.checked; }
+    range.step = p.step ?? 1;
+    on.addEventListener('change', () => {
+      fig.params.bust_on = on.checked;
+      range.disabled = box.disabled = !on.checked;
+      setChanged();
+      rebuild();
+    });
+    range.addEventListener('input', () => { box.value = range.value; if (set('bust', parseFloat(range.value))) rebuild(); });
+    box.addEventListener('change', () => {
+      const v = parseFloat(box.value);
+      if (Number.isFinite(v) && set('bust', v)) rebuild();
+      box.value = range.value = fig.params.bust;
+    });
+  } else {
+    const [factor, unit, stepShown] = shown(def.kind, p.unit, p.step);
+    const step = def.kind ? stepShown : (p.step ?? 1);
+    caption.innerHTML = `<b>${def.label || p.label}</b>${unit ? ` (${unit})` : ''}`;
+    for (const el of [range, box]) {
+      el.min = tidy(p.min * factor, step);
+      el.max = tidy(p.max * factor, step);
+      el.value = tidy(fig.params[def.key] * factor, Math.min(step, 0.1));
+    }
+    range.step = step;
+    range.addEventListener('input', () => {
+      dragging = true;
+      box.value = range.value;
+      if (set(def.key, parseFloat(range.value) / factor)) rebuild();
+    });
+    range.addEventListener('change', async () => { dragging = false; await settled(); showSliders(); });
+    box.addEventListener('change', async () => {
+      const v = parseFloat(box.value);
+      if (Number.isFinite(v) && set(def.key, v / factor)) { rebuild(); await settled(); }
+      showSliders();
+    });
+  }
   row.append(caption, range, box);
   return row;
 }
 
+/** Set a measured slider so the body measures `want` metres: the setting scaled by how far off it
+ * is, measured again, a few times over (girths come out not quite in proportion). */
+async function reach(def, want) {
+  const p = schema.get(def.key);
+  for (let i = 0; i < 5; i++) {
+    const now = measures[def.measure];
+    if (!(now > 0) || Math.abs(now - want) / want < 0.002) break;
+    const v = Math.min(p.max, Math.max(p.min, fig.params[def.key] * want / now));
+    if (v === fig.params[def.key]) break;
+    fig.params[def.key] = v;
+    setChanged();
+    rebuild({ lengths: LENGTHS.includes(def.key) });
+    await settled();
+  }
+  const got = measures[def.measure];
+  if (got > 0 && Math.abs(got - want) / want >= 0.005) {
+    const [factor, unit] = CONVERT.length[units];
+    toast(`${def.label || p.label}: ${tidy(got * 100 * factor, 0.1)} ${unit} is as far as it goes`, { ms: 8000 });
+  }
+}
+
+/** The measurements shown in the boxes, after a build (not while a slider is held: its rows'
+ * ranges are rebuilt when it is let go). */
+function refreshMeasures() {
+  for (const r of rows) {
+    if (document.activeElement === r.box) continue;
+    const cm = (measures[r.def.measure] ?? 0) * 100;
+    r.box.value = tidy(cm * r.factor, units === 'in' ? 0.005 : 0.01);
+  }
+}
+
 function showSliders() {
+  if (!fig) return;
   const holder = $('#fb-sliders');
   holder.replaceChildren();
+  rows = [];
   const head = document.createElement('section');
   head.innerHTML = `<h2 class="fb-body-name"><span>${BODIES[fig.params.body] || fig.params.body}</span></h2>`
     + `<p class="muted small">${fig.params.pose === 'custom' ? 'Custom pose (Pose button to change it)' : 'A-pose (Pose button to pose it)'}</p>`;
@@ -237,6 +370,16 @@ function showSliders() {
     h.textContent = g.title;
     sec.append(h);
     for (const s of g.sliders) sec.append(sliderRow(s));
+    if (g.title === 'Overall') {
+      const lock = document.createElement('label');
+      lock.className = 'check small';
+      lock.title = 'Off: the height you set holds, and longer legs or torso make the rest of the body smaller. On: the height follows the legs and torso.';
+      lock.innerHTML = '<input type="checkbox"> Height follows leg and torso lengths';
+      const box = lock.querySelector('input');
+      box.checked = heightFollows;
+      box.addEventListener('change', () => { heightFollows = box.checked; });
+      sec.append(lock);
+    }
     holder.append(sec);
   }
 }
@@ -248,26 +391,55 @@ function makerParams(scale = 'full', ratio = 56) {
   return { ...fig.params, scale, ratio, base: 'none', parts: 'one' };
 }
 
-let building = false, again = false, frameNext = false;
+let building = false, again = false, frameNext = false, lengthsChanged = false;
+let waiters = [];
 
-/** Remake the body from the settings (the newest settings win: drags don't queue up builds). */
-async function rebuild(frame = false) {
-  frameNext ||= frame;
+/** Once the body is built from the settings as they are now. */
+function settled() {
+  if (!building) return Promise.resolve();
+  return new Promise((r) => waiters.push(r));
+}
+
+/** Remake the body from the settings (the newest settings win: drags don't queue up builds).
+ * `lengths`: a leg or torso length changed, so a height that follows them is worked out again. */
+async function rebuild(opts = {}) {
+  if (opts === true) opts = { frame: true };
+  frameNext ||= !!opts.frame;
+  lengthsChanged ||= !!opts.lengths;
   if (building) { again = true; return; }
   building = true;
   try {
     do {
       again = false;
       if (!fig) break;
+      const natural = measures.natural;
+      const follow = heightFollows && lengthsChanged && natural > 0;
+      lengthsChanged = false;
       // the bare body as posed (quick); it is made into a printable solid only for export
-      const made = await engine.run('Building the body', 'figure_preview', { params: makerParams() });
+      let made = await engine.run('Building the body', 'figure_preview', { params: makerParams() });
+      if (follow && made.measures?.natural > 0 && !again) {
+        // the height follows the lengths: as tall as the stock body would be with them
+        const h = schema.get('height');
+        const want = Math.min(h.max, Math.max(h.min, fig.params.height * made.measures.natural / natural));
+        if (Math.abs(want - fig.params.height) > 0.01) {
+          fig.params.height = want;
+          made = await engine.run('Building the body', 'figure_preview', { params: makerParams() });
+          const hb = document.querySelector('input[type=number][data-key="height"]');
+          if (hb && !dragging) hb.value = tidy(want * CONVERT.length[units][0], 0.1);
+        }
+      }
       if (again || !fig) continue;
+      measures = made.measures || {};
       show(made);
+      refreshMeasures();
     } while (again);
   } catch (err) {
     fail(err);
   } finally {
     building = false;
+    const w = waiters;
+    waiters = [];
+    for (const r of w) r();
   }
 }
 
@@ -439,5 +611,5 @@ refreshTitle();
 window.figurebuilder = {
   vp, engine, get fig() { return fig; }, get units() { return units; }, get mesh() { return shownMesh; },
   setUnits, startFigure, newFigure, openFigure, readFigure, saveFigure, figureText, exportFigure, rebuild,
-  poseFigure, poseEditorProbe, makerParams, get building() { return building; },
+  poseFigure, poseEditorProbe, makerParams, get building() { return building; }, get measures() { return measures; }, settled, reach, GROUPS,
 };

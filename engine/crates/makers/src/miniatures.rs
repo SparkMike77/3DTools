@@ -17,6 +17,31 @@ const SCALE_EYE: f64 = 1.68;
 /// How far the figure stands in its base, mm, so the two join.
 const SINK: f64 = 0.4;
 
+/// The body's own proportions (figures::shape): key, label, least and most (%), help.
+const PROPORTIONS: &[(&str, &str, f64, f64, &str)] = &[
+    ("head_length", "Head length", 85.0, 120.0, "Front to back"),
+    ("head_width", "Head width", 85.0, 120.0, "Ear to ear"),
+    ("eye_distance", "Eye distance", 85.0, 120.0, "Between the eyes' centres (PD)"),
+    ("eye_height", "Eye height", 90.0, 110.0, "The eyes' height above the chin"),
+    ("cheekbones", "Cheekbones", 85.0, 120.0, "How far the cheekbones stand out"),
+    ("jaw_width", "Jaw width", 85.0, 120.0, ""),
+    ("jaw_depth", "Jaw depth", 85.0, 120.0, "How far the chin comes forward"),
+    ("upper_arm", "Upper arm length", 80.0, 125.0, "Shoulder to elbow"),
+    ("lower_arm", "Lower arm length", 80.0, 125.0, "Elbow to wrist"),
+    ("hand_width", "Hand width", 80.0, 130.0, "Across the palm"),
+    ("torso", "Torso length", 85.0, 120.0, "Waist to neck"),
+    ("neck", "Neck diameter", 75.0, 140.0, ""),
+    ("chest", "Chest diameter", 75.0, 140.0, ""),
+    ("waist", "Waist diameter", 70.0, 150.0, ""),
+    ("hip", "Hip diameter", 75.0, 140.0, ""),
+    ("upper_leg", "Upper leg length", 80.0, 125.0, "Hip to knee"),
+    ("thigh", "Upper leg diameter", 70.0, 150.0, "The thigh"),
+    ("lower_leg", "Lower leg length", 80.0, 125.0, "Knee to ankle"),
+    ("calf", "Lower leg diameter", 70.0, 150.0, "The calf"),
+    ("foot_length", "Foot length", 80.0, 125.0, ""),
+    ("foot_width", "Foot width", 80.0, 130.0, ""),
+];
+
 /// The poses besides the animations: standing, the arms lowered this far from the T-pose.
 /// A custom pose to start from: the start of the idle animation, nothing turned.
 const DEFAULT_POSE: &str = r#"{"format":"3dtools-pose","version":1,"name":"","from":{"clip":"Idle_Loop","moment":0},"joints":{}}"#;
@@ -106,6 +131,16 @@ pub fn makers() -> Vec<Maker> {
         .help("Nods the scan forward (positive) or back, for a scan whose face is not level"));
     params.push(Param::num("head_lift", "Scan raise", 0.0, -20.0, 20.0, 0.5).unit("cm").show(scan()).slider().section("Body")
         .help("Raises (or lowers) the scan from where it is put: its top on the crown of the body's head"));
+    // the body's own proportions (3DTools FigureBuilder sets these in centimetres): shares of the
+    // stock body's, on the base bodies
+    let base_body = || json!({"body": BASE_BODIES});
+    for &(key, label, lo, hi, help) in PROPORTIONS {
+        params.push(Param::num(key, label, 100.0, lo, hi, 1.0).unit("%").slider().section("Proportions").show(base_body()).help(help));
+    }
+    params.push(Param::new("bust_on", "Set the bust", "bool", json!(false)).section("Proportions").show(base_body())
+        .help("Off: the chest as the body is modelled"));
+    params.push(Param::num("bust", "Bust", 100.0, 0.0, 200.0, 1.0).unit("%").slider().section("Proportions").show(json!({"bust_on": [true]}))
+        .help("100: the female body's; 0: none"));
     // what it wears: a modular body's pieces, or the base bodies' grown clothes and what goes over
     // them; then what it carries
     for &(key, body, slot) in PIECES {
@@ -576,6 +611,23 @@ fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     rest_of_figure(v, k, f, plain, build.height)
 }
 
+/// The body's own proportions from the settings (the stock body's, for a modular body).
+fn shape_of(v: &Values, body: Body) -> figures::Shape {
+    let mut s = figures::Shape::default();
+    if body.family() != figures::Family::Base {
+        return s;
+    }
+    for &(key, ..) in PROPORTIONS {
+        if v.0.contains_key(key) {
+            s.set(key, v.f(key) / 100.0);
+        }
+    }
+    if v.0.get("bust_on").is_some_and(|x| x.as_bool() == Some(true)) {
+        s.bust = Some(v.f("bust") / 100.0);
+    }
+    s
+}
+
 /// The figure the maker's settings describe.
 fn build_of(v: &Values) -> Result<Build, String> {
     let k = mm_per_metre(v);
@@ -626,6 +678,7 @@ fn build_of(v: &Values) -> Result<Build, String> {
         thickness: v.f("wall") / k,
         // the models' facets rounded off
         smoothing: 1,
+        shape: shape_of(v, body),
     };
     Ok(build)
 }
@@ -655,7 +708,7 @@ pub fn rig(values: &serde_json::Map<String, serde_json::Value>) -> Result<(figur
 /// The bare figure the settings describe, as it is posed, in millimetres (Z up, facing -Y, its
 /// feet at Z 0), before it is made into a printable solid: quick (tens of milliseconds), for a
 /// live view while settings change (3DTools FigureBuilder). Nothing it wears is included.
-pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>), String> {
+pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, Vec<(&'static str, f64)>), String> {
     let mut kw = crate::coerce("figure", values)?;
     // only the body: what it wears is never shown here
     for slot in Slot::ALL {
@@ -665,7 +718,13 @@ pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(V
     }
     let v = Values(kw);
     let k = mm_per_metre(&v);
-    let f = figures::figure(&build_of(&v)?)?;
+    let build = build_of(&v)?;
+    let f = figures::figure(&build)?;
+    // the body's measurements (metres, life size) for the settings shown in centimetres
+    let (mut measures, natural) = figures::measure(&build)?;
+    // (and the model's own standing height, in its units: what a height that follows the
+    // lengths is worked out from)
+    measures.push(("natural", natural));
     let mut pts: Vec<[f64; 3]> = f.positions.iter().map(|p| [p[0] * k, -p[2] * k, p[1] * k]).collect();
     let low = pts.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
     if low.is_finite() {
@@ -673,7 +732,7 @@ pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(V
             p[2] -= low;
         }
     }
-    Ok((pts, f.triangles))
+    Ok((pts, f.triangles, measures))
 }
 
 /// The figure made into printable parts, in millimetres, on its base. `plain`: the bare body.
@@ -842,7 +901,7 @@ mod tests {
                 ("body".to_string(), json!(body)), ("height".to_string(), json!(cm)), ("pose".to_string(), json!("a_pose")),
                 ("scale".to_string(), json!("full")), ("base".to_string(), json!("none")), ("parts".to_string(), json!("one")),
             ]);
-            let (v, _) = preview(&values).unwrap();
+            let (v, _, _) = preview(&values).unwrap();
             let (lo, hi) = v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[2]), b.max(p[2])));
             assert!(lo.abs() < 1e-9, "{body}: feet at {lo} mm");
             assert!((hi - cm * 10.0).abs() < cm * 10.0 * 0.01, "{body}: {hi} mm tall in the view for {cm} cm");
@@ -850,6 +909,24 @@ mod tests {
             assert_eq!(made.len(), 1);
             let (lo, hi) = made[0].v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[2]), b.max(p[2])));
             assert!(((hi - lo) - cm * 10.0).abs() < cm * 10.0 * 0.01, "{body}: made {} mm tall for {cm} cm", hi - lo);
+        }
+    }
+
+    /// A body with its own proportions (every setting moved, the bust set) is still made into
+    /// one valid printable solid, on both bodies.
+    #[test]
+    fn proportions_make_a_valid_solid() {
+        for body in ["male", "female"] {
+            let mut values = serde_json::Map::from_iter([
+                ("body".to_string(), json!(body)), ("pose".to_string(), json!("a_pose")), ("scale".to_string(), json!("32")),
+                ("base".to_string(), json!("none")), ("parts".to_string(), json!("one")), ("bust_on".to_string(), json!(true)), ("bust".to_string(), json!(130)),
+            ]);
+            for (i, &(key, _, lo, hi, _)) in PROPORTIONS.iter().enumerate() {
+                values.insert(key.into(), json!(if i % 2 == 0 { (100.0 + hi) / 2.0 } else { (100.0 + lo) / 2.0 }));
+            }
+            let made = crate::build("figure", &values, &crate::Inputs::default()).unwrap().0;
+            assert_eq!(made.len(), 1, "{body}");
+            assert!(check::diagnose(&made[0].v, &made[0].f, None).valid(), "{body}: not a valid solid");
         }
     }
 

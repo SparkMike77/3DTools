@@ -192,7 +192,7 @@ pub(crate) fn hood(t: &Template, shaped: &[V3], posed: &[Mat4], head: &[V3], hea
 /// metres to the model's) and how far the model's frame is from its (points `p` it puts at
 /// `p / k + off`); and the body reshaped and posed.
 struct Placed {
-    t: &'static Template,
+    t: std::borrow::Cow<'static, Template>,
     k: f64,
     off: V3,
     shaped: Vec<V3>,
@@ -201,7 +201,8 @@ struct Placed {
 }
 
 fn placed(b: &Build) -> Result<Placed, String> {
-    let t = template(b.body)?;
+    let shaped_template = crate::template_for(b)?;
+    let t: &crate::Template = &shaped_template;
     let girth = girths(t, b);
     let shaped = reshape(t, &girth);
     let standing = skin(t, &shaped, &pose(t, b, &crate::Pose::Standing { arms_down: 75.0 })?);
@@ -214,13 +215,14 @@ fn placed(b: &Build) -> Result<Placed, String> {
     let head = t.names.iter().position(|n| n == "Head").ok_or("no head")?;
     let on_head: Vec<usize> = (0..t.skin.len()).filter(|&i| t.skin[i].iter().max_by(|a, c| a.1.total_cmp(&c.1)).unwrap().0 as usize == head).collect();
     let off = scale(on_head.iter().fold([0.0; 3], |s, &i| add(s, sub(at[i], scale(f.positions[i], 1.0 / k)))), 1.0 / on_head.len() as f64);
-    Ok(Placed { t, k, off, shaped, posed, at })
+    Ok(Placed { t: shaped_template, k, off, shaped, posed, at })
 }
 
 /// Points round the figure `b` makes (where it puts them: metres, on the ground), taken back to
 /// the rest pose of the body's model as it is before it is reshaped: what [`hood`] keeps.
 pub fn unpose(b: &Build, points: &[V3]) -> Result<Vec<V3>, String> {
     let Placed { t, k, off, shaped, posed, at } = placed(b)?;
+    let t: &Template = &t;
     let here: Vec<V3> = points.iter().map(|p| add(scale(*p, 1.0 / k), off)).collect();
     let by = carriers(t);
     let moves: Vec<Mat4> = posed.iter().zip(&t.rest).map(|(p, r)| p.mul(&r.inverse())).collect();
@@ -237,6 +239,7 @@ pub fn unpose(b: &Build, points: &[V3]) -> Result<Vec<V3>, String> {
 /// character's size: what [`staff`] keeps.
 pub fn in_hand(b: &Build, side: &str, points: &[V3]) -> Result<Vec<V3>, String> {
     let Placed { t, k, off, posed, .. } = placed(b)?;
+    let t: &Template = &t;
     let m = crate::dress::hand_frame(t, &posed, side)?.inverse();
     Ok(points.iter().map(|p| scale(m.point(add(scale(*p, 1.0 / k), off)), k)).collect())
 }

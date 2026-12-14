@@ -33,10 +33,13 @@ pub mod wear;
 mod dress;
 pub mod custom;
 pub mod fitted;
+pub mod shape;
 
+pub use shape::Shape;
 pub use wear::{Family, Slot};
 
-use std::sync::OnceLock;
+use std::borrow::Cow;
+use std::sync::{Arc, OnceLock};
 
 use math::{Mat4, V3, add, dot, norm, scale, sub, unit};
 
@@ -145,6 +148,8 @@ pub struct Build {
     /// The least thickness (metres, at the character's size) an open shell (a sleeve, a hat's
     /// brim, a cape) is made solid with.
     pub thickness: f64,
+    /// Its own proportions beyond those: limb lengths, girths, head and face, bust (see [`shape`]).
+    pub shape: Shape,
     /// Steps of Loop subdivision rounding the body (and one, what it wears; 0: the models' own
     /// facets).
     pub smoothing: usize,
@@ -155,6 +160,7 @@ impl Default for Build {
         Build {
             body: Body::Male, height: 1.75, weight: 75.0, muscle: 0.5, shoulders: 1.0, hips: 1.0, head: 1.0, hands: 1.0,
             pose: Pose::Standing { arms_down: 75.0 }, wear: Vec::new(), head_swap: HeadSwap::Own, thickness: 0.01, smoothing: 0,
+            shape: Shape::default(),
         }
     }
 }
@@ -252,6 +258,7 @@ fn lookup(table: &[(&str, f64)], key: &str) -> Option<f64> {
 }
 
 /// A model read and measured once.
+#[derive(Clone)]
 struct Template {
     /// The body it is.
     body: Body,
@@ -277,6 +284,11 @@ struct Template {
     /// The boxes (rest pose) the head and the left foot fill: what hats, hair and shoes are fitted to.
     head_box: (V3, V3),
     foot_box: (V3, V3),
+    /// The made hands' width, as a share of the model's (see [`shape`]).
+    hand_width: f64,
+    /// The skin's moves by the body's own proportions, for points fitted to it (clothes); None
+    /// for the stock body (see [`shape`]).
+    field: Option<Arc<shape::Field>>,
 }
 
 fn template(body: Body) -> Result<&'static Template, String> {
@@ -381,6 +393,8 @@ fn load(bytes: &[u8]) -> Result<Template, String> {
         own: s.joints.iter().map(|&n| s.nodes[n].name.clone()).collect(),
         head_box,
         foot_box,
+        hand_width: 1.0,
+        field: None,
         same,
         neighbours,
         names,
@@ -418,17 +432,41 @@ fn girths(t: &Template, b: &Build) -> Vec<Girth> {
         let share = lookup(FAT, key).unwrap_or(0.0);
         let g = (1.0 + fat * share).max(0.5);
         let front = if fat > 0.0 { 1.0 + fat * lookup(BELLY, key).unwrap_or(0.0) * 2.0 } else { 1.0 };
-        Girth { w: k * g, d: k * g, front }
+        let (sw, sd) = b.shape.girth(key);
+        Girth { w: k * g * sw, d: k * g * sd, front }
     }).collect()
 }
 
 /// The rest-pose vertices with each bone's cross-section changed (see the module notes).
 fn reshape(t: &Template, girth: &[Girth]) -> Vec<V3> {
-    reshape_points(t, girth, &t.positions, &t.skin)
+    // (the template's own skin has its proportions' moves already: see [`template_for`])
+    girth_points(t, girth, &t.positions, &t.skin)
 }
 
-/// Any points skinned to the body's bones (rest pose) reshaped as the body is.
+/// Any points skinned to the body's bones (rest pose, fitted to the stock body) reshaped as the
+/// body is: moved by its own proportions, then its girths.
 fn reshape_points(t: &Template, girth: &[Girth], points: &[V3], skin: &[[(u16, f64); 4]]) -> Vec<V3> {
+    match &t.field {
+        Some(f) => {
+            let moved: Vec<V3> = points.iter().zip(skin).map(|(&p, sk)| add(p, f.displace(p, sk))).collect();
+            girth_points(t, girth, &moved, skin)
+        }
+        None => girth_points(t, girth, points, skin),
+    }
+}
+
+/// The template the build's body is made from: the stock one, or, with its own proportions
+/// changing the skin or skeleton, a copy changed by them (see [`shape`]).
+fn template_for(b: &Build) -> Result<Cow<'static, Template>, String> {
+    let t = template(b.body)?;
+    if b.body.family() != Family::Base || !b.shape.moves_skin() {
+        return Ok(Cow::Borrowed(t));
+    }
+    Ok(Cow::Owned(shape::apply(t, &b.shape)))
+}
+
+/// Points skinned to the body's bones with each bone's cross-section changed.
+fn girth_points(t: &Template, girth: &[Girth], points: &[V3], skin: &[[(u16, f64); 4]]) -> Vec<V3> {
     // per bone: origin, unit axis (bones run along their local +Y), and the side and forward
     // directions across it; None for bones lying sideways (collarbones, T-posed arms), which
     // change evenly
@@ -660,7 +698,8 @@ pub struct Rig {
 
 pub fn rig(b: &Build) -> Result<Rig, String> {
     let b = if b.body.family() != Family::Base { Build { body: Body::Male, shoulders: 1.0, hips: 1.0, ..b.clone() } } else { b.clone() };
-    let t = template(b.body)?;
+    let shaped_template = template_for(&b)?;
+    let t: &Template = &shaped_template;
     let from_pose = match &b.pose {
         Pose::Custom { from, .. } => Pose::Custom { from: from.clone(), turns: vec![], pelvis: None },
         p => p.clone(),
@@ -681,6 +720,90 @@ pub fn rig(b: &Build) -> Result<Rig, String> {
     })
 }
 
+/// The body's measurements (metres, at the character's size, in the rest T-pose), by the keys the
+/// settings use (see [`shape::KEYS`]; and "height", "head" for the head's size, "hands" for the
+/// hand's length, "shoulders" for the shoulders' span); and the model's own standing height in
+/// its units (what the height is made from). Diameters are the width straight across, side to
+/// side, as a tape can't measure but calipers can.
+pub fn measure(b: &Build) -> Result<(Vec<(&'static str, f64)>, f64), String> {
+    let shaped_template = template_for(b)?;
+    let t: &Template = &shaped_template;
+    let girth = girths(t, b);
+    let shaped = reshape(t, &girth);
+    let standing = skin(t, &shaped, &pose(t, b, &Pose::Standing { arms_down: 75.0 })?);
+    let (lo, hi) = span_y(&standing);
+    let natural = hi - lo;
+    let k = b.height / natural;
+    let world = pose(t, b, &Pose::Custom { from: None, turns: vec![], pelvis: None })?;
+    let rest = skin(t, &shaped, &world);
+    let j = |n: &str| t.names.iter().position(|x| x == n);
+    let at = |n: &str| j(n).map(|i| world[i].origin());
+    let dist = |a: &str, c: &str| -> f64 { match (at(a), at(c)) { (Some(p), Some(q)) => norm(sub(p, q)) * k, _ => 0.0 } };
+    let dom: Vec<usize> = t.skin.iter().map(shape::dominant).collect();
+    // what hangs mostly on these joints, within a band of heights
+    let on = |names: &[&str], y0: f64, y1: f64| -> Vec<V3> {
+        let js: Vec<usize> = names.iter().filter_map(|n| j(n)).collect();
+        rest.iter().zip(&dom).filter(|(p, d)| js.contains(d) && p[1] >= y0.min(y1) && p[1] <= y0.max(y1)).map(|(p, _)| *p).collect()
+    };
+    let extent = |pts: &[V3], axis: usize| -> f64 {
+        if pts.is_empty() { return 0.0; }
+        let (a, c) = pts.iter().fold((f64::MAX, f64::MIN), |(a, c), p| (a.min(p[axis]), c.max(p[axis])));
+        (c - a) * k
+    };
+    let y = |n: &str| at(n).map_or(0.0, |p| p[1]);
+    let band = 0.02;
+    let mut out: Vec<(&'static str, f64)> = vec![("height", b.height)];
+    // the head: its box, and the face's points moved as the body moves them
+    let head = on(&["Head"], f64::MIN, f64::MAX);
+    let (hl, hw) = (extent(&head, 2), extent(&head, 0));
+    out.extend([("head", (hl + hw) / 2.0), ("head_length", hl), ("head_width", hw)]);
+    if let (Some(f), Some(hj)) = (template(b.body).ok().and_then(shape::Face::of), j("Head")) {
+        let skin_head = [(hj as u16, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)];
+        let moved = |p: V3| t.field.as_ref().map_or(p, |fd| add(p, fd.displace(p, &skin_head)));
+        // (the head's own scale and width, as posing and girth give them)
+        let across = b.head * b.shape.head_width * k;
+        let (e0, e1) = (moved(f.eyes[0]), moved(f.eyes[1]));
+        let (c0, c1) = (moved(f.cheeks[0]), moved(f.cheeks[1]));
+        out.push(("eye_distance", (e0[0] - e1[0]).abs() * across));
+        out.push(("eye_height", ((e0[1] + e1[1]) / 2.0 - f.chin) * b.head * k));
+        out.push(("cheekbones", (c0[0] - c1[0]).abs() * across));
+        // the jaw, from the head as it is now
+        if !head.is_empty() {
+            let (y0, y1) = head.iter().fold((f64::MAX, f64::MIN), |(a, c), p| (a.min(p[1]), c.max(p[1])));
+            let (z0, z1) = head.iter().fold((f64::MAX, f64::MIN), |(a, c), p| (a.min(p[2]), c.max(p[2])));
+            let zc = (z0 + z1) / 2.0;
+            let jaw: Vec<V3> = head.iter().filter(|p| p[1] < y0 + 0.2 * (y1 - y0) && p[2] > zc).copied().collect();
+            out.push(("jaw_width", extent(&jaw, 0)));
+            out.push(("jaw_depth", jaw.iter().map(|p| p[2]).fold(zc, f64::max).max(zc) * k - zc * k));
+        }
+    }
+    out.push(("upper_arm", dist("upperarm_l", "lowerarm_l")));
+    out.push(("lower_arm", dist("lowerarm_l", "hand_l")));
+    out.push(("hands", dist("hand_l", "middle_04_leaf_l")));
+    out.push(("hand_width", dist("index_01_l", "pinky_01_l") * 1.45 * t.hand_width));
+    out.push(("torso", dist("spine_01", "neck_01")));
+    out.push(("shoulders", dist("upperarm_l", "upperarm_r")));
+    let neck_mid = (y("neck_01") + y("Head")) / 2.0;
+    out.push(("neck", extent(&on(&["neck_01"], neck_mid - band, neck_mid + band), 0)));
+    let chest_y = y("spine_03");
+    out.push(("chest", extent(&on(&["spine_03"], chest_y - band, chest_y + band), 0)));
+    let waist_y = (y("spine_01") + y("spine_02")) / 2.0;
+    out.push(("waist", extent(&on(&["spine_01", "spine_02"], waist_y - band, waist_y + band), 0)));
+    let leg = (y("thigh_l") - y("calf_l")).abs();
+    out.push(("hip", extent(&on(&["pelvis", "thigh_l", "thigh_r"], y("thigh_l") - 0.2 * leg, y("pelvis")), 0)));
+    let thigh_y = y("thigh_l") - leg / 3.0;
+    out.push(("thigh", extent(&on(&["thigh_l"], thigh_y - band, thigh_y + band), 0)));
+    let shin = (y("calf_l") - y("foot_l")).abs();
+    let calf_y = y("calf_l") - shin / 4.0;
+    out.push(("calf", extent(&on(&["calf_l"], calf_y - band, calf_y + band), 0)));
+    out.push(("upper_leg", dist("thigh_l", "calf_l")));
+    out.push(("lower_leg", dist("calf_l", "foot_l")));
+    let foot = on(&["foot_l", "ball_l", "ball_leaf_l"], f64::MIN, f64::MAX);
+    out.push(("foot_length", extent(&foot, 2)));
+    out.push(("foot_width", extent(&foot, 0)));
+    Ok((out, natural))
+}
+
 /// A standing pose written as a custom one: the rest pose with each upper arm turned down by
 /// `arms_down`, as [`Pose::Standing`] turns it (in the world, after the rest of the pose). Any other
 /// pose is given back as it is. The pose editor starts from this, so it opens on the pose the
@@ -690,7 +813,8 @@ pub fn standing_as_custom(b: &Build) -> Result<Pose, String> {
         return Ok(b.pose.clone());
     };
     let b = if b.body.family() != Family::Base { Build { body: Body::Male, shoulders: 1.0, hips: 1.0, ..b.clone() } } else { b.clone() };
-    let t = template(b.body)?;
+    let shaped_template = template_for(&b)?;
+    let t: &Template = &shaped_template;
     let rest = Pose::Custom { from: None, turns: vec![], pelvis: None };
     let local = locals(t, &b, &rest)?;
     let world = pose_of(t, &b, &rest)?;
@@ -901,7 +1025,8 @@ pub fn figure(b: &Build) -> Result<Figure, String> {
     if !(b.height > 0.0 && b.weight > 0.0) {
         return Err("height and weight must be more than 0".into());
     }
-    let t = template(b.body)?;
+    let shaped_template = template_for(&b)?;
+    let t: &Template = &shaped_template;
     let girth = girths(t, b);
     let shaped = reshape(t, &girth);
     // the scale: standing, the figure is the character's height
@@ -1172,6 +1297,150 @@ mod tests {
                 let far = f.positions.iter().zip(&frame.positions).map(|(a, b)| norm(sub(*a, *b))).fold(0.0, f64::max);
                 assert!(far < 1e-9, "{body:?} {name}: {far} m off");
             }
+        }
+    }
+
+    /// The body's own proportions (FigureBuilder): a stretched skeleton is still one skeleton
+    /// (posing its rest pose from the joints' own offsets gives the moved rest pose exactly).
+    #[test]
+    fn stretched_bones_keep_one_skeleton() {
+        let mut sh = Shape::default();
+        for (k, v) in [("upper_arm", 1.2), ("lower_arm", 0.85), ("torso", 1.1), ("upper_leg", 1.15), ("lower_leg", 0.9), ("foot_length", 1.2)] {
+            sh.set(k, v);
+        }
+        for body in [Body::Male, Body::Female, Body::Mannequin, Body::MannequinFemale] {
+            let b = Build { body, shape: sh.clone(), ..Build::default() };
+            let tc = template_for(&b).unwrap();
+            let t: &Template = &tc;
+            // the rest pose from the offsets (no proportions, no grip: the template's own locals)
+            let rest = Pose::Custom { from: None, turns: vec![], pelvis: None };
+            let plain = Build { body, shape: sh.clone(), ..Build::default() };
+            let world = pose_of(t, &plain, &rest).unwrap();
+            for (i, n) in t.names.iter().enumerate() {
+                if base_name(n) == "finger" {
+                    continue;
+                }
+                let far = norm(sub(world[i].origin(), t.rest[i].origin()));
+                assert!(far < 1e-6, "{body:?} {n}: {far} off");
+            }
+        }
+    }
+
+    /// The rest-pose body as `b` shapes it (before posing and scaling), and each vertex's joint.
+    fn rest_shaped(b: &Build) -> (Vec<V3>, Vec<String>) {
+        let tc = template_for(b).unwrap();
+        let t: &Template = &tc;
+        let v = reshape(t, &girths(t, b));
+        (v, t.skin.iter().map(|sk| base_name(&t.names[shape::dominant(sk)]).to_string()).collect())
+    }
+
+    /// Each of the body's own settings moves only its own part of the body.
+    #[test]
+    fn each_shape_setting_changes_only_its_part() {
+        let arms = ["upperarm", "lowerarm", "hand", "finger"];
+        let legs = ["thigh", "calf", "foot", "ball", "ball_leaf"];
+        let face = ["Head"];
+        let cases: Vec<(&str, f64, Vec<&str>)> = vec![
+            ("upper_arm", 1.2, [&legs[..], &face, &["neck_01", "pelvis"]].concat()),
+            ("lower_arm", 1.2, [&legs[..], &face, &["neck_01", "pelvis", "spine_01"]].concat()),
+            ("upper_leg", 1.2, [&arms[..], &face, &["neck_01", "spine_03"]].concat()),
+            ("lower_leg", 1.2, [&arms[..], &face, &["neck_01", "spine_03", "spine_02"]].concat()),
+            ("torso", 1.15, legs[1..].to_vec()),
+            ("foot_length", 1.2, [&arms[..], &face, &["thigh", "pelvis", "spine_01"]].concat()),
+            ("neck", 1.2, [&arms[..], &legs[..]].concat()),
+            ("chest", 1.2, [&legs[..], &face].concat()),
+            ("waist", 1.2, [&face[..], &["lowerarm", "hand", "calf", "foot"]].concat()),
+            ("hip", 1.2, [&face[..], &arms, &["calf", "foot"]].concat()),
+            ("thigh", 1.2, [&face[..], &arms, &["spine_02", "spine_03"]].concat()),
+            ("calf", 1.2, [&face[..], &arms, &["spine_01", "spine_02", "spine_03", "pelvis"]].concat()),
+            ("foot_width", 1.2, [&face[..], &arms, &["thigh", "pelvis"]].concat()),
+            ("head_length", 1.15, [&arms[..], &legs, &["spine_02", "spine_03"]].concat()),
+            ("head_width", 1.15, [&arms[..], &legs, &["spine_02", "spine_03"]].concat()),
+            ("eye_distance", 1.15, [&arms[..], &legs, &["spine_02", "spine_03"]].concat()),
+            ("eye_height", 1.1, [&arms[..], &legs, &["spine_02", "spine_03"]].concat()),
+            ("cheekbones", 1.15, [&arms[..], &legs, &["spine_02", "spine_03"]].concat()),
+            ("jaw_width", 1.15, [&arms[..], &legs, &["spine_02", "spine_03"]].concat()),
+            ("jaw_depth", 1.15, [&arms[..], &legs, &["spine_02", "spine_03"]].concat()),
+        ];
+        for body in [Body::Male, Body::Female] {
+            let (plain, _) = rest_shaped(&Build { body, ..Build::default() });
+            for (key, v, far) in &cases {
+                let mut sh = Shape::default();
+                assert!(sh.set(key, *v), "{key}");
+                let (moved, dom) = rest_shaped(&Build { body, shape: sh, ..Build::default() });
+                let mut changed = 0;
+                for i in 0..plain.len() {
+                    let d = norm(sub(moved[i], plain[i]));
+                    if d > 1e-3 {
+                        changed += 1;
+                        assert!(!far.contains(&dom[i].as_str()), "{body:?} {key}: a vertex on {} moved {d}", dom[i]);
+                    }
+                }
+                assert!(changed > 0, "{body:?} {key} changed nothing");
+            }
+            // the bust: the trunk only
+            let (moved, dom) = rest_shaped(&Build { body, shape: Shape { bust: Some(1.5), ..Shape::default() }, ..Build::default() });
+            let mut changed = 0;
+            for i in 0..plain.len() {
+                if norm(sub(moved[i], plain[i])) > 1e-3 {
+                    changed += 1;
+                    assert!(![&arms[..], &legs, &face].concat().contains(&dom[i].as_str()), "{body:?} bust moved {}", dom[i]);
+                }
+            }
+            assert!(changed > 0, "{body:?} bust changed nothing");
+        }
+    }
+
+    /// The measurements follow the settings: a length or girth set 20 % up measures about that,
+    /// the others stay, and the height holds whatever the legs do.
+    #[test]
+    fn measurements_follow_the_settings() {
+        for body in [Body::Male, Body::Female, Body::Mannequin, Body::MannequinFemale] {
+            let plain = Build { body, ..Build::default() };
+            let (base, _) = measure(&plain).unwrap();
+            let get = |m: &[(&str, f64)], k: &str| m.iter().find(|x| x.0 == k).map(|x| x.1).unwrap();
+            for key in ["upper_arm", "lower_arm", "upper_leg", "lower_leg", "chest", "waist", "thigh", "calf", "neck", "head_width", "head_length", "eye_distance"] {
+                let mut sh = Shape::default();
+                sh.set(key, 1.2);
+                let b = Build { body, shape: sh, ..Build::default() };
+                let (m, _) = measure(&b).unwrap();
+                // (longer legs at the same height make the rest smaller: legs against the arm)
+                let against = if ["upper_leg", "lower_leg"].contains(&key) { get(&m, "upper_arm") / get(&base, "upper_arm") } else { 1.0 };
+                let ratio = get(&m, key) / get(&base, key) / against;
+                // lengths exactly; girths partly (the widest points hang partly on the next
+                // bones), so FigureBuilder corrects a typed value by measuring again
+                let girth = ["chest", "waist", "thigh", "calf", "neck", "head_width", "head_length"].contains(&key);
+                let ok = if girth { ratio > 1.07 && ratio < 1.25 } else { (ratio - 1.2).abs() < 0.03 };
+                assert!(ok, "{body:?} {key}: measured x{ratio}");
+                assert!((get(&m, "height") - 1.75).abs() < 1e-9);
+                for other in ["upper_arm", "head_width"] {
+                    if other != key && !(key == "eye_distance" || key == "head_width" && other == "head_width") {
+                        let r = get(&m, other) / get(&base, other);
+                        if !["upper_leg", "lower_leg"].contains(&key) {
+                            assert!((r - 1.0).abs() < 0.02, "{body:?} {key} moved {other} x{r}");
+                        }
+                    }
+                }
+                // standing, it is still the character's height
+                let f = figure(&Build { pose: Pose::Standing { arms_down: 75.0 }, ..b.clone() }).unwrap();
+                let (lo, hi) = span_y(&f.positions);
+                assert!(((hi - lo) - 1.75).abs() < 0.02, "{body:?} {key}: {} m tall", hi - lo);
+            }
+        }
+    }
+
+    /// A body with its own proportions still wears and carries things (its skeleton intact).
+    #[test]
+    fn a_reshaped_body_still_dresses() {
+        let mut sh = Shape::default();
+        for (k, v) in [("upper_leg", 1.15), ("torso", 1.1), ("chest", 1.1), ("head_width", 1.1), ("eye_distance", 1.1)] {
+            sh.set(k, v);
+        }
+        sh.bust = Some(1.3);
+        let wear = vec![(Slot::Top, "g_shirt".to_string()), (Slot::Legs, "g_trousers".to_string()), (Slot::Hat, "g_hood".to_string()), (Slot::HandRight, "sword".to_string())];
+        for body in [Body::Male, Body::Female] {
+            let f = figure(&Build { body, shape: sh.clone(), wear: wear.clone(), pose: Pose::Animation { name: "Sword_Idle".into(), moment: 0.5 }, ..Build::default() }).unwrap();
+            assert!(f.parts.len() >= 3, "{body:?}: {} parts", f.parts.len());
         }
     }
 

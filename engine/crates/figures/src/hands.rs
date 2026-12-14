@@ -89,7 +89,7 @@ impl Frame {
     fn of(t: &Template, posed: &[Mat4], side: &str) -> Option<Frame> {
         let h = crate::hand(t, posed, side)?;
         let at = |n: &str| t.names.iter().position(|x| *x == format!("{n}_{side}")).map(|j| posed[j].origin());
-        let width = norm(sub(at("index_01")?, at("pinky_01")?)) * 1.45;
+        let width = norm(sub(at("index_01")?, at("pinky_01")?)) * 1.45 * t.hand_width;
         Some(Frame { o: h.wrist, x: h.across, y: h.fingers, z: h.palm, len: h.length, width })
     }
 }

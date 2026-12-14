@@ -5,7 +5,8 @@
 //!
 //! Keys: body, height (cm), weight, muscle (%), pose (name[@percent] or stand/a_pose/t_pose),
 //! head (an item id, or a mesh file of a scan: .stl), any slot id (top, coat, legs, feet, hat,
-//! hair, beard, back, belt, hip_left, hip_right, hand_left, hand_right), size=WxH.
+//! hair, beard, back, belt, hip_left, hip_right, hand_left, hand_right), size=WxH; shape.KEY (%,
+//! see figures::shape::KEYS), bust (%).
 
 use figures::math::V3;
 use figures::{Body, Build, HeadSwap, Pose, Slot};
@@ -28,6 +29,8 @@ fn main() {
         let (k, v) = a.split_once('=').expect("key=value");
         match k {
             "body" => b.body = Body::from_id(v).expect("body"),
+            "bust" => b.shape.bust = Some(v.parse::<f64>().unwrap() / 100.0),
+            k if k.starts_with("shape.") => assert!(b.shape.set(&k[6..], v.parse::<f64>().unwrap() / 100.0), "no shape setting {k}"),
             "height" => b.height = v.parse::<f64>().unwrap() / 100.0,
             "weight" => b.weight = v.parse().unwrap(),
             "muscle" => b.muscle = v.parse::<f64>().unwrap() / 100.0,
