@@ -15,13 +15,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 sidecar = { path = "../sidecar" }
+apphost = { path = "../apphost" }
 tauri = { version = "2", features = ["devtools"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["sync"] }
-png = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Console"] }

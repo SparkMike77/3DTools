@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "3DTools FigureBuilder",
+  "identifier": "com.sparkmike77.3dtools.figurebuilder",
+  "build": {
+    "frontendDist": "../../../editor/renderer"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "publisher": "SparkMike77",
+    "copyright": "Copyright (c) 2026 SparkMike77. MIT licence.",
+    "license": "MIT",
+    "licenseFile": "../../../LICENSE",
+    "shortDescription": "Custom humanoid bodies for miniatures and fitting",
+    "longDescription": "Build a humanoid body from sliders (height, head, face, arms, torso, legs), with a scanned head in place of its own if you like, and export it at a miniature scale or full size. Bodies keep their skeleton for 3DTools.",
+    "fileAssociations": [
+      {
+        "ext": [
+          "figure"
+        ],
+        "name": "FigureBuilder figure",
+        "description": "3DTools FigureBuilder figure",
+        "role": "Editor"
+      }
+    ],
+    "resources": {
+      "../../../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

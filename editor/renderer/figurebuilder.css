@@ -1,0 +1,2 @@
+/* 3DTools FigureBuilder: the 3DTools look (style.css) with the slider panel on the left. */
+body.figurebuilder #panel { border-left: none; border-right: 1px solid var(--border); width: 320px; }

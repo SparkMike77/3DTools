@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost">
+  <title>3DTools FigureBuilder</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="figurebuilder.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.js",
+                   "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body class="figurebuilder">
+  <header id="toolbar">
+    <div class="group">
+      <div class="menu-wrap">
+        <button data-action="open-menu" class="icon-btn" title="Open: start a new figure, or open a saved one"><svg viewBox="0 0 16 16"><path d="M3 0.8v4.4M1.1 1.9l3.8 2.2M1.1 4.1l3.8-2.2"/><path d="M4.5 13.5V5.8a.8.8 0 0 1 .8-.8h2.6l1.3 1.3h4.4a.8.8 0 0 1 .8.8V8.2"/><path d="M4.5 13.5 6 9a.8.8 0 0 1 .76-.55H14.9a.5.5 0 0 1 .47.66l-1.4 4a.8.8 0 0 1-.76.54H5.3a.8.8 0 0 1-.8-.8"/></svg><span class="caret">▾</span></button>
+        <div class="menu" id="open-menu" hidden>
+          <button data-action="new-figure" title="Start a new figure (asks first if there are unsaved changes)">New Figure<kbd>Ctrl+N</kbd></button>
+          <button data-action="open-figure" title="Open a saved figure (.figure); it replaces the one open now">Open Figure…<kbd>Ctrl+O</kbd></button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button data-action="save-menu" class="icon-btn" title="Save the figure, or export it at a miniature scale or full size"><svg viewBox="0 0 16 16"><path d="M2 2.5A.5.5 0 0 1 2.5 2h9.3L14 4.2v9.3a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5z"/><path d="M5 2v3.5h5.5V2"/><path d="M8.5 3v1.5"/><rect x="4.5" y="8.5" width="7" height="5.5"/></svg><span class="caret">▾</span></button>
+        <div class="menu" id="save-menu" hidden>
+          <button data-action="save" disabled title="Save the figure (.figure)">Save<kbd>Ctrl+S</kbd></button>
+          <button data-action="save-as" disabled title="Save the figure under a new name">Save As…<kbd>Ctrl+Shift+S</kbd></button>
+          <div class="menu-group">Export at</div>
+          <button data-export="28" disabled>28 mm</button>
+          <button data-export="32" disabled>32 mm</button>
+          <button data-export="35" disabled>35 mm</button>
+          <button data-export="54" disabled>54 mm</button>
+          <button data-export="75" disabled>75 mm</button>
+          <button data-export="ratio" disabled>1 : N…</button>
+          <button data-export="full" disabled title="Export at the body's real size (1:1, in mm)">Full Size</button>
+        </div>
+      </div>
+    </div>
+    <div class="group">
+      <button data-action="pose" class="icon-btn" disabled title="Pose: open the pose editor (handles for the hands, feet, head and hips)"><svg viewBox="0 0 16 16"><circle cx="8" cy="2.8" r="1.8"/><path d="M8 4.6v5.4M4 6.6 8 5.8l4 .8M8 10l-2.6 4.8M8 10l2.6 4.8"/></svg></button>
+    </div>
+    <div class="group segmented" id="units" title="Show lengths in centimetres or inches (figures are always saved in metric)">
+      <button data-units="cm" class="on">cm</button>
+      <button data-units="in">in</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="version" id="version"></div>
+  </header>
+
+  <main>
+    <aside id="panel" class="fb-sliders">
+      <section>
+        <h2>Body</h2>
+        <p class="muted small" id="fb-empty">The body and its sliders arrive in the next build step.</p>
+      </section>
+    </aside>
+    <div id="viewport"></div>
+  </main>
+
+  <footer id="status">
+    <span id="status-text">Starting the engine…</span>
+    <span id="busy" hidden>
+      <span id="busy-label"></span>
+      <progress id="busy-progress" max="1"></progress>
+      <button id="cancel-btn" title="Stop this operation">Cancel</button>
+    </span>
+    <span id="toast" hidden></span>
+  </footer>
+
+  <script type="module" src="host.js"></script>
+  <script type="module" src="figurebuilder.js"></script>
+</body>
+</html>
