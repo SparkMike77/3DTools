@@ -36,6 +36,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "make" => make(e, &mut a),
         "figure_rig" => figure_rig(&mut a),
         "figure_preview" => figure_preview(&mut a),
+        "figure_fit" => figure_fit(&mut a),
         "offset2d" => offset2d(&mut a),
         "texture" => texture(e, &mut a, progress),
         "texture_region" => texture_region(e, &mut a),
@@ -630,6 +631,20 @@ fn figure_rig(a: &mut Args) -> Res {
         "tris": b64(r.triangles.iter().flatten().flat_map(|i| i.to_le_bytes()).collect()),
         "skin_joints": b64(r.skin.iter().flatten().flat_map(|(j, _)| j.to_le_bytes()).collect()),
         "skin_weights": f32s(r.skin.iter().flatten().map(|(_, w)| *w).collect()),
+    }))
+}
+
+fn figure_fit(a: &mut Args) -> Res {
+    // a figure's settings fitted to a person's measurements ("want": tape key -> metres)
+    let values = params(a)?;
+    let want: Vec<(String, f64)> = match a.take("want") {
+        Some(Value::Object(m)) => m.into_iter().filter_map(|(k, v)| v.as_f64().map(|x| (k, x))).collect(),
+        _ => return Err("want must be an object of measurements".into()),
+    };
+    let (out, report) = makers::figure_fit(&values, &want)?;
+    Ok(json!({
+        "params": out,
+        "report": report.into_iter().map(|(k, w, g, ok, why)| json!({"key": k, "want": w, "got": g, "reached": ok, "why": why})).collect::<Vec<_>>(),
     }))
 }
 

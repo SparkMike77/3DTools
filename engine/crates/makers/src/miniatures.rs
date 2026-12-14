@@ -713,6 +713,29 @@ pub fn rig(values: &serde_json::Map<String, serde_json::Value>) -> Result<(figur
     Ok((figures::rig(&build)?, from, standing))
 }
 
+/// The settings changed so the body gives a person's measurements (`want`: the tape's keys,
+/// metres; see figures::fit), and how each came out: (key, wanted, got, reached, why not).
+#[allow(clippy::type_complexity)]
+pub fn fit(values: &serde_json::Map<String, serde_json::Value>, want: &[(String, f64)])
+           -> Result<(serde_json::Map<String, serde_json::Value>, Vec<(String, f64, f64, bool, Option<String>)>), String> {
+    let kw = crate::coerce("figure", values)?;
+    let v = Values(kw.clone());
+    let build = build_of(&v)?;
+    let mut ranges: Vec<(&'static str, f64, f64)> = vec![("head", 0.8, 1.5), ("shoulders", 0.8, 1.25)];
+    ranges.extend(PROPORTIONS.iter().map(|&(k, _, lo, hi, _)| (k, lo / 100.0, hi / 100.0)));
+    let (b, report) = figures::fit(&build, want, &figures::FitLimits { ranges })?;
+    let mut out = values.clone();
+    out.insert("height".into(), json!(b.height * 100.0));
+    out.insert("head".into(), json!(b.head * 100.0));
+    out.insert("shoulders".into(), json!(b.shoulders * 100.0));
+    for &(k, ..) in PROPORTIONS {
+        if let Some(f) = b.shape.get(k) {
+            out.insert(k.into(), json!(f * 100.0));
+        }
+    }
+    Ok((out, report.into_iter().map(|r| (r.key, r.want, r.got, r.reached, r.why)).collect()))
+}
+
 /// The bare figure the settings describe, as it is posed, in millimetres (Z up, facing -Y, its
 /// feet at Z 0), before it is made into a printable solid: quick (tens of milliseconds), for a
 /// live view while settings change (3DTools FigureBuilder). Nothing it wears is included.

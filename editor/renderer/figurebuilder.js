@@ -202,6 +202,7 @@ function startFigure(body, params = null, file = null, scan = null) {
 
 function chooseBody() {
   closePoseEditor();
+  if ($('#fb-fit')) $('#fb-fit').hidden = true;
   fig = null;
   if (shownMesh) { vp.parts.remove(shownMesh); shownMesh.geometry.dispose(); shownMesh = null; vp.dirty = true; }
   $('#fb-choose').hidden = false;
@@ -387,6 +388,12 @@ function showSliders() {
       box.checked = heightFollows;
       box.addEventListener('change', () => { heightFollows = box.checked; });
       sec.append(lock);
+      const fitBtn = document.createElement('button');
+      fitBtn.className = 'fb-fit-open';
+      fitBtn.textContent = 'Fit to a person\'s measurements…';
+      fitBtn.title = 'Type a person\'s measurements and the sliders are set to match';
+      fitBtn.addEventListener('click', openFit);
+      sec.append(fitBtn);
     }
     holder.append(sec);
   }
@@ -632,6 +639,78 @@ function show(data) {
   $('#status-text').textContent = `${BODIES[fig.params.body]}: ${tall} tall as built`;
 }
 
+// --- fitted to a person -----------------------------------------------------------------------
+
+/** The measurements a person can be fitted by (the tape's keys), in the order they're asked. */
+const FIT = ['height', 'head', 'neck', 'chest', 'waist', 'hip', 'thigh', 'calf', 'inseam', 'arm', 'shoulders'];
+
+function fitLabel(key) {
+  return tape.find((r) => r.key === key)?.label ?? ({ height: 'Height' })[key] ?? key;
+}
+
+/** The dialog: a box per measurement (blank: left as it is), Fit, and how each came out. */
+function openFit() {
+  if (!fig) return;
+  let box = $('#fb-fit');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'fb-fit';
+    box.className = 'dialog';
+    $('#viewport').append(box);
+  }
+  box.hidden = false;
+  const want = fig.person || {};
+  const [f, unit] = CONVERT.length[units];
+  const scanned = fig.params.head_swap === 'scan' && fig.scan;
+  const rows = FIT.filter((k) => !(k === 'head' && scanned)).map((k) => {
+    const now = k === 'height' ? fig.params.height / 100 : tape.find((r) => r.key === k)?.m;
+    const v = want[k] != null ? tidy(want[k] * 100 * f, 0.1) : '';
+    return `<label class="fb-fit-row"><span>${fitLabel(k)}</span><input type="number" step="any" min="0" data-fit="${k}" value="${v}" placeholder="${now != null ? tidy(now * 100 * f, 0.1) : ''}"></label>`;
+  }).join('');
+  box.innerHTML = `<div class="dialog-head"><h2>Fit to a person</h2><button class="fb-fit-close" title="Close">✕</button></div>
+    <p class="muted small">Type the person's measurements (${unit}), taken with a tape as a tailor would; leave blank what you don't have. The sliders are set to match, as near as their ranges allow.</p>
+    <div class="fb-fit-rows">${rows}</div>
+    <div class="row fb-fit-buttons"><button class="primary fb-fit-go">Fit</button><button class="fb-fit-clear">Clear</button></div>
+    <div class="fb-fit-report"></div>`;
+  box.querySelector('.fb-fit-close').addEventListener('click', () => { box.hidden = true; });
+  box.querySelector('.fb-fit-clear').addEventListener('click', () => { for (const i of box.querySelectorAll('[data-fit]')) i.value = ''; });
+  box.querySelector('.fb-fit-go').addEventListener('click', () => fitToPerson());
+  for (const i of box.querySelectorAll('input')) i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') fitToPerson(); });
+}
+
+/** Fit the figure to the measurements in the dialog, and say how each came out. */
+async function fitToPerson(wantIn = null) {
+  const box = $('#fb-fit');
+  const [f, unit] = CONVERT.length[units];
+  const want = wantIn || {};
+  if (!wantIn) {
+    for (const i of box.querySelectorAll('[data-fit]')) {
+      const v = parseFloat(i.value);
+      if (v > 0) want[i.dataset.fit] = v / f / 100;
+    }
+  }
+  if (!Object.keys(want).length) { toast('Type at least one measurement', { error: true }); return null; }
+  try {
+    await settled();
+    const r = await engine.run('Fitting the body to the measurements', 'figure_fit', { params: makerParams(), want });
+    for (const k of ['height', 'head', 'shoulders', ...schema.keys()]) {
+      if (k in r.params && schema.get(k)?.kind === 'number' && typeof r.params[k] === 'number') fig.params[k] = r.params[k];
+    }
+    fig.person = want;
+    setChanged();
+    showSliders();
+    rebuild();
+    await settled();
+    const show = (m) => (units === 'in' ? `${tidy(m / 0.0254, 0.1)} in` : `${tidy(m * 100, 0.1)} cm`);
+    if (box) {
+      box.querySelector('.fb-fit-report').innerHTML = r.report.map((x) => `<p class="small ${x.reached ? '' : 'fb-fit-miss'}">${x.reached ? '✓' : '✗'} ${fitLabel(x.key)}: ${show(x.got)}${x.reached ? '' : ` (wanted ${show(x.want)}: ${x.why})`}</p>`).join('');
+    }
+    const missed = r.report.filter((x) => !x.reached).length;
+    toast(missed ? `Fitted; ${missed} measurement${missed === 1 ? '' : 's'} out of reach` : 'Fitted to every measurement');
+    return r.report;
+  } catch (err) { fail(err); return null; }
+}
+
 // --- the measurement sheet ----------------------------------------------------------------------
 
 /** A tailor's measurements of the body as last built: [{ key, label, m }]. */
@@ -723,6 +802,8 @@ function figureText() {
   const out = { format: FORMAT, version: VERSION, maker: MAKER, params: fig.params };
   // the scan inside the file, so it opens anywhere (the maker's file path is this computer's)
   if (fig.params.head_swap === 'scan' && fig.scan) out.scan = { name: fig.scan.name, obj: fig.scan.obj };
+  // the person's measurements it was fitted to (metres)
+  if (fig.person) out.person = fig.person;
   return JSON.stringify(out, null, 2);
 }
 
@@ -757,7 +838,7 @@ async function readFigure(file) {
     if (typeof data.scan?.obj !== 'string') throw new Error(`${file} has a head scan setting but no scan in it`);
     data.params.head_file = await scanFile(data.scan.obj);
   }
-  return { params: data.params, scan: data.scan || null };
+  return { params: data.params, scan: data.scan || null, person: data.person || null };
 }
 
 async function openFigure(file = null) {
@@ -765,8 +846,9 @@ async function openFigure(file = null) {
   file ||= await host.figureOpenDialog();
   if (!file) return;
   try {
-    const { params, scan } = await readFigure(file);
+    const { params, scan, person } = await readFigure(file);
     startFigure(params.body, params, file, scan);
+    if (person) fig.person = person;
     toast(`Opened ${figureName()}`);
   } catch (err) { fail(err); }
 }
@@ -852,5 +934,5 @@ refreshTitle();
 window.figurebuilder = {
   vp, engine, get fig() { return fig; }, get units() { return units; }, get mesh() { return shownMesh; },
   setUnits, startFigure, newFigure, openFigure, readFigure, saveFigure, figureText, exportFigure, rebuild,
-  poseFigure, poseEditorProbe, makerParams, get building() { return building; }, get measures() { return measures; }, settled, reach, GROUPS, useScan, cleanScan, dropScan, objMesh, get tape() { return tapeRows(); }, sheetText, saveSheet,
+  poseFigure, poseEditorProbe, makerParams, get building() { return building; }, get measures() { return measures; }, settled, reach, GROUPS, useScan, cleanScan, dropScan, objMesh, get tape() { return tapeRows(); }, sheetText, saveSheet, openFit, fitToPerson,
 };

@@ -826,6 +826,117 @@ pub fn tape(b: &Build) -> Result<Vec<tape::Entry>, String> {
     Ok(tape::measure(&rest, &t.triangles, &at, &head, k, b.height))
 }
 
+/// What [`fit`] can set, and how far: the least and most of each setting (as on the makers'
+/// sliders). Keys are the tape's ([`tape`]).
+pub struct FitLimits {
+    /// (setting, least, most): "head", "shoulders" (the build's shares), or a [`Shape`] key.
+    pub ranges: Vec<(&'static str, f64, f64)>,
+}
+
+/// How a fit came out for one measurement: its key, what was wanted, what the body measures
+/// now (metres), and whether that is close enough (within half a percent).
+#[derive(Clone, Debug)]
+pub struct Fitted {
+    pub key: String,
+    pub want: f64,
+    pub got: f64,
+    pub reached: bool,
+    /// Why not, when it isn't: a setting at the end of its range, or no setting for it.
+    pub why: Option<String>,
+}
+
+/// The settings each tape measurement is reached by.
+fn fit_settings(key: &str) -> &'static [&'static str] {
+    match key {
+        "head" => &["head"],
+        "neck" => &["neck"],
+        "chest" => &["chest"],
+        "waist" => &["waist"],
+        "hip" => &["hip"],
+        "thigh" => &["thigh"],
+        "calf" => &["calf"],
+        "inseam" => &["upper_leg", "lower_leg"],
+        "arm" => &["upper_arm", "lower_arm"],
+        "shoulders" => &["shoulders"],
+        _ => &[],
+    }
+}
+
+fn fit_get(b: &Build, k: &str) -> f64 {
+    match k {
+        "head" => b.head,
+        "shoulders" => b.shoulders,
+        _ => b.shape.get(k).unwrap_or(1.0),
+    }
+}
+
+fn fit_set(b: &mut Build, k: &str, v: f64) {
+    match k {
+        "head" => b.head = v,
+        "shoulders" => b.shoulders = v,
+        _ => {
+            b.shape.set(k, v);
+        }
+    }
+}
+
+/// The body `b` with its settings changed to give a person's measurements (`want`: tape keys and
+/// metres; the height, if given, is taken as it is): each setting scaled by how far its
+/// measurement is off, measured again, over a few rounds (the settings pull on each other's
+/// measurements a little). Settings stay within `limits`; what couldn't be reached is said.
+pub fn fit(b: &Build, want: &[(String, f64)], limits: &FitLimits) -> Result<(Build, Vec<Fitted>), String> {
+    let mut b = b.clone();
+    if let Some((_, h)) = want.iter().find(|(k, _)| k == "height") {
+        b.height = *h;
+    }
+    let range = |k: &str| limits.ranges.iter().find(|r| r.0 == k).map_or((0.5, 2.0), |r| (r.1, r.2));
+    let get = |m: &[tape::Entry], k: &str| m.iter().find(|e| e.0 == k).map(|e| e.2);
+    let mut m = tape(&b)?;
+    for _ in 0..12 {
+        let mut moved = false;
+        for (key, w) in want {
+            if key == "height" || *w <= 0.0 {
+                continue;
+            }
+            let Some(now) = get(&m, key) else { continue };
+            if now <= 0.0 || (now - w).abs() / w < 0.002 {
+                continue;
+            }
+            for s in fit_settings(key) {
+                let (lo, hi) = range(s);
+                let was = fit_get(&b, s);
+                let v = (was * w / now).clamp(lo, hi);
+                if (v - was).abs() > 1e-9 {
+                    fit_set(&mut b, s, v);
+                    moved = true;
+                }
+            }
+        }
+        if !moved {
+            break;
+        }
+        m = tape(&b)?;
+    }
+    let report = want.iter().map(|(key, w)| {
+        let got = get(&m, key).unwrap_or(0.0);
+        let reached = *w > 0.0 && (got - w).abs() / w < 0.005;
+        let why = if reached {
+            None
+        } else if key != "height" && fit_settings(key).is_empty() {
+            Some("no setting changes it".to_string())
+        } else {
+            let ends: Vec<&str> = fit_settings(key).iter().copied().filter(|s| {
+                let (lo, hi) = range(s);
+                let v = fit_get(&b, s);
+                (v - lo).abs() < 1e-9 || (v - hi).abs() < 1e-9
+            }).collect();
+            Some(if ends.is_empty() { "the other measurements pull it away".to_string() } else { format!("{} at the end of its range", ends.join(" and ")) })
+        };
+        Fitted { key: key.clone(), want: *w, got, reached, why }
+    }).collect();
+    Ok((b, report))
+}
+
 /// A standing pose written as a custom one: the rest pose with each upper arm turned down by
 /// `arms_down`, as [`Pose::Standing`] turns it (in the world, after the rest of the pose). Any other
 /// pose is given back as it is. The pose editor starts from this, so it opens on the pose the
@@ -1407,6 +1518,30 @@ mod tests {
                                 ("thigh", 0.45, 0.7), ("calf", 0.3, 0.45), ("upper_arm", 0.24, 0.4), ("inseam", 0.7, 0.9), ("arm", 0.45, 0.65)] {
                 assert!(get(k) > lo && get(k) < hi, "{body:?} {k}: {} m", get(k));
             }
+        }
+    }
+
+    /// Fitted to another body's measurements, a body reaches them (to half a percent); a
+    /// measurement out of reach is said, with why.
+    #[test]
+    fn fit_reaches_a_persons_measurements() {
+        let limits = FitLimits { ranges: vec![("head", 0.8, 1.5), ("shoulders", 0.8, 1.25), ("neck", 0.75, 1.4), ("chest", 0.75, 1.4), ("waist", 0.7, 1.5),
+            ("hip", 0.75, 1.4), ("thigh", 0.7, 1.5), ("calf", 0.7, 1.5), ("upper_leg", 0.8, 1.25), ("lower_leg", 0.8, 1.25), ("upper_arm", 0.8, 1.25), ("lower_arm", 0.8, 1.25)] };
+        for body in [Body::Male, Body::Female] {
+            // the person: another build of the same body
+            let mut sh = Shape::default();
+            for (k, v) in [("chest", 1.1), ("waist", 0.9), ("hip", 1.05), ("thigh", 0.95), ("calf", 1.08), ("neck", 1.05), ("upper_leg", 1.06), ("lower_leg", 1.04), ("upper_arm", 0.95), ("lower_arm", 1.03)] {
+                sh.set(k, v);
+            }
+            let person = Build { body, height: 1.68, head: 1.05, shoulders: 1.06, shape: sh, ..Build::default() };
+            let want: Vec<(String, f64)> = tape(&person).unwrap().iter().filter(|e| e.0 != "upper_arm").map(|e| (e.0.to_string(), e.2)).collect();
+            let (_, report) = fit(&Build { body, ..Build::default() }, &want, &limits).unwrap();
+            for r in &report {
+                assert!(r.reached, "{body:?} {}: wanted {}, got {} ({:?})", r.key, r.want, r.got, r.why);
+            }
+            // out of reach: a waist three metres round
+            let (_, report) = fit(&Build { body, ..Build::default() }, &[("waist".to_string(), 3.0)], &limits).unwrap();
+            assert!(!report[0].reached && report[0].why.as_deref().is_some_and(|w| w.contains("waist")), "{:?}", report[0]);
         }
     }
 

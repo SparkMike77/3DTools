@@ -21,3 +21,10 @@ body.figurebuilder #pose-dialog { left: 10px; max-width: calc(100% - 20px); }
 #fb-tape table { width: 100%; border-collapse: collapse; margin: 6px 0 8px; }
 #fb-tape td { padding: 3px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
 #fb-tape td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+body.figurebuilder #fb-fit { left: 10px; width: 300px; max-height: calc(100% - 20px); overflow-y: auto; }
+#fb-fit[hidden] { display: none; }
+.fb-fit-row { display: grid; grid-template-columns: 1fr 80px; gap: 6px; align-items: center; margin: 3px 0; font-size: 12px; }
+.fb-fit-buttons { display: flex; gap: 6px; margin: 8px 0; }
+.fb-fit-report p { margin: 2px 0; }
+.fb-fit-report .fb-fit-miss { color: var(--warn, #e0a040); }
+.fb-fit-open { width: 100%; margin-top: 8px; }

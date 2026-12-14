@@ -333,6 +333,12 @@ pub fn coerce(id: &str, values: &Map<String, Value>) -> Result<Map<String, Value
 /// The meshes maker `id` makes from `values` (coerced first), and the settings it used.
 /// The rig of a figure with these settings, for the editor's pose editor.
 /// The bare figure for a live view, before it is made solid (see [`miniatures::preview`]).
+/// The figure's settings fitted to a person's measurements (see [`miniatures::fit`]).
+#[allow(clippy::type_complexity)]
+pub fn figure_fit(values: &Map<String, Value>, want: &[(String, f64)]) -> Result<(Map<String, Value>, Vec<(String, f64, f64, bool, Option<String>)>), String> {
+    miniatures::fit(values, want)
+}
+
 #[allow(clippy::type_complexity)]
 pub fn figure_preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, Vec<(&'static str, f64)>, Vec<figures::tape::Entry>), String> {
     miniatures::preview(values)
