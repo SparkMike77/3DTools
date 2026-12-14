@@ -332,7 +332,12 @@ pub fn coerce(id: &str, values: &Map<String, Value>) -> Result<Map<String, Value
 
 /// The meshes maker `id` makes from `values` (coerced first), and the settings it used.
 /// The rig of a figure with these settings, for the editor's pose editor.
-pub fn figure_rig(values: &Map<String, Value>) -> Result<(figures::Rig, Option<(String, f64)>), String> {
+/// The bare figure for a live view, before it is made solid (see [`miniatures::preview`]).
+pub fn figure_preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>), String> {
+    miniatures::preview(values)
+}
+
+pub fn figure_rig(values: &Map<String, Value>) -> Result<(figures::Rig, Option<(String, f64)>, Option<String>), String> {
     miniatures::rig(values)
 }
 

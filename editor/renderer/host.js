@@ -180,6 +180,9 @@ window.host = {
   /** Pose files (the pose editor): a save dialog, and where "My poses" is kept. */
   poseSaveDialog: (name) => invoke('pose_save_dialog', { name }),
   posesPath: () => invoke('poses_path'),
+  // 3DTools FigureBuilder only (its own program has these commands)
+  figureSaveDialog: (name) => invoke('figure_save_dialog', { name }),
+  figureOpenDialog: () => invoke('figure_open_dialog'),
   /** A text file's contents, or null when it isn't there or can't be read. */
   readText: async (file) => { try { return new TextDecoder().decode(await invoke('project_read', { path: file })); } catch { return null; } },
   /** Write a text file (whole, or not at all). */

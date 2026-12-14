@@ -681,6 +681,33 @@ pub fn rig(b: &Build) -> Result<Rig, String> {
     })
 }
 
+/// A standing pose written as a custom one: the rest pose with each upper arm turned down by
+/// `arms_down`, as [`Pose::Standing`] turns it (in the world, after the rest of the pose). Any other
+/// pose is given back as it is. The pose editor starts from this, so it opens on the pose the
+/// figure is in (an A-pose, say) rather than an animation's.
+pub fn standing_as_custom(b: &Build) -> Result<Pose, String> {
+    let Pose::Standing { arms_down } = b.pose else {
+        return Ok(b.pose.clone());
+    };
+    let b = if b.body.family() != Family::Base { Build { body: Body::Male, shoulders: 1.0, hips: 1.0, ..b.clone() } } else { b.clone() };
+    let t = template(b.body)?;
+    let rest = Pose::Custom { from: None, turns: vec![], pelvis: None };
+    let local = locals(t, &b, &rest)?;
+    let world = pose_of(t, &b, &rest)?;
+    let mut turns = Vec::new();
+    for (side, sign) in [("l", 1.0), ("r", -1.0)] {
+        let name = format!("upperarm_{side}");
+        let Some(j) = t.names.iter().position(|n| *n == name) else { continue };
+        // the world's turn about +Z, seen from the joint's parent: the same angle about that axis
+        let above = t.parent[j].map_or(t.base[j], |p| world[p]).inverse();
+        let axis = unit(sub(above.point([0.0, 0.0, 1.0]), above.point([0.0, 0.0, 0.0])));
+        let half = -sign * arms_down.to_radians() / 2.0;
+        let turn = [axis[0] * half.sin(), axis[1] * half.sin(), axis[2] * half.sin(), half.cos()];
+        turns.push((name, quat_mul(turn, local[j].1)));
+    }
+    Ok(Pose::Custom { from: None, turns, pelvis: None })
+}
+
 /// Joint `j` and every joint below it.
 fn subtree(t: &Template, j: usize) -> Vec<usize> {
     let mut out = vec![j];
@@ -1144,6 +1171,24 @@ mod tests {
                 assert_eq!(f.positions.len(), frame.positions.len(), "{body:?} {name}");
                 let far = f.positions.iter().zip(&frame.positions).map(|(a, b)| norm(sub(*a, *b))).fold(0.0, f64::max);
                 assert!(far < 1e-9, "{body:?} {name}: {far} m off");
+            }
+        }
+    }
+
+    /// A standing pose written as a custom one builds the same body, on every body and with the
+    /// arms at any angle (the pose editor opens on it).
+    #[test]
+    fn standing_written_as_custom_is_the_same_pose() {
+        for body in [Body::Male, Body::Female, Body::Mannequin, Body::MannequinFemale] {
+            for arms_down in [0.0, 45.0, 75.0] {
+                let b = Build { body, pose: Pose::Standing { arms_down }, shoulders: 1.1, hands: 1.2, ..Build::default() };
+                let custom = standing_as_custom(&b).unwrap();
+                assert!(matches!(custom, Pose::Custom { .. }));
+                let a = figure(&b).unwrap();
+                let c = figure(&Build { pose: custom, ..b.clone() }).unwrap();
+                assert_eq!(a.positions.len(), c.positions.len());
+                let far = a.positions.iter().zip(&c.positions).map(|(p, q)| norm(sub(*p, *q))).fold(0.0, f64::max);
+                assert!(far < 1e-6, "{body:?} at {arms_down}°: {far} m off");
             }
         }
     }

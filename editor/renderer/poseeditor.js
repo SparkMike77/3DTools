@@ -43,6 +43,9 @@ function readRig(r) {
     local: tr(r.local),
     from: tr(r.from_local),
     fromMoment: r.from,
+    // a standing figure's own pose (what Reset goes back to; otherwise the pose it starts from)
+    standing: r.standing || null,
+    start: r.standing ? tr(r.local) : null,
     pelvisScale: r.pelvis_scale,
     positions: new Float32Array(b64(r.positions)),
     tris: new Uint32Array(b64(r.tris)),
@@ -236,7 +239,7 @@ function build() {
       <button class="pe-flip" title="The whole pose, left and right swapped">Mirror</button>
       <button class="pe-l2r" title="The left arm and leg's pose copied, mirrored, onto the right">Left → right</button>
       <button class="pe-r2l" title="The right arm and leg's pose copied, mirrored, onto the left">Right → left</button>
-      <button class="pe-reset" title="Back to the animation moment the pose starts from">Reset</button>
+      <button class="pe-reset" title="Back to the pose it opened on: a standing figure's own pose, or the animation moment the pose starts from">Reset</button>
     </div>
     <div class="pe-row">
       <input class="pe-name" type="text" placeholder="Pose name" spellcheck="false">
@@ -249,7 +252,8 @@ function build() {
       <button class="pe-export" title="Save this pose as a .pose.json file, to share">Export…</button>
       <span class="pe-status"></span>
     </div>`;
-  document.getElementById('gen-dialog').parentElement.append(box);
+  // beside the maker's settings in 3DTools; over the view in FigureBuilder
+  (document.getElementById('gen-dialog')?.parentElement ?? document.getElementById('viewport')).append(box);
   const $ = (s) => box.querySelector(s);
   const canvas = $('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -274,7 +278,8 @@ function build() {
   $('.pe-l2r').addEventListener('click', () => edit(() => mirror('l2r')));
   $('.pe-r2l').addEventListener('click', () => edit(() => mirror('r2l')));
   $('.pe-reset').addEventListener('click', () => edit(() => {
-    st.rig.local.forEach((l, j) => { l.q.copy(st.rig.from[j].q); l.t.copy(st.rig.from[j].t); });
+    const back = st.rig.start || st.rig.from;
+    st.rig.local.forEach((l, j) => { l.q.copy(back[j].q); l.t.copy(back[j].t); });
     fk(st.rig);
   }));
   $('.pe-save').addEventListener('click', saveToLibrary);
@@ -590,7 +595,8 @@ async function load(keepCamera = false) {
   st.size = Math.max(0.1, hi - lo);
   setScene();
   const from = st.rig.fromMoment;
-  ui.$('.pe-note').textContent = from ? `Starts from ${from.clip.replaceAll('_', ' ')} at ${Math.round(from.moment * 100)} %` : 'Starts from the rest pose';
+  ui.$('.pe-note').textContent = st.rig.standing ? `Starts from the figure's pose: ${st.rig.standing}`
+    : from ? `Starts from ${from.clip.replaceAll('_', ' ')} at ${Math.round(from.moment * 100)} %` : 'Starts from the rest pose';
   status('');
 }
 

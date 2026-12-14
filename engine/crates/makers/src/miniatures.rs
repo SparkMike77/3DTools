@@ -69,7 +69,7 @@ pub fn makers() -> Vec<Maker> {
     let moving: Vec<&str> = animations.iter().map(|(id, _)| id.as_str()).collect();
     let scan = || json!({"head_swap": ["scan"]});
     let mut params = vec![
-        Param::choice("scale", "Scale", "32", &[("28", "28 mm"), ("32", "32 mm"), ("35", "35 mm"), ("54", "54 mm"), ("75", "75 mm"), ("ratio", "1 : N")])
+        Param::choice("scale", "Scale", "32", &[("28", "28 mm"), ("32", "32 mm"), ("35", "35 mm"), ("54", "54 mm"), ("75", "75 mm"), ("ratio", "1 : N"), ("full", "Full size (1 : 1)")])
             .help("Wargaming scales are measured from the feet to the eyes of a man 1.8 m tall: at 32 mm he is about 34 mm to the top of his head"),
         Param::int("ratio", "1 :", 56, 6, 300).show(json!({"scale": ["ratio"]})),
         Param { choices: Some(poses), ..Param::new("pose", "Pose", "choice", json!("stand")) }
@@ -546,6 +546,8 @@ fn slot_help(slot: Slot) -> &'static str {
 fn mm_per_metre(v: &Values) -> f64 {
     match v.s("scale") {
         "ratio" => 1000.0 / v.i("ratio").max(1) as f64,
+        // life size, for fitting gear to a body (3DTools FigureBuilder)
+        "full" => 1000.0,
         s => s.parse::<f64>().unwrap_or(32.0) / SCALE_EYE,
     }
 }
@@ -629,22 +631,49 @@ fn build_of(v: &Values) -> Result<Build, String> {
 }
 
 /// The rig of the figure the settings describe, for the editor's pose editor (see
-/// [`figures::rig`]), and the animation moment its pose starts from (none: the rest pose). A
-/// standing figure starts from the idle animation.
-pub fn rig(values: &serde_json::Map<String, serde_json::Value>) -> Result<(figures::Rig, Option<(String, f64)>), String> {
+/// [`figures::rig`]); the animation moment its pose starts from (none: the rest pose); and, for a
+/// standing figure, what it stands in (the editor opens on that pose, written as turns from the
+/// rest pose, and its Reset goes back to it).
+pub fn rig(values: &serde_json::Map<String, serde_json::Value>) -> Result<(figures::Rig, Option<(String, f64)>, Option<String>), String> {
     let mut kw = crate::coerce("figure", values)?;
     // (a head swap doesn't change the pose; a scan would need its file read)
     kw.insert("head_swap".into(), json!("own"));
     let mut build = build_of(&Values(kw))?;
+    let mut standing = None;
     if let Pose::Standing { .. } = build.pose {
-        build.pose = figures::custom::read(DEFAULT_POSE)?.1;
+        standing = STANDING.iter().find(|s| Pose::Standing { arms_down: s.2 } == build.pose).map(|s| s.1.to_string()).or(Some("standing".into()));
+        build.pose = figures::standing_as_custom(&build)?;
     }
     let from = match &build.pose {
         Pose::Custom { from, .. } => from.clone(),
         Pose::Animation { name, moment } => Some((name.clone(), *moment)),
         Pose::Standing { .. } => None,
     };
-    Ok((figures::rig(&build)?, from))
+    Ok((figures::rig(&build)?, from, standing))
+}
+
+/// The bare figure the settings describe, as it is posed, in millimetres (Z up, facing -Y, its
+/// feet at Z 0), before it is made into a printable solid: quick (tens of milliseconds), for a
+/// live view while settings change (3DTools FigureBuilder). Nothing it wears is included.
+pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>), String> {
+    let mut kw = crate::coerce("figure", values)?;
+    // only the body: what it wears is never shown here
+    for slot in Slot::ALL {
+        if slot != Slot::Head {
+            kw.insert(slot.id().into(), json!("none"));
+        }
+    }
+    let v = Values(kw);
+    let k = mm_per_metre(&v);
+    let f = figures::figure(&build_of(&v)?)?;
+    let mut pts: Vec<[f64; 3]> = f.positions.iter().map(|p| [p[0] * k, -p[2] * k, p[1] * k]).collect();
+    let low = pts.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    if low.is_finite() {
+        for p in &mut pts {
+            p[2] -= low;
+        }
+    }
+    Ok((pts, f.triangles))
 }
 
 /// The figure made into printable parts, in millimetres, on its base. `plain`: the bare body.
@@ -804,6 +833,38 @@ fn base_disc(radius: f64, h: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
 
 #[cfg(test)]
 mod tests {
+    /// FigureBuilder's settings: the live view (the bare body before it is made solid) stands on
+    /// Z 0 at its full height, and the printable body at full size is as tall.
+    #[test]
+    fn full_size_figures_are_life_size() {
+        for (body, cm) in [("female", 160.5), ("mannequin", 190.0)] {
+            let values = serde_json::Map::from_iter([
+                ("body".to_string(), json!(body)), ("height".to_string(), json!(cm)), ("pose".to_string(), json!("a_pose")),
+                ("scale".to_string(), json!("full")), ("base".to_string(), json!("none")), ("parts".to_string(), json!("one")),
+            ]);
+            let (v, _) = preview(&values).unwrap();
+            let (lo, hi) = v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+            assert!(lo.abs() < 1e-9, "{body}: feet at {lo} mm");
+            assert!((hi - cm * 10.0).abs() < cm * 10.0 * 0.01, "{body}: {hi} mm tall in the view for {cm} cm");
+            let made = crate::build("figure", &values, &crate::Inputs::default()).unwrap().0;
+            assert_eq!(made.len(), 1);
+            let (lo, hi) = made[0].v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+            assert!(((hi - lo) - cm * 10.0).abs() < cm * 10.0 * 0.01, "{body}: made {} mm tall for {cm} cm", hi - lo);
+        }
+    }
+
+    /// The pose editor opens a standing figure on its own pose (the A-pose, say), not an
+    /// animation's.
+    #[test]
+    fn a_standing_figures_rig_is_its_pose() {
+        let values = serde_json::Map::from_iter([("body".to_string(), json!("male")), ("pose".to_string(), json!("a_pose"))]);
+        let (r, from, standing) = rig(&values).unwrap();
+        assert_eq!(from, None);
+        assert_eq!(standing.as_deref(), Some("A-pose"));
+        let arm = r.names.iter().position(|n| n == "upperarm_l").unwrap();
+        assert!((0..4).any(|i| (r.local[arm].1[i] - r.from[arm].1[i]).abs() > 1e-3), "the arm is turned from the rest pose");
+    }
+
     use super::*;
     use serde_json::Map;
 

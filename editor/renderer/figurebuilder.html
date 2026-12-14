@@ -24,15 +24,15 @@
       <div class="menu-wrap">
         <button data-action="save-menu" class="icon-btn" title="Save the figure, or export it at a miniature scale or full size"><svg viewBox="0 0 16 16"><path d="M2 2.5A.5.5 0 0 1 2.5 2h9.3L14 4.2v9.3a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5z"/><path d="M5 2v3.5h5.5V2"/><path d="M8.5 3v1.5"/><rect x="4.5" y="8.5" width="7" height="5.5"/></svg><span class="caret">▾</span></button>
         <div class="menu" id="save-menu" hidden>
-          <button data-action="save" disabled title="Save the figure (.figure)">Save<kbd>Ctrl+S</kbd></button>
-          <button data-action="save-as" disabled title="Save the figure under a new name">Save As…<kbd>Ctrl+Shift+S</kbd></button>
+          <button data-action="save" title="Save the figure (.figure)">Save<kbd>Ctrl+S</kbd></button>
+          <button data-action="save-as" title="Save the figure under a new name">Save As…<kbd>Ctrl+Shift+S</kbd></button>
           <div class="menu-group">Export at</div>
           <button data-export="28" disabled>28 mm</button>
           <button data-export="32" disabled>32 mm</button>
           <button data-export="35" disabled>35 mm</button>
           <button data-export="54" disabled>54 mm</button>
           <button data-export="75" disabled>75 mm</button>
-          <button data-export="ratio" disabled>1 : N…</button>
+          <div class="fb-ratio"><button data-export="ratio" disabled title="Export at 1 : N (N in the box)">1 :</button><input id="fb-ratio" type="number" min="2" max="300" step="1" value="56" title="N, for 1 : N"></div>
           <button data-export="full" disabled title="Export at the body's real size (1:1, in mm)">Full Size</button>
         </div>
       </div>
@@ -50,10 +50,17 @@
 
   <main>
     <aside id="panel" class="fb-sliders">
-      <section>
-        <h2>Body</h2>
-        <p class="muted small" id="fb-empty">The body and its sliders arrive in the next build step.</p>
+      <section id="fb-choose">
+        <h2>New figure</h2>
+        <p class="muted small">Choose the body to start from. It loads standing in the A-pose.</p>
+        <div class="fb-bodies">
+          <button data-body="male">Male</button>
+          <button data-body="female">Female</button>
+          <button data-body="mannequin">Mannequin</button>
+          <button data-body="mannequin_female">Female mannequin</button>
+        </div>
       </section>
+      <div id="fb-sliders" hidden></div>
     </aside>
     <div id="viewport"></div>
   </main>

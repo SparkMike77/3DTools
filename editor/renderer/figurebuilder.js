@@ -2,14 +2,40 @@
 // sliders on the left (docs: docs/figurebuilder/). It shares the engine, the 3D view and the look
 // with 3DTools (engine.js, viewport.js, host.js, style.css).
 //
-// Build step 0: the window, the view and the engine; the body and its sliders come next.
+// A figure is the settings of 3DTools's figure maker ("figure"), never a mesh: the body is made by
+// the same maker from the same rigged model, so 3DTools can rebuild it with its skeleton intact
+// and dress it. A .figure file holds those settings.
 import * as THREE from 'three';
 import { Viewport } from './viewport.js';
 import * as engine from './engine.js';
+import { openPoseEditor, closePoseEditor, poseEditorProbe } from './poseeditor.js';
 
 const host = window.host;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
+
+const MAKER = 'figure';
+const FORMAT = '3dtools-figure';
+const VERSION = 1;
+const BODIES = { male: 'Male', female: 'Female', mannequin: 'Mannequin', mannequin_female: 'Female mannequin' };
+/** The pose every new figure starts in. */
+const A_POSE = 'a_pose';
+
+/** The sliders, in their groups: the maker's own settings (their ranges come from the maker, so
+ * the two programs agree). `kind`: length (cm or in), mass (kg or lb), or the maker's own unit. */
+const GROUPS = [
+  { title: 'Overall', sliders: [
+    { key: 'height', kind: 'length' },
+    { key: 'weight', kind: 'mass' },
+    { key: 'muscle' },
+  ] },
+  { title: 'Proportions', sliders: [
+    { key: 'shoulders', label: 'Shoulder size' },
+    { key: 'hips', label: 'Hip width' },
+    { key: 'head', label: 'Head size' },
+    { key: 'hands', label: 'Hand size' },
+  ] },
+];
 
 // --- view --------------------------------------------------------------------------------------
 
@@ -20,6 +46,7 @@ vp.setPlate(FLOOR.width, FLOOR.depth);
 /** Where a full-size standing body will be, mm: the view starts framed on it. */
 const STANDING = new THREE.Box3(new THREE.Vector3(-400, -300, 0), new THREE.Vector3(400, 300, 1850));
 vp.setView('home', STANDING);
+const material = new THREE.MeshStandardMaterial({ color: 0xc9b8a6, roughness: 0.75, metalness: 0.0 });
 
 // --- status, busy, messages -------------------------------------------------------------------
 
@@ -54,39 +81,310 @@ host.on('engine-error', (msg) => toast(msg, { error: true, ms: 15000 }));
 
 // --- units ------------------------------------------------------------------------------------
 
-/** Lengths are shown in cm or inches; figures are always kept and saved in metric. */
+/** Lengths are shown in cm or inches, weights in kg or lb; figures are always kept and saved in
+ * metric. */
 let units = localStorage.getItem('fb-units') === 'in' ? 'in' : 'cm';
+const CONVERT = {
+  length: { cm: [1, 'cm', 1], in: [1 / 2.54, 'in', 0.1] },
+  mass: { cm: [1, 'kg', 1], in: [2.2046226, 'lb', 1] },
+};
+/** [factor from metric, unit label, step] for a slider of `kind` in the current units. */
+function shown(kind, metricUnit, metricStep) {
+  const c = CONVERT[kind];
+  return c ? c[units] : [1, metricUnit || '', metricStep];
+}
+
 function setUnits(u) {
   units = u;
   localStorage.setItem('fb-units', u);
   for (const b of $$('#units button')) b.classList.toggle('on', b.dataset.units === u);
+  if (fig) showSliders();
 }
 for (const b of $$('#units button')) b.addEventListener('click', () => setUnits(b.dataset.units));
-setUnits(units);
+
+// --- the maker's settings -----------------------------------------------------------------------
+
+let schema = null;   // the figure maker's parameters, by key
+
+async function loadSchema() {
+  const all = await engine.run('Reading the figure maker', 'makers', {});
+  const m = all.find((x) => x.id === MAKER);
+  if (!m) throw new Error('This engine has no figure maker');
+  schema = new Map(m.params.map((p) => [p.key, p]));
+}
 
 // --- the figure (one per window) -------------------------------------------------------------
 
-let changed = false;   // unsaved changes to the figure
+/** The figure open now: { params, file, changed }; null before one is chosen. */
+let fig = null;
+let shownMesh = null;
+
+function figureName() {
+  return fig?.file ? fig.file.split(/[\\/]/).pop().replace(/\.figure$/i, '') : (fig ? 'Untitled' : '');
+}
+
+function refreshTitle() {
+  const name = figureName();
+  document.title = name ? `${fig.changed ? '• ' : ''}${name} — 3DTools FigureBuilder` : '3DTools FigureBuilder';
+  for (const b of $$('#save-menu button')) b.disabled = !fig;
+  $('[data-action="pose"]').disabled = !fig;
+}
+
+function setChanged() {
+  if (!fig) return;
+  fig.changed = true;
+  refreshTitle();
+}
 
 /** Ask before unsaved changes are lost: true to go ahead. */
 async function dropChanges(what) {
-  if (!changed) return true;
-  const i = await host.confirm(`${what}?`, 'The figure has unsaved changes.', ['Discard changes', 'Cancel']);
-  return i === 0;
+  if (!fig?.changed) return true;
+  const i = await host.confirm(`${what}?`, `${figureName()} has unsaved changes.`, ['Save', "Don't save", 'Cancel']);
+  if (i === 0) return saveFigure();
+  return i === 1;
+}
+
+/** A new figure on `body`, in the A-pose, with the maker's default proportions. */
+function startFigure(body, params = null, file = null) {
+  closePoseEditor();
+  const p = { body, pose: A_POSE };
+  for (const g of GROUPS) for (const s of g.sliders) p[s.key] = schema.get(s.key).default;
+  fig = { params: params ? { ...p, ...params } : p, file, changed: false };
+  $('#fb-choose').hidden = true;
+  $('#fb-sliders').hidden = false;
+  showSliders();
+  refreshTitle();
+  rebuild(true);
+}
+
+function chooseBody() {
+  closePoseEditor();
+  fig = null;
+  if (shownMesh) { vp.parts.remove(shownMesh); shownMesh.geometry.dispose(); shownMesh = null; vp.dirty = true; }
+  $('#fb-choose').hidden = false;
+  $('#fb-sliders').hidden = true;
+  $('#status-text').textContent = 'Choose a body to start';
+  refreshTitle();
 }
 
 async function newFigure() {
   if (!(await dropChanges('Start a new figure'))) return;
-  changed = false;
-  toast('New figures come in the next build step.');
+  chooseBody();
 }
 
-async function openFigure() {
+for (const b of $$('[data-body]')) b.addEventListener('click', () => startFigure(b.dataset.body));
+
+// --- sliders ------------------------------------------------------------------------------------
+
+/** Round a shown value to its step's places. */
+function tidy(x, step) {
+  const places = Math.max(0, -Math.floor(Math.log10(step || 1)));
+  return Number(x.toFixed(places));
+}
+
+function sliderRow(def) {
+  const p = schema.get(def.key);
+  const [factor, unit, stepShown] = shown(def.kind, p.unit, p.step);
+  const step = def.kind ? stepShown : (p.step ?? 1);
+  const row = document.createElement('label');
+  row.className = 'fb-slider';
+  row.title = p.help || '';
+  const caption = document.createElement('span');
+  caption.innerHTML = `<b>${def.label || p.label}</b>${unit ? ` (${unit})` : ''}`;
+  const range = document.createElement('input');
+  range.type = 'range';
+  const box = document.createElement('input');
+  box.type = 'number';
+  for (const el of [range, box]) {
+    el.min = tidy(p.min * factor, step);
+    el.max = tidy(p.max * factor, step);
+    el.value = tidy(fig.params[def.key] * factor, Math.min(step, 0.1));
+  }
+  range.step = step;
+  box.step = 'any';   // the box takes exact values, finer than the slider's steps
+  box.dataset.key = def.key;
+  const set = (shownValue) => {
+    const metric = Math.min(p.max, Math.max(p.min, shownValue / factor));
+    if (metric === fig.params[def.key]) return false;
+    fig.params[def.key] = metric;
+    setChanged();
+    return true;
+  };
+  range.addEventListener('input', () => {
+    box.value = range.value;
+    if (set(parseFloat(range.value))) rebuild();
+  });
+  box.addEventListener('change', () => {
+    const v = parseFloat(box.value);
+    if (Number.isFinite(v) && set(v)) rebuild();
+    box.value = tidy(fig.params[def.key] * factor, 0.01);
+    range.value = box.value;
+  });
+  row.append(caption, range, box);
+  return row;
+}
+
+function showSliders() {
+  const holder = $('#fb-sliders');
+  holder.replaceChildren();
+  const head = document.createElement('section');
+  head.innerHTML = `<h2 class="fb-body-name"><span>${BODIES[fig.params.body] || fig.params.body}</span></h2>`
+    + `<p class="muted small">${fig.params.pose === 'custom' ? 'Custom pose (Pose button to change it)' : 'A-pose (Pose button to pose it)'}</p>`;
+  holder.append(head);
+  for (const g of GROUPS) {
+    const sec = document.createElement('section');
+    const h = document.createElement('h2');
+    h.textContent = g.title;
+    sec.append(h);
+    for (const s of g.sliders) sec.append(sliderRow(s));
+    holder.append(sec);
+  }
+}
+
+// --- building the body --------------------------------------------------------------------------
+
+/** The maker's settings for the figure at `scale` (the view: full size, mm). */
+function makerParams(scale = 'full', ratio = 56) {
+  return { ...fig.params, scale, ratio, base: 'none', parts: 'one' };
+}
+
+let building = false, again = false, frameNext = false;
+
+/** Remake the body from the settings (the newest settings win: drags don't queue up builds). */
+async function rebuild(frame = false) {
+  frameNext ||= frame;
+  if (building) { again = true; return; }
+  building = true;
+  try {
+    do {
+      again = false;
+      if (!fig) break;
+      // the bare body as posed (quick); it is made into a printable solid only for export
+      const made = await engine.run('Building the body', 'figure_preview', { params: makerParams() });
+      if (again || !fig) continue;
+      show(made);
+    } while (again);
+  } catch (err) {
+    fail(err);
+  } finally {
+    building = false;
+  }
+}
+
+/** Base64 to bytes (a fresh buffer, so any typed array fits it). */
+function bytesOf(b64) {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out.buffer;
+}
+
+function show(data) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bytesOf(data.positions)), 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(bytesOf(data.tris)), 1));
+  g.computeVertexNormals();
+  g.computeBoundingBox();
+  if (shownMesh) { vp.parts.remove(shownMesh); shownMesh.geometry.dispose(); }
+  shownMesh = new THREE.Mesh(g, material);
+  vp.parts.add(shownMesh);
+  vp.dirty = true;
+  if (frameNext) { frameNext = false; vp.setView('home', g.boundingBox.clone()); }
+  const size = g.boundingBox.getSize(new THREE.Vector3());
+  const tall = units === 'in' ? `${(size.z / 25.4).toFixed(1)} in` : `${(size.z / 10).toFixed(1)} cm`;
+  $('#status-text').textContent = `${BODIES[fig.params.body]}: ${tall} tall as built`;
+}
+
+// --- pose ---------------------------------------------------------------------------------------
+
+function poseFigure() {
+  if (!fig) return;
+  openPoseEditor({
+    values: () => makerParams(),
+    rig: (values) => engine.run('Loading the body to pose', 'figure_rig', { params: values }),
+    setPose: (text) => {
+      fig.params.pose = 'custom';
+      fig.params.pose_data = text;
+      setChanged();
+      showSliders();
+      rebuild();
+    },
+  });
+}
+
+// --- files --------------------------------------------------------------------------------------
+
+function figureText() {
+  return JSON.stringify({ format: FORMAT, version: VERSION, maker: MAKER, params: fig.params }, null, 2);
+}
+
+/** Save the figure (asking where, the first time or with `as`): true once saved. */
+async function saveFigure(as = false) {
+  if (!fig) return false;
+  let file = fig.file;
+  if (!file || as) {
+    file = await host.figureSaveDialog(`${figureName() === 'Untitled' ? BODIES[fig.params.body] : figureName()}.figure`);
+    if (!file) return false;
+  }
+  try {
+    await host.writeText(file, figureText());
+  } catch (err) { fail(err); return false; }
+  fig.file = file;
+  fig.changed = false;
+  refreshTitle();
+  toast(`Saved ${figureName()}`);
+  return true;
+}
+
+/** Read a .figure file: its settings, or an error saying what is wrong with it. */
+async function readFigure(file) {
+  const text = await host.readText(file);
+  if (text == null) throw new Error(`Could not read ${file}`);
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error(`${file} is not a figure file`); }
+  if (data?.format !== FORMAT || data.maker !== MAKER || typeof data.params !== 'object') throw new Error(`${file} is not a figure file`);
+  if (data.version > VERSION) throw new Error(`${file} was made by a newer FigureBuilder`);
+  if (!BODIES[data.params.body]) throw new Error(`${file} uses a body FigureBuilder doesn't offer (${data.params.body})`);
+  return data.params;
+}
+
+async function openFigure(file = null) {
   if (!(await dropChanges('Open another figure'))) return;
-  toast('Opening figures comes in the next build step.');
+  file ||= await host.figureOpenDialog();
+  if (!file) return;
+  try {
+    const params = await readFigure(file);
+    startFigure(params.body, params, file);
+    toast(`Opened ${figureName()}`);
+  } catch (err) { fail(err); }
 }
 
 host.setCloseGuard(() => dropChanges('Close FigureBuilder'));
+
+// --- export -------------------------------------------------------------------------------------
+
+const SCALE_NAMES = { 28: '28mm', 32: '32mm', 35: '35mm', 54: '54mm', 75: '75mm', full: 'full-size' };
+
+async function exportFigure(scale, path = null) {
+  if (!fig) return null;
+  const ratio = Math.round(parseFloat($('#fb-ratio').value)) || 56;
+  if (scale === 'ratio' && !(ratio >= 2 && ratio <= 300)) { toast('N must be between 2 and 300', { error: true }); return null; }
+  const tag = scale === 'ratio' ? `1-${ratio}` : SCALE_NAMES[scale];
+  const base = figureName() === 'Untitled' ? BODIES[fig.params.body] : figureName();
+  path ||= await host.saveDialog(`${base} ${tag}.3mf`);
+  if (!path) return null;
+  try {
+    const made = await engine.run('Making the body to export', 'make', { maker: MAKER, params: makerParams(scale, ratio) });
+    // standing on Z 0, as in the view
+    let low = Infinity;
+    for (const m of made) for (let i = 2; i < m.vertices.length; i += 3) low = Math.min(low, m.vertices[i]);
+    const onFloor = new THREE.Matrix4().makeTranslation(0, 0, Number.isFinite(low) ? -low : 0).elements;
+    const r = await engine.run('Exporting', 'export', { path, items: made.map((m) => ({ id: m.id, matrix: onFloor })) });
+    engine.sweep([]);
+    toast(`Exported ${r.path.split(/[\\/]/).pop()} (${r.triangles.toLocaleString()} triangles)`);
+    return r;
+  } catch (err) { fail(err); return null; }
+}
 
 // --- toolbar ----------------------------------------------------------------------------------
 
@@ -95,12 +393,18 @@ const actions = {
   'save-menu': () => { $('#save-menu').hidden = !$('#save-menu').hidden; },
   'new-figure': () => { $('#open-menu').hidden = true; newFigure(); },
   'open-figure': () => { $('#open-menu').hidden = true; openFigure(); },
+  save: () => { $('#save-menu').hidden = true; saveFigure(); },
+  'save-as': () => { $('#save-menu').hidden = true; saveFigure(true); },
+  pose: () => poseFigure(),
 };
 
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-action]');
   const wrap = e.target.closest('.menu-wrap');
+  const exp = e.target.closest('button[data-export]');
+  if (exp && !exp.disabled) { $('#save-menu').hidden = true; exportFigure(exp.dataset.export); return; }
+  if (e.target.closest('#fb-ratio')) return;   // typing N keeps the menu open
   for (const m of $$('.menu')) if (!wrap?.contains(m)) m.hidden = true;
+  const b = e.target.closest('button[data-action]');
   if (b && !b.disabled && actions[b.dataset.action]) actions[b.dataset.action]();
 });
 
@@ -110,15 +414,21 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'n') { e.preventDefault(); newFigure(); }
   else if (k === 'o') { e.preventDefault(); openFigure(); }
+  else if (k === 's') { e.preventDefault(); saveFigure(e.shiftKey); }
 });
 
 // --- start -----------------------------------------------------------------------------------
 
+setUnits(units);
+refreshTitle();
 (async () => {
   try {
     const v = await engine.run('Starting the engine', 'info', {});
     $('#version').innerHTML = `<span>FigureBuilder ${v.version}</span><span>${v.commit}${v.dirty ? ' (changed)' : ''}</span>`;
-    $('#status-text').textContent = 'Ready';
+    await loadSchema();
+    $('#status-text').textContent = 'Choose a body to start';
+    const first = (await host.startupFiles()).find((f) => /\.figure$/i.test(f));
+    if (first) await openFigure(first);
   } catch (err) {
     $('#status-text').textContent = 'The engine did not start';
     fail(err);
@@ -126,4 +436,8 @@ document.addEventListener('keydown', (e) => {
 })();
 
 // Debug / automation hook (DevTools console, scripted runs).
-window.figurebuilder = { vp, engine, get units() { return units; }, setUnits, newFigure, openFigure };
+window.figurebuilder = {
+  vp, engine, get fig() { return fig; }, get units() { return units; }, get mesh() { return shownMesh; },
+  setUnits, startFigure, newFigure, openFigure, readFigure, saveFigure, figureText, exportFigure, rebuild,
+  poseFigure, poseEditorProbe, makerParams, get building() { return building; },
+};

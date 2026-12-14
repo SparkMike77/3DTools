@@ -1,2 +1,13 @@
 /* 3DTools FigureBuilder: the 3DTools look (style.css) with the slider panel on the left. */
 body.figurebuilder #panel { border-left: none; border-right: 1px solid var(--border); width: 320px; }
+.fb-bodies { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.fb-ratio { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
+.fb-ratio input { width: 64px; }
+#fb-sliders section h2 { margin-bottom: 6px; }
+.fb-slider { display: grid; grid-template-columns: 1fr 74px; grid-template-rows: auto auto; column-gap: 8px; margin: 6px 0 10px; }
+.fb-slider > span { grid-column: 1 / 3; font-size: 12px; color: var(--muted); }
+.fb-slider > span b { color: var(--text); font-weight: normal; }
+.fb-slider input[type=range] { width: 100%; }
+.fb-slider input[type=number] { text-align: right; }
+.fb-body-name { display: flex; justify-content: space-between; align-items: baseline; }
+body.figurebuilder #pose-dialog { left: 10px; max-width: calc(100% - 20px); }
