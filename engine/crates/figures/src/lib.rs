@@ -174,9 +174,11 @@ pub enum HeadSwap {
     Item(String),
     /// A mesh (a head scan): Y up, the face toward +Z, any size. It is tilted `tilt` degrees
     /// (positive: the face down) and turned `turn` degrees about the vertical, sized so its head is
-    /// `size` times as wide as the body's own, its top where the body's crown is (raised by
-    /// `lift`, metres) and cut off at the middle of the neck.
-    Scan { positions: Vec<V3>, triangles: Vec<[u32; 3]>, size: f64, turn: f64, tilt: f64, lift: f64 },
+    /// `size` times as wide as the body's own (or, with `true_size` the metres one of its units
+    /// is, `size` times its own real size: a scan of a person, kept that person's size on a
+    /// figure of that person's height), its top where the body's crown is (raised by `lift`,
+    /// metres) and cut off at the middle of the neck.
+    Scan { positions: Vec<V3>, triangles: Vec<[u32; 3]>, size: f64, turn: f64, tilt: f64, lift: f64, true_size: Option<f64> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1296,6 +1298,73 @@ mod tests {
                 assert_eq!(f.positions.len(), frame.positions.len(), "{body:?} {name}");
                 let far = f.positions.iter().zip(&frame.positions).map(|(a, b)| norm(sub(*a, *b))).fold(0.0, f64::max);
                 assert!(far < 1e-9, "{body:?} {name}: {far} m off");
+            }
+        }
+    }
+
+    /// A made-up head scan (mm, Y up, facing +Z): an egg 150 wide, 200 deep and 240 tall on a
+    /// neck 110 across.
+    fn egg_scan() -> (Vec<V3>, Vec<[u32; 3]>) {
+        let (rings, around) = (40usize, 48usize);
+        let mut v = Vec::new();
+        let mut t = Vec::new();
+        let radius = |y: f64| -> (f64, f64) {
+            // the egg from 0 to 240, a neck below it to -80
+            if y >= 0.0 { let u = (y - 120.0) / 120.0; let k = (1.0 - u * u).max(0.0).sqrt(); (75.0 * k.max(0.73 * (y < 60.0) as u8 as f64), 100.0 * k.max(0.55 * (y < 60.0) as u8 as f64)) } else { (55.0, 55.0) }
+        };
+        for i in 0..=rings {
+            let y = 240.0 - 320.0 * i as f64 / rings as f64;
+            let (a, c) = if i == 0 { (0.0, 0.0) } else { radius(y) };
+            for j in 0..around {
+                let th = std::f64::consts::TAU * j as f64 / around as f64;
+                v.push([a * th.cos(), y, c * th.sin()]);
+            }
+        }
+        for i in 0..rings {
+            for j in 0..around {
+                let (a, b) = ((i * around + j) as u32, (i * around + (j + 1) % around) as u32);
+                let (c, d) = (a + around as u32, b + around as u32);
+                t.push([a, c, b]);
+                t.push([b, c, d]);
+            }
+        }
+        (v, t)
+    }
+
+    /// A head scan at its real size keeps it, whatever the body's height; fitted, it is as wide as
+    /// the body's own head.
+    #[test]
+    fn a_scanned_head_keeps_its_real_size() {
+        let (positions, triangles) = egg_scan();
+        for (body, height) in [(Body::Male, 1.85), (Body::Female, 1.6), (Body::Mannequin, 1.75)] {
+            for true_size in [Some(0.001), None] {
+                let b = Build {
+                    body, height,
+                    head_swap: HeadSwap::Scan { positions: positions.clone(), triangles: triangles.clone(), size: 1.0, turn: 0.0, tilt: 0.0, lift: 0.0, true_size },
+                    ..Build::default()
+                };
+                let f = figure(&b).unwrap();
+                // (the surface: the body's own head is taken off by its triangles)
+                let mut used = vec![false; f.positions.len()];
+                for t in &f.triangles {
+                    for &i in t {
+                        used[i as usize] = true;
+                    }
+                }
+                let surface: Vec<V3> = f.positions.iter().zip(&used).filter(|(_, u)| **u).map(|(p, _)| *p).collect();
+                let top = span_y(&surface).1;
+                // the egg's widest band: 120 mm below its top
+                let band: Vec<V3> = surface.iter().filter(|p| (p[1] - (top - 0.12)).abs() < 0.004).copied().collect();
+                let ext = |k: usize| band.iter().map(|p| p[k]).fold(f64::MIN, f64::max) - band.iter().map(|p| p[k]).fold(f64::MAX, f64::min);
+                let (w, d) = (ext(0), ext(2));
+                if true_size.is_some() {
+                    assert!((w - 0.15).abs() < 0.0015, "{body:?} at {height} m: {w} m wide, scanned 0.15");
+                    assert!((d - 0.2).abs() < 0.002, "{body:?} at {height} m: {d} m deep, scanned 0.2");
+                } else {
+                    let (own, _) = measure(&Build { body, height, ..Build::default() }).unwrap();
+                    let hw = own.iter().find(|m| m.0 == "head_width").unwrap().1;
+                    assert!((w - hw).abs() < 0.03 * hw, "{body:?} fitted: {w} m wide, its own head {hw}");
+                }
             }
         }
     }

@@ -381,3 +381,5 @@ h2.with-action button { font-size: 11px; padding: 1px 8px; text-transform: none;
 #pose-dialog .pe-status { font-size: 12px; color: var(--muted); }
 .mk-pose { margin-top: 6px; }
 #pose-dialog .pe-row .check { margin-top: 0; }
+#pose-dialog .pe-tilt { flex: 1; min-width: 120px; }
+#pose-dialog .pe-tilt-n { width: 56px; }

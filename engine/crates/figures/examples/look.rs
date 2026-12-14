@@ -64,7 +64,7 @@ fn main() {
                         }
                         triangles.push(tri);
                     }
-                    HeadSwap::Scan { positions, triangles, size: 1.0, turn: 0.0, tilt: 0.0, lift: 0.0 }
+                    HeadSwap::Scan { positions, triangles, size: 1.0, turn: 0.0, tilt: 0.0, lift: 0.0, true_size: None }
                 } else {
                     HeadSwap::Item(v.into())
                 }
@@ -72,6 +72,11 @@ fn main() {
             "turn" => {
                 if let HeadSwap::Scan { turn, .. } = &mut b.head_swap {
                     *turn = v.parse().unwrap();
+                }
+            }
+            "true_size" => {
+                if let HeadSwap::Scan { true_size, .. } = &mut b.head_swap {
+                    *true_size = Some(0.001);
                 }
             }
             "tilt" => {

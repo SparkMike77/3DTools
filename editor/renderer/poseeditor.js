@@ -183,6 +183,64 @@ function movePelvis(to) {
   fk(st.rig);
 }
 
+// --- the hips tipped ------------------------------------------------------------------------------
+
+/** The body's left-right axis at the hips (the hips' own, level), about which they tip. */
+function hipAxis() {
+  const p = J('pelvis');
+  const turned = worldRot(p).multiply(st.rig.restRot[p].clone().invert());
+  const side = new THREE.Vector3(1, 0, 0).applyQuaternion(turned);
+  side.y = 0;
+  return side.lengthSq() > 1e-8 ? side.normalize() : new THREE.Vector3(1, 0, 0);
+}
+
+/** How far (degrees) the hips are tipped forward from the pose the editor opened on (or the
+ * pose it starts from). */
+function hipTilt() {
+  if (!st || !has('pelvis')) return 0;
+  const p = J('pelvis');
+  const ref = (st.rig.start || st.rig.from)[p].q;
+  const was = parentRot(p).multiply(ref);
+  const rel = worldRot(p).multiply(was.invert());
+  const a = hipAxis();
+  const twist = 2 * Math.atan2(rel.x * a.x + rel.y * a.y + rel.z * a.z, rel.w);
+  let deg = THREE.MathUtils.radToDeg(twist);
+  if (deg > 180) deg -= 360;
+  if (deg < -180) deg += 360;
+  return deg;
+}
+
+/** Tip the hips to `deg` forward (negative: back): the body above them with them, or, with "Keep
+ * the torso upright" (or `upright`), the lowest spine bone turned back so the torso keeps its
+ * direction; with the feet pinned, the legs follow so the feet stay where they are. `show`: draw
+ * it now. */
+function setHipTilt(deg, show = true, upright = ui.$('.pe-upright').checked) {
+  if (!st || !has('pelvis')) return;
+  const p = J('pelvis');
+  const pinned = ui.$('.pe-pin').checked;
+  const spine = has('spine_01') ? J('spine_01') : -1;
+  const torso = upright && spine >= 0 ? worldRot(spine) : null;
+  const feet = pinned ? ['foot_l', 'foot_r'].filter((f) => has(f)).map((f) => ({ limb: LIMBS.find((l) => l.key === f), at: posOf(J(f)), turn: worldRot(J(f)) })) : [];
+  const poles = new Map(feet.map((f) => [f.limb.key, poleFor(f.limb)]));
+  const by = THREE.MathUtils.degToRad(deg - hipTilt());
+  // (forward: the top of the hips toward the face, +Z)
+  turnWorld(p, new THREE.Quaternion().setFromAxisAngle(hipAxis(), by));
+  if (torso) setWorldRot(spine, torso);
+  for (const f of feet) {
+    const [a, b, c] = f.limb.chain.map(J);
+    twoBone(a, b, c, f.at, poles.get(f.limb.key));
+    setWorldRot(c, f.turn);
+  }
+  if (show) refresh();
+}
+
+/** The tilt control showing the hips as they are. */
+function showHipTilt() {
+  if (!ui) return;
+  const v = Math.round(hipTilt());
+  ui.$('.pe-tilt').value = ui.$('.pe-tilt-n').value = v;
+}
+
 // --- mirroring ---------------------------------------------------------------------------------
 
 /** Turn joints to their mirror images' turns: `which` 'flip' (the whole pose, left for right),
@@ -241,6 +299,12 @@ function build() {
       <button class="pe-r2l" title="The right arm and leg's pose copied, mirrored, onto the left">Right → left</button>
       <button class="pe-reset" title="Back to the pose it opened on: a standing figure's own pose, or the animation moment the pose starts from">Reset</button>
     </div>
+    <div class="pe-row pe-tilt-row" title="Tip the hips forward or back, from the pose it opened on; with Pin feet on, the legs follow so the feet stay put">
+      <span>Hip tilt</span>
+      <input type="range" class="pe-tilt" min="-60" max="60" step="1" value="0">
+      <input type="number" class="pe-tilt-n" min="-60" max="60" step="1" value="0"><span>°</span>
+      <label class="check" title="On: only the pelvis tips, the torso keeps its direction (a pelvic tilt). Off: the body above the hips tips with them (a bow, or a lean back)"><input type="checkbox" class="pe-upright"> Keep the torso upright</label>
+    </div>
     <div class="pe-row">
       <input class="pe-name" type="text" placeholder="Pose name" spellcheck="false">
       <button class="pe-save" title="Keep this pose in My poses, offered on every body">Save</button>
@@ -282,6 +346,14 @@ function build() {
     st.rig.local.forEach((l, j) => { l.q.copy(back[j].q); l.t.copy(back[j].t); });
     fk(st.rig);
   }));
+  // the hips tipped forward or back: live while dragged, the figure remade on letting go
+  $('.pe-tilt').addEventListener('input', () => { $('.pe-tilt-n').value = $('.pe-tilt').value; setHipTilt(+$('.pe-tilt').value); });
+  $('.pe-tilt').addEventListener('change', () => changed());
+  $('.pe-tilt-n').addEventListener('change', () => {
+    const v = Math.max(-60, Math.min(60, +$('.pe-tilt-n').value || 0));
+    $('.pe-tilt').value = $('.pe-tilt-n').value = v;
+    edit(() => setHipTilt(v, false));
+  });
   $('.pe-save').addEventListener('click', saveToLibrary);
   $('.pe-lib').addEventListener('change', () => { const v = $('.pe-lib').value; if (v) loadFromLibrary(v); });
   $('.pe-del').addEventListener('click', deleteFromLibrary);
@@ -359,6 +431,7 @@ function refresh(except = null) {
   skinBody();
   placeHandles(except);
   draw();
+  if (document.activeElement !== ui.$('.pe-tilt') && document.activeElement !== ui.$('.pe-tilt-n')) showHipTilt();
 }
 
 function setScene() {
@@ -643,6 +716,8 @@ export function poseEditorProbe() {
     pose: () => poseText(ui.$('.pe-name').value.trim()),
     last: st.last,
     down: st.down,
+    hipTilt: () => hipTilt(),
+    setHipTilt: (d, upright) => { setHipTilt(d, true, upright ?? ui.$('.pe-upright').checked); changed(); },
     parentOfPelvis: st.rig.parent[J('pelvis')],
     size: st.size,
   };

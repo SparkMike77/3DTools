@@ -129,6 +129,8 @@ pub fn makers() -> Vec<Maker> {
         .help("Turns the scan about the vertical, for a scan not facing the front"));
     params.push(Param::num("head_tilt", "Scan tilt", 0.0, -90.0, 90.0, 5.0).unit("°").show(scan()).slider().section("Body")
         .help("Nods the scan forward (positive) or back, for a scan whose face is not level"));
+    params.push(Param::new("head_true", "Scan at its real size", "bool", json!(false)).show(scan()).section("Body")
+        .help("On: the scan keeps the size it was scanned at (a scan of a person on a figure of their height). Off: it is made as wide as the body's own head"));
     params.push(Param::num("head_lift", "Scan raise", 0.0, -20.0, 20.0, 0.5).unit("cm").show(scan()).slider().section("Body")
         .help("Raises (or lowers) the scan from where it is put: its top on the crown of the body's head"));
     // the body's own proportions (3DTools FigureBuilder sets these in centimetres): shares of the
@@ -606,9 +608,11 @@ fn scan(path: &str) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>), String> {
 fn figure(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     let k = mm_per_metre(v);
     let build = build_of(v)?;
-    let plain = build.wear.is_empty() && matches!(build.head_swap, HeadSwap::Own);
+    // nothing worn: merged exactly (with another head, if that can be done exactly; otherwise on a grid)
+    let plain = build.wear.is_empty();
+    let swapped = !matches!(build.head_swap, HeadSwap::Own);
     let f = figures::figure(&build)?;
-    rest_of_figure(v, k, f, plain, build.height)
+    rest_of_figure(v, k, f, plain, swapped, build.height)
 }
 
 /// The body's own proportions from the settings (the stock body's, for a modular body).
@@ -637,7 +641,11 @@ fn build_of(v: &Values) -> Result<Build, String> {
         "own" => HeadSwap::Own,
         "scan" => {
             let (positions, triangles) = scan(v.s("head_file"))?;
-            HeadSwap::Scan { positions, triangles, size: v.f("head_size") / 100.0, turn: v.f("head_turn"), tilt: v.f("head_tilt"), lift: v.f("head_lift") / 100.0 }
+            HeadSwap::Scan {
+                positions, triangles, size: v.f("head_size") / 100.0, turn: v.f("head_turn"), tilt: v.f("head_tilt"), lift: v.f("head_lift") / 100.0,
+                // (scans are in millimetres)
+                true_size: v.b("head_true").then_some(0.001),
+            }
         }
         id => HeadSwap::Item(id.to_string()),
     };
@@ -736,7 +744,8 @@ pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(V
 }
 
 /// The figure made into printable parts, in millimetres, on its base. `plain`: the bare body.
-fn rest_of_figure(v: &Values, k: f64, f: figures::Figure, plain: bool, height: f64) -> Result<Vec<Solid>, String> {
+#[allow(clippy::too_many_arguments)]
+fn rest_of_figure(v: &Values, k: f64, f: figures::Figure, plain: bool, swapped: bool, height: f64) -> Result<Vec<Solid>, String> {
     let base = v.s("base").parse::<f64>().ok();
     let lift = base.map_or(0.0, |_| v.f("base_height") - SINK);
     // Z up, facing -Y (toward the default view)
@@ -757,22 +766,30 @@ fn rest_of_figure(v: &Values, k: f64, f: figures::Figure, plain: bool, height: f
     // the bare body is merged exactly, as it can be
     if plain && (v.s("parts") == "one" || disc.is_none()) {
         let (mut verts, mut tris) = (Vec::new(), Vec::new());
-        for (_, _, pv, pt) in parts.into_iter().chain(disc.map(|(bv, bt)| (String::new(), 0, bv, bt))) {
+        for (_, _, pv, pt) in parts.iter().cloned().chain(disc.clone().map(|(bv, bt)| (String::new(), 0, bv, bt))) {
             let at = verts.len() as u32;
             verts.extend(pv);
             tris.extend(pt.into_iter().map(|t| t.map(|i| i + at)));
         }
-        let (rv, rt) = solid(&verts, &tris).map_err(|left| format!("the figure could not be made into one solid ({left} triangles still cross or touch)"))?;
-        return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
-    }
-    if plain {
-        let (_, _, pv, pt) = parts.pop().ok_or("no figure")?;
-        let (rv, rt) = solid(&pv, &pt).map_err(|left| format!("the figure could not be made into one solid ({left} triangles still cross or touch)"))?;
-        let mut out = vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)];
-        if let Some((bv, bt)) = disc {
-            out.push(Solid::new(bv, bt, "Base").colored(BASE_COLOUR));
+        match solid(&verts, &tris) {
+            Ok((rv, rt)) => return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]),
+            Err(left) if !swapped => return Err(format!("the figure could not be made into one solid ({left} triangles still cross or touch)")),
+            // (another head that can't be joined exactly: on the grid below)
+            Err(_) => {}
         }
-        return Ok(out);
+    } else if plain {
+        let (_, _, pv, pt) = parts.last().cloned().ok_or("no figure")?;
+        match solid(&pv, &pt) {
+            Ok((rv, rt)) => {
+                let mut out = vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)];
+                if let Some((bv, bt)) = disc {
+                    out.push(Solid::new(bv, bt, "Base").colored(BASE_COLOUR));
+                }
+                return Ok(out);
+            }
+            Err(left) if !swapped => return Err(format!("the figure could not be made into one solid ({left} triangles still cross or touch)")),
+            Err(_) => {}
+        }
     }
     // a dressed figure: on one grid, each part where it is the outermost (the body under its
     // clothes, the clothes under what is worn and carried over them), so none passes through
@@ -780,7 +797,8 @@ fn rest_of_figure(v: &Values, k: f64, f: figures::Figure, plain: bool, height: f
     let (steps, smooth) = DETAIL.iter().find(|d| d.0 == v.s("detail")).map_or((300.0, 0.35), |d| (d.2, d.3));
     // and a quarter of the thinnest wall at most, so thin parts (a hood, a cape) span cells enough
     // to come out smooth
-    let grid = (height * k / steps).min(v.f("wall") / 4.0).clamp(0.02, 0.6);
+    // (and no finer than a few hundred cells over its height: a life-size figure would need billions)
+    let grid = (height * k / steps).min(v.f("wall") / 4.0).clamp(0.02, 0.6).max(height * k / 700.0);
     if v.s("parts") == "one" {
         let mut all: Vec<(&[[f64; 3]], &[[u32; 3]])> = Vec::new();
         let mut thick: Vec<f64> = Vec::new();
@@ -791,7 +809,7 @@ fn rest_of_figure(v: &Values, k: f64, f: figures::Figure, plain: bool, height: f
         all.extend(parts.iter().map(|(_, _, pv, pt)| (pv.as_slice(), pt.as_slice())));
         thick.extend(&least);
         // as one, thin parts are held up by what they are joined to: the grid need not follow them
-        let one_grid = (height * k / steps).clamp(0.02, 0.6);
+        let one_grid = (height * k / steps).clamp(0.02, 0.6).max(height * k / 700.0);
         let (rv, rt) = crate::voxel::layered_thick(&all, &thick, one_grid, smooth, true).pop().unwrap_or_default();
         return Ok(vec![Solid::new(rv, rt, "Figure").colored(BODY_COLOUR)]);
     }

@@ -180,14 +180,18 @@ async function dropChanges(what) {
 }
 
 /** A new figure on `body`, in the A-pose, with the maker's default proportions. */
-function startFigure(body, params = null, file = null) {
+function startFigure(body, params = null, file = null, scan = null) {
   closePoseEditor();
   const p = { body, pose: A_POSE };
   for (const g of GROUPS) for (const s of g.sliders) p[s.key] = schema.get(s.key).default;
   // the bust as the body has it, set on the female bodies
   p.bust = OWN_BUST[body] ?? 0;
   p.bust_on = body === 'female' || body === 'mannequin_female';
-  fig = { params: params ? { ...p, ...params } : p, file, changed: false };
+  fig = { params: params ? { ...p, ...params } : p, file, changed: false, scan: null };
+  if (scan && fig.params.head_swap === 'scan') {
+    fig.scan = { name: scan.name || 'scan', obj: scan.obj, mesh: objMesh(scan.obj), id: null, size: null };
+    measureScan().then(() => showSliders());
+  }
   $('#fb-choose').hidden = true;
   $('#fb-sliders').hidden = false;
   measures = {};
@@ -369,7 +373,10 @@ function showSliders() {
     const h = document.createElement('h2');
     h.textContent = g.title;
     sec.append(h);
-    for (const s of g.sliders) sec.append(sliderRow(s));
+    const scanned = fig.params.head_swap === 'scan' && fig.scan;
+    if (g.title === 'Face' && scanned) continue;   // (the face is the scan's)
+    if (g.title === 'Head') scanRows(sec);
+    if (!(g.title === 'Head' && scanned)) for (const s of g.sliders) sec.append(sliderRow(s));
     if (g.title === 'Overall') {
       const lock = document.createElement('label');
       lock.className = 'check small';
@@ -383,6 +390,161 @@ function showSliders() {
     holder.append(sec);
   }
 }
+
+// --- a scanned head -----------------------------------------------------------------------------
+
+/** The scan's mesh as OBJ text (3DTools' frame: mm, Z up, facing -Y), what the maker reads and
+ * the figure file keeps. */
+function objText(vertices, triangles) {
+  const lines = [];
+  for (let i = 0; i < vertices.length; i += 3) lines.push(`v ${vertices[i].toFixed(4)} ${vertices[i + 1].toFixed(4)} ${vertices[i + 2].toFixed(4)}`);
+  for (let i = 0; i < triangles.length; i += 3) lines.push(`f ${triangles[i] + 1} ${triangles[i + 1] + 1} ${triangles[i + 2] + 1}`);
+  return lines.join('\n') + '\n';
+}
+
+/** OBJ text back to a mesh (vertices, triangles). */
+function objMesh(text) {
+  const v = [], t = [];
+  for (const line of text.split('\n')) {
+    if (line.startsWith('v ')) { const [, x, y, z] = line.split(/\s+/); v.push(+x, +y, +z); }
+    else if (line.startsWith('f ')) { const f = line.trim().split(/\s+/).slice(1).map((x) => parseInt(x, 10) - 1); for (let k = 1; k + 1 < f.length; k++) t.push(f[0], f[k], f[k + 1]); }
+  }
+  return { vertices: new Float64Array(v), triangles: new Uint32Array(t) };
+}
+
+function hashOf(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** The scan written where the maker reads it (this program's data folder): its path. */
+async function scanFile(obj) {
+  const dir = (await host.posesPath()).replace(/[\\/][^\\/]+$/, '');
+  const path = `${dir}\\scan-${hashOf(obj)}.obj`;
+  await host.writeText(path, obj);
+  return path;
+}
+
+/** The scan in the engine (put back after a restart): its id. */
+async function scanId() {
+  const sc = fig.scan;
+  if (sc.id != null) return sc.id;
+  const r = await engine.run('Loading the scan', 'put', { vertices: sc.mesh.vertices, triangles: sc.mesh.triangles, name: sc.name });
+  sc.id = r.id;
+  return r.id;
+}
+
+const IDENTITY = new THREE.Matrix4().elements;
+
+/** Take a mesh the engine returned as the scan (new or cleaned up), and show the figure with it. */
+async function useScan(name, data) {
+  const verts = data.exact || data.vertices;
+  const obj = objText(verts, data.triangles);
+  const first = fig.params.head_swap !== 'scan';
+  fig.scan = { name, obj, mesh: { vertices: Float64Array.from(verts), triangles: Uint32Array.from(data.triangles) }, id: data.id ?? null, size: null };
+  fig.params.head_file = await scanFile(obj);
+  fig.params.head_swap = 'scan';
+  if (first) Object.assign(fig.params, { head_true: true, head_size: 100, head_turn: 0, head_tilt: 0, head_lift: 0 });
+  await measureScan();
+  setChanged();
+  showSliders();
+  rebuild();
+}
+
+async function loadScan() {
+  if (!fig) return;
+  const path = await host.openFileDialog('Open a head scan', 'Head scans (STL, OBJ, 3MF)', ['stl', 'obj', '3mf']);
+  if (!path) return;
+  try {
+    const objects = await engine.run('Opening the scan', 'open', { path });
+    const list = Array.isArray(objects) ? objects : [objects];
+    if (!list.length) throw new Error('The file has no mesh in it');
+    // the biggest object in it (a scan with bits beside it)
+    const m = list.reduce((a, b) => (b.triangles.length > a.triangles.length ? b : a));
+    await useScan(path.split(/[\\/]/).pop(), m);
+    toast(`Head scan ${fig.scan.name}: ${fig.scan.size ? `${tidy(fig.scan.size.circumference / 10, 0.1)} cm round` : 'loaded'}`);
+  } catch (err) { fail(err); }
+}
+
+/** The scan's own measurements (mm): round the head, breadth and length. */
+async function measureScan() {
+  try {
+    const r = await engine.run('Measuring the scan', 'head_measure', { item: { id: await scanId(), matrix: IDENTITY } });
+    fig.scan.size = { circumference: r.circumference, breadth: r.breadth, length: r.length };
+  } catch (err) {
+    fig.scan.size = null;
+    console.warn(err);
+  }
+}
+
+/** Clean the scan up: 'rebuild' (one closed surface, holes filled) or 'mirror' (the left half
+ * mirrored onto the right, at the middle the engine finds). */
+async function cleanScan(kind) {
+  if (!fig?.scan) return;
+  try {
+    const item = { id: await scanId(), matrix: IDENTITY };
+    let r;
+    if (kind === 'rebuild') {
+      r = await engine.run('Rebuilding the scan closed', 'head_rebuild', { item, resolution: 2, smooth: 2, flat_bottom: true });
+    } else {
+      const mid = await engine.run('Finding the middle of the scan', 'head_middle', { item });
+      const n = new THREE.Vector3(...mid.normal);
+      if (n.x < 0) n.negate();   // (the figure's left kept)
+      r = await engine.run('Mirroring the scan', 'head_mirror', { item, point: mid.point, normal: n.toArray() });
+    }
+    await useScan(fig.scan.name, r);
+    toast(kind === 'rebuild' ? 'Scan rebuilt as one closed surface' : 'Scan mirrored');
+  } catch (err) { fail(err); }
+}
+
+function dropScan() {
+  if (!fig) return;
+  fig.params.head_swap = 'own';
+  fig.scan = null;
+  setChanged();
+  showSliders();
+  rebuild();
+}
+
+/** The Head group's scan controls: a button to use one, or the scan and its settings. */
+function scanRows(sec) {
+  const box = document.createElement('div');
+  box.className = 'fb-scan';
+  if (fig.params.head_swap !== 'scan' || !fig.scan) {
+    box.innerHTML = '<button data-scan="load" title="Put a head scan (HeadFit, or any head scan in mm, Z up, facing -Y) in place of the body\'s head">Use a head scan…</button>';
+    sec.append(box);
+    return;
+  }
+  const sz = fig.scan.size;
+  const [f, unit] = CONVERT.length[units];
+  const cm = (mm) => `${tidy(mm / 10 * f, 0.1)} ${unit}`;
+  const k = (fig.params.head_size ?? 100) / 100;
+  box.innerHTML = `<p class="small"><b>Scan:</b> ${fig.scan.name}</p>`
+    + (sz ? `<p class="muted small">${fig.params.head_true ? 'On the figure' : 'As scanned'}: ${cm(sz.circumference * (fig.params.head_true ? k : 1))} round, ${cm(sz.breadth * (fig.params.head_true ? k : 1))} wide, ${cm(sz.length * (fig.params.head_true ? k : 1))} long</p>` : '')
+    + '<div class="fb-scan-buttons"><button data-scan="load">Another…</button><button data-scan="rebuild" title="Rebuild the scan as one closed surface, its holes filled">Fill holes</button>'
+    + '<button data-scan="mirror" title="Make the scan even: its left half mirrored onto the right">Mirror</button><button data-scan="drop" title="Back to the body\'s own head">Body\'s head</button></div>';
+  const real = document.createElement('label');
+  real.className = 'check small';
+  real.title = 'On: the scan keeps the size it was scanned at, so gear fitted to the figure fits the person. Off: it is made as wide as the body\'s own head (for miniatures).';
+  real.innerHTML = '<input type="checkbox"> Real size (as scanned)';
+  real.querySelector('input').checked = !!fig.params.head_true;
+  real.querySelector('input').addEventListener('change', (e) => { fig.params.head_true = e.target.checked; setChanged(); showSliders(); rebuild(); });
+  box.append(real);
+  sec.append(box);
+  for (const def of [
+    { key: 'head_size', label: 'Scan size' },
+    { key: 'head_turn', label: 'Scan turn' },
+    { key: 'head_tilt', label: 'Scan tilt (face down)' },
+    { key: 'head_lift', label: 'Scan raise', kind: 'length' },
+  ]) sec.append(sliderRow(def));
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-scan]');
+  if (!b) return;
+  ({ load: loadScan, rebuild: () => cleanScan('rebuild'), mirror: () => cleanScan('mirror'), drop: dropScan })[b.dataset.scan]?.();
+});
 
 // --- building the body --------------------------------------------------------------------------
 
@@ -487,7 +649,10 @@ function poseFigure() {
 // --- files --------------------------------------------------------------------------------------
 
 function figureText() {
-  return JSON.stringify({ format: FORMAT, version: VERSION, maker: MAKER, params: fig.params }, null, 2);
+  const out = { format: FORMAT, version: VERSION, maker: MAKER, params: fig.params };
+  // the scan inside the file, so it opens anywhere (the maker's file path is this computer's)
+  if (fig.params.head_swap === 'scan' && fig.scan) out.scan = { name: fig.scan.name, obj: fig.scan.obj };
+  return JSON.stringify(out, null, 2);
 }
 
 /** Save the figure (asking where, the first time or with `as`): true once saved. */
@@ -517,7 +682,11 @@ async function readFigure(file) {
   if (data?.format !== FORMAT || data.maker !== MAKER || typeof data.params !== 'object') throw new Error(`${file} is not a figure file`);
   if (data.version > VERSION) throw new Error(`${file} was made by a newer FigureBuilder`);
   if (!BODIES[data.params.body]) throw new Error(`${file} uses a body FigureBuilder doesn't offer (${data.params.body})`);
-  return data.params;
+  if (data.params.head_swap === 'scan') {
+    if (typeof data.scan?.obj !== 'string') throw new Error(`${file} has a head scan setting but no scan in it`);
+    data.params.head_file = await scanFile(data.scan.obj);
+  }
+  return { params: data.params, scan: data.scan || null };
 }
 
 async function openFigure(file = null) {
@@ -525,8 +694,8 @@ async function openFigure(file = null) {
   file ||= await host.figureOpenDialog();
   if (!file) return;
   try {
-    const params = await readFigure(file);
-    startFigure(params.body, params, file);
+    const { params, scan } = await readFigure(file);
+    startFigure(params.body, params, file, scan);
     toast(`Opened ${figureName()}`);
   } catch (err) { fail(err); }
 }
@@ -611,5 +780,5 @@ refreshTitle();
 window.figurebuilder = {
   vp, engine, get fig() { return fig; }, get units() { return units; }, get mesh() { return shownMesh; },
   setUnits, startFigure, newFigure, openFigure, readFigure, saveFigure, figureText, exportFigure, rebuild,
-  poseFigure, poseEditorProbe, makerParams, get building() { return building; }, get measures() { return measures; }, settled, reach, GROUPS,
+  poseFigure, poseEditorProbe, makerParams, get building() { return building; }, get measures() { return measures; }, settled, reach, GROUPS, useScan, cleanScan, dropScan, objMesh,
 };

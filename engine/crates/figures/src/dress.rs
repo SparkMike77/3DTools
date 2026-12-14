@@ -79,7 +79,7 @@ pub(crate) fn dress(t: &Template, b: &Build, girth: &[Girth], shaped: &[V3], pos
                 let (v, sk, _) = on_body(t, w, item, &target)?;
                 (v, item.triangles.clone(), sk)
             }
-            HeadSwap::Scan { positions, triangles, size, turn, tilt, lift } => scan_head(t, positions, triangles, *size, *turn, *tilt, *lift)?,
+            HeadSwap::Scan { positions, triangles, size, turn, tilt, lift, true_size } => scan_head(t, positions, triangles, *size, *turn, *tilt, *lift, true_size.map(|u| u / k))?,
             HeadSwap::Own => unreachable!(),
         };
         for (m, from) in wear::cap(&mut v, &mut tris) {
@@ -550,9 +550,11 @@ fn behead(t: &Template, body: &mut Vec<V3>, tris: &mut Vec<[u32; 3]>) {
     wear::cap(body, tris);
 }
 
-/// A head scan fitted in place of the body's head (rest pose): see [`HeadSwap::Scan`].
-#[allow(clippy::type_complexity)]
-fn scan_head(t: &Template, positions: &[V3], triangles: &[[u32; 3]], size: f64, turn: f64, tilt: f64, lift: f64)
+/// A head scan fitted in place of the body's head (rest pose): see [`HeadSwap::Scan`]. `units`:
+/// the model's units one of the scan's is, to keep it its real size (None: as wide as the
+/// body's own head).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn scan_head(t: &Template, positions: &[V3], triangles: &[[u32; 3]], size: f64, turn: f64, tilt: f64, lift: f64, units: Option<f64>)
              -> Result<(Vec<V3>, Vec<[u32; 3]>, Vec<[(u16, f64); 4]>), String> {
     if positions.is_empty() || triangles.is_empty() {
         return Err("the head scan has no surface".into());
@@ -589,7 +591,10 @@ fn scan_head(t: &Template, positions: &[V3], triangles: &[[u32; 3]], size: f64, 
         return Err("the head scan is flat".into());
     }
     let head = &t.head_box;
-    let s = (head.1[0] - head.0[0]) * size / widest;
+    let s = match units {
+        Some(u) => u * size,
+        None => (head.1[0] - head.0[0]) * size / widest,
+    };
     // the middle of the head (above the neck), over the middle of the body's head
     let top: Vec<&V3> = v.iter().filter(|p| p[1] >= neck_y.max(hi[1] - 1.3 * widest)).collect();
     let (tl, th) = bounds_of(top.iter().copied());

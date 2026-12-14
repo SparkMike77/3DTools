@@ -11,3 +11,7 @@ body.figurebuilder #panel { border-left: none; border-right: 1px solid var(--bor
 .fb-slider input[type=number] { text-align: right; }
 .fb-body-name { display: flex; justify-content: space-between; align-items: baseline; }
 body.figurebuilder #pose-dialog { left: 10px; max-width: calc(100% - 20px); }
+.fb-scan { margin: 4px 0 10px; }
+.fb-scan p { margin: 2px 0 6px; }
+.fb-scan-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.fb-scan-buttons button { padding: 3px 8px; }
