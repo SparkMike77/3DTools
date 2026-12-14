@@ -26,6 +26,7 @@
         <div class="menu" id="save-menu" hidden>
           <button data-action="save" title="Save the figure (.figure)">Save<kbd>Ctrl+S</kbd></button>
           <button data-action="save-as" title="Save the figure under a new name">Save As…<kbd>Ctrl+Shift+S</kbd></button>
+          <button data-action="sheet" title="Save the body's measurements as a spreadsheet (CSV) or text, in cm and inches">Measurements sheet…</button>
           <div class="menu-group">Export at</div>
           <button data-export="28" disabled>28 mm</button>
           <button data-export="32" disabled>32 mm</button>
@@ -63,6 +64,13 @@
       <div id="fb-sliders" hidden></div>
     </aside>
     <div id="viewport"></div>
+    <aside id="fb-tape" hidden>
+      <section>
+        <h2>Measurements</h2>
+        <table id="fb-tape-table"></table>
+        <p class="muted small">Taken as a tape lies round the body (over any hollows), standing in the T-pose the body is made in.</p>
+      </section>
+    </aside>
   </main>
 
   <footer id="status">

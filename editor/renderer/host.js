@@ -183,6 +183,7 @@ window.host = {
   // 3DTools FigureBuilder only (its own program has these commands)
   figureSaveDialog: (name) => invoke('figure_save_dialog', { name }),
   figureOpenDialog: () => invoke('figure_open_dialog'),
+  sheetSaveDialog: (name) => invoke('sheet_save_dialog', { name }),
   /** A text file's contents, or null when it isn't there or can't be read. */
   readText: async (file) => { try { return new TextDecoder().decode(await invoke('project_read', { path: file })); } catch { return null; } },
   /** Write a text file (whole, or not at all). */

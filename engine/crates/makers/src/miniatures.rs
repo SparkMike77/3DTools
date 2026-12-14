@@ -716,7 +716,8 @@ pub fn rig(values: &serde_json::Map<String, serde_json::Value>) -> Result<(figur
 /// The bare figure the settings describe, as it is posed, in millimetres (Z up, facing -Y, its
 /// feet at Z 0), before it is made into a printable solid: quick (tens of milliseconds), for a
 /// live view while settings change (3DTools FigureBuilder). Nothing it wears is included.
-pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, Vec<(&'static str, f64)>), String> {
+#[allow(clippy::type_complexity)]
+pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, Vec<(&'static str, f64)>, Vec<figures::tape::Entry>), String> {
     let mut kw = crate::coerce("figure", values)?;
     // only the body: what it wears is never shown here
     for slot in Slot::ALL {
@@ -733,6 +734,8 @@ pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(V
     // (and the model's own standing height, in its units: what a height that follows the
     // lengths is worked out from)
     measures.push(("natural", natural));
+    // and a tailor's (the measurement sheet)
+    let tape = figures::tape(&build)?;
     let mut pts: Vec<[f64; 3]> = f.positions.iter().map(|p| [p[0] * k, -p[2] * k, p[1] * k]).collect();
     let low = pts.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
     if low.is_finite() {
@@ -740,7 +743,7 @@ pub fn preview(values: &serde_json::Map<String, serde_json::Value>) -> Result<(V
             p[2] -= low;
         }
     }
-    Ok((pts, f.triangles, measures))
+    Ok((pts, f.triangles, measures, tape))
 }
 
 /// The figure made into printable parts, in millimetres, on its base. `plain`: the bare body.
@@ -919,7 +922,7 @@ mod tests {
                 ("body".to_string(), json!(body)), ("height".to_string(), json!(cm)), ("pose".to_string(), json!("a_pose")),
                 ("scale".to_string(), json!("full")), ("base".to_string(), json!("none")), ("parts".to_string(), json!("one")),
             ]);
-            let (v, _, _) = preview(&values).unwrap();
+            let (v, _, _, _) = preview(&values).unwrap();
             let (lo, hi) = v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[2]), b.max(p[2])));
             assert!(lo.abs() < 1e-9, "{body}: feet at {lo} mm");
             assert!((hi - cm * 10.0).abs() < cm * 10.0 * 0.01, "{body}: {hi} mm tall in the view for {cm} cm");

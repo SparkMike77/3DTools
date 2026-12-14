@@ -15,3 +15,9 @@ body.figurebuilder #pose-dialog { left: 10px; max-width: calc(100% - 20px); }
 .fb-scan p { margin: 2px 0 6px; }
 .fb-scan-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .fb-scan-buttons button { padding: 3px 8px; }
+#fb-tape { width: 240px; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); }
+#fb-tape[hidden] { display: none; }
+#fb-tape section { padding: 10px 12px 12px; }
+#fb-tape table { width: 100%; border-collapse: collapse; margin: 6px 0 8px; }
+#fb-tape td { padding: 3px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+#fb-tape td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

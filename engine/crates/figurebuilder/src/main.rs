@@ -16,6 +16,11 @@ async fn figure_save_dialog(window: WebviewWindow, name: String) -> Option<Strin
 }
 
 #[tauri::command]
+async fn sheet_save_dialog(window: WebviewWindow, name: String) -> Option<String> {
+    save_as(&window, "Save the measurements", &name, &[("Spreadsheet (CSV)", &["csv"]), ("Text", &["txt"])]).await
+}
+
+#[tauri::command]
 async fn figure_open_dialog(window: WebviewWindow) -> Option<String> {
     apphost::pick_one(&window, "Open a figure", "FigureBuilder figure", &[FIGURE_EXT], false).await
 }
@@ -72,6 +77,7 @@ fn main() {
             apphost::cmd::open_url,
             figure_save_dialog,
             figure_open_dialog,
+            sheet_save_dialog,
             exit_app,
             dev_done
         ])

@@ -637,7 +637,7 @@ fn figure_preview(a: &mut Args) -> Res {
     // a figure's bare body as posed, in mm, not made solid: quick, for a live view (FigureBuilder);
     // base64 f32 positions and u32 triangles (not kept in the engine)
     let values = params(a)?;
-    let (v, t, measures) = makers::figure_preview(&values)?;
+    let (v, t, measures, tape) = makers::figure_preview(&values)?;
     let b64 = |bytes: Vec<u8>| crate::b64::encode(&bytes);
     Ok(json!({
         "count": v.len(),
@@ -645,6 +645,8 @@ fn figure_preview(a: &mut Args) -> Res {
         "tris": b64(t.iter().flatten().flat_map(|i| i.to_le_bytes()).collect()),
         // the body's measurements, metres at life size (see figures::measure)
         "measures": measures.into_iter().map(|(k, m)| (k.to_string(), json!(m))).collect::<Map<String, Value>>(),
+        // a tailor's measurements (metres): the measurement sheet
+        "tape": tape.into_iter().map(|(k, label, m)| json!({"key": k, "label": label, "m": m})).collect::<Vec<_>>(),
     }))
 }
 

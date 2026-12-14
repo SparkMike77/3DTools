@@ -34,6 +34,7 @@ mod dress;
 pub mod custom;
 pub mod fitted;
 pub mod shape;
+pub mod tape;
 
 pub use shape::Shape;
 pub use wear::{Family, Slot};
@@ -806,6 +807,25 @@ pub fn measure(b: &Build) -> Result<(Vec<(&'static str, f64)>, f64), String> {
     Ok((out, natural))
 }
 
+/// A tailor's measurements of the body (metres, life size; see [`tape`]): round the head, neck,
+/// chest, waist, hips, thigh, calf and upper arm, and its height, inseam, arm length and shoulder
+/// width. (The body's own head: a scanned head is measured by itself.)
+pub fn tape(b: &Build) -> Result<Vec<tape::Entry>, String> {
+    let shaped_template = template_for(b)?;
+    let t: &Template = &shaped_template;
+    let girth = girths(t, b);
+    let shaped = reshape(t, &girth);
+    let standing = skin(t, &shaped, &pose(t, b, &Pose::Standing { arms_down: 75.0 })?);
+    let (lo, hi) = span_y(&standing);
+    let k = b.height / (hi - lo);
+    let world = pose(t, b, &Pose::Custom { from: None, turns: vec![], pelvis: None })?;
+    let rest = skin(t, &shaped, &world);
+    let head_j = t.names.iter().position(|n| n == "Head");
+    let head: Vec<V3> = rest.iter().zip(&t.skin).filter(|(_, sk)| Some(shape::dominant(sk)) == head_j).map(|(p, _)| *p).collect();
+    let at = |n: &str| t.names.iter().position(|x| x == n).map(|j| world[j]);
+    Ok(tape::measure(&rest, &t.triangles, &at, &head, k, b.height))
+}
+
 /// A standing pose written as a custom one: the rest pose with each upper arm turned down by
 /// `arms_down`, as [`Pose::Standing`] turns it (in the world, after the rest of the pose). Any other
 /// pose is given back as it is. The pose editor starts from this, so it opens on the pose the
@@ -1365,6 +1385,27 @@ mod tests {
                     let hw = own.iter().find(|m| m.0 == "head_width").unwrap().1;
                     assert!((w - hw).abs() < 0.03 * hw, "{body:?} fitted: {w} m wide, its own head {hw}");
                 }
+            }
+        }
+    }
+
+    /// A tailor's measurements of each body are a person's, and scale with it: 1.2 times as tall
+    /// at the same build (weight up with the square of the height), each 1.2 times, to 0.5 %.
+    #[test]
+    fn tape_measures_a_body() {
+        for body in [Body::Male, Body::Female, Body::Mannequin, Body::MannequinFemale] {
+            let a = tape(&Build { body, ..Build::default() }).unwrap();
+            let b = tape(&Build { body, height: 1.75 * 1.2, weight: 75.0 * 1.44, ..Build::default() }).unwrap();
+            for (x, y) in a.iter().zip(&b) {
+                assert!(x.2 > 0.0, "{body:?} {} is nothing", x.0);
+                let r = y.2 / x.2;
+                assert!((r - 1.2).abs() < 0.006, "{body:?} {}: x{r}", x.0);
+            }
+            let get = |k: &str| a.iter().find(|e| e.0 == k).unwrap().2;
+            // within a person's: 1.75 m, 75 kg
+            for (k, lo, hi) in [("head", 0.5, 0.64), ("neck", 0.26, 0.45), ("chest", 0.8, 1.2), ("waist", 0.6, 1.0), ("hip", 0.85, 1.2),
+                                ("thigh", 0.45, 0.7), ("calf", 0.3, 0.45), ("upper_arm", 0.24, 0.4), ("inseam", 0.7, 0.9), ("arm", 0.45, 0.65)] {
+                assert!(get(k) > lo && get(k) < hi, "{body:?} {k}: {} m", get(k));
             }
         }
     }

@@ -133,7 +133,7 @@ function setUnits(u) {
   units = u;
   localStorage.setItem('fb-units', u);
   for (const b of $$('#units button')) b.classList.toggle('on', b.dataset.units === u);
-  if (fig) showSliders();
+  if (fig) { showSliders(); showTape(); }
 }
 for (const b of $$('#units button')) b.addEventListener('click', () => setUnits(b.dataset.units));
 
@@ -206,6 +206,7 @@ function chooseBody() {
   if (shownMesh) { vp.parts.remove(shownMesh); shownMesh.geometry.dispose(); shownMesh = null; vp.dirty = true; }
   $('#fb-choose').hidden = false;
   $('#fb-sliders').hidden = true;
+  showTape();
   $('#status-text').textContent = 'Choose a body to start';
   refreshTitle();
 }
@@ -592,7 +593,9 @@ async function rebuild(opts = {}) {
       }
       if (again || !fig) continue;
       measures = made.measures || {};
+      tape = made.tape || [];
       show(made);
+      showTape();
       refreshMeasures();
     } while (again);
   } catch (err) {
@@ -627,6 +630,74 @@ function show(data) {
   const size = g.boundingBox.getSize(new THREE.Vector3());
   const tall = units === 'in' ? `${(size.z / 25.4).toFixed(1)} in` : `${(size.z / 10).toFixed(1)} cm`;
   $('#status-text').textContent = `${BODIES[fig.params.body]}: ${tall} tall as built`;
+}
+
+// --- the measurement sheet ----------------------------------------------------------------------
+
+/** A tailor's measurements of the body as last built: [{ key, label, m }]. */
+let tape = [];
+
+/** The measurements, with a scanned head's own round in place of the body's head. */
+function tapeRows() {
+  const rows = tape.map((e) => ({ ...e }));
+  const sc = fig?.params.head_swap === 'scan' && fig.scan?.size;
+  if (sc) {
+    const head = rows.find((r) => r.key === 'head');
+    if (head) {
+      // at its real size, as scanned (times its size); fitted, as wide as the body's own head was
+      const k = fig.params.head_true ? (fig.params.head_size ?? 100) / 100 : (measures.head_width ?? 0) * 1000 / sc.breadth;
+      head.m = sc.circumference / 1000 * k;
+      head.label = 'Head (round, the scan)';
+    }
+  }
+  return rows;
+}
+
+function lengthText(m) {
+  return units === 'in' ? `${tidy(m / 0.0254, 0.1)} in` : `${tidy(m * 100, 0.1)} cm`;
+}
+
+function showTape() {
+  const box = $('#fb-tape');
+  box.hidden = !fig;
+  if (!fig) return;
+  const table = $('#fb-tape-table');
+  table.replaceChildren();
+  for (const r of tapeRows()) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${r.label}</td><td>${lengthText(r.m)}</td>`;
+    table.append(tr);
+  }
+}
+
+/** The sheet as CSV: the measurements, then each slider's, in cm and inches. */
+function sheetText(csv = true) {
+  const q = (x) => (csv && /[",]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x);
+  const line = (cells) => (csv ? cells.map((c) => q(String(c))).join(',') : cells.join('\t'));
+  const cm = (m) => tidy(m * 100, 0.1), inch = (m) => tidy(m / 0.0254, 0.01);
+  const out = [line(['Figure', figureName()]), line(['Body', BODIES[fig.params.body]]), line(['Pose', fig.params.pose === 'custom' ? 'Custom' : 'A-pose']), ''];
+  out.push(line(['Measurement', 'cm', 'in']));
+  for (const r of tapeRows()) out.push(line([r.label, cm(r.m), inch(r.m)]));
+  out.push('', line(['Slider', 'cm', 'in']));
+  for (const g of GROUPS) {
+    for (const d of g.sliders) {
+      if (!d.measure || measures[d.measure] == null) continue;
+      if ((g.title === 'Face' || g.title === 'Head') && fig.params.head_swap === 'scan' && fig.scan) continue;
+      out.push(line([`${g.title}: ${d.label || schema.get(d.key)?.label || d.key}`, cm(measures[d.measure]), inch(measures[d.measure])]));
+    }
+  }
+  return out.join('\r\n') + '\r\n';
+}
+
+async function saveSheet(path = null) {
+  if (!fig || !tape.length) return null;
+  path ||= await host.sheetSaveDialog(`${figureName() === 'Untitled' ? BODIES[fig.params.body] : figureName()} measurements.csv`);
+  if (!path) return null;
+  try {
+    await host.writeText(path, sheetText(!/\.txt$/i.test(path)));
+    toast(`Saved ${path.split(/[\\/]/).pop()}`);
+    return path;
+  } catch (err) { fail(err); return null; }
 }
 
 // --- pose ---------------------------------------------------------------------------------------
@@ -737,6 +808,7 @@ const actions = {
   save: () => { $('#save-menu').hidden = true; saveFigure(); },
   'save-as': () => { $('#save-menu').hidden = true; saveFigure(true); },
   pose: () => poseFigure(),
+  sheet: () => { $('#save-menu').hidden = true; saveSheet(); },
 };
 
 document.addEventListener('click', (e) => {
@@ -780,5 +852,5 @@ refreshTitle();
 window.figurebuilder = {
   vp, engine, get fig() { return fig; }, get units() { return units; }, get mesh() { return shownMesh; },
   setUnits, startFigure, newFigure, openFigure, readFigure, saveFigure, figureText, exportFigure, rebuild,
-  poseFigure, poseEditorProbe, makerParams, get building() { return building; }, get measures() { return measures; }, settled, reach, GROUPS, useScan, cleanScan, dropScan, objMesh,
+  poseFigure, poseEditorProbe, makerParams, get building() { return building; }, get measures() { return measures; }, settled, reach, GROUPS, useScan, cleanScan, dropScan, objMesh, get tape() { return tapeRows(); }, sheetText, saveSheet,
 };
