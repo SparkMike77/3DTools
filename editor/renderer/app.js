@@ -2800,7 +2800,12 @@ function projectData() {
 const hostError = (err) => new Error(String(err?.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
 
 async function saveProject(asNew = false) {
-  if (editing) return false;
+  // An operation still running (a subtract can take half a minute) would leave its objects out
+  // of the file: wait for it, and say so, rather than drop the save without a word.
+  if (editing) {
+    toast('Saving when the current operation finishes…');
+    while (editing) await new Promise((r) => setTimeout(r, 200));
+  }
   let file = project.path;
   if (asNew || !file) {
     file = await host.projectSaveDialog(`${projectName()}.3dtools`);

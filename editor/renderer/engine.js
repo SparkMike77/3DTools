@@ -41,6 +41,18 @@ function clean(err) {
   return msg === 'cancelled' ? new Cancelled('cancelled') : new Error(msg);
 }
 
+// A job you asked for can have to wait for a background check (a big object's health check takes
+// a while) to finish: the status strip shows it waiting then, never nothing.
+let backgroundRunning = false;
+function report(state) {
+  const next = waiting.user.find((j) => j.label);
+  if (next && (!state || state.background) && backgroundRunning) {
+    onBusy({ label: next.label, progress: null, detail: 'Waiting for a background check to finish' });
+    return;
+  }
+  onBusy(state);
+}
+
 async function pump() {
   if (running) return;
   const job = waiting.user.shift() || waiting.background.shift();
@@ -53,23 +65,26 @@ async function pump() {
 export function run(label, cmd, args = {}, { background = false } = {}) {
   const gen = generation;
   return new Promise((resolve, reject) => {
-    (background ? waiting.background : waiting.user).push({ reject, start: async () => {
+    (background ? waiting.background : waiting.user).push({ label: background ? null : label, reject, start: async () => {
       if (gen !== generation) { reject(new Cancelled('cancelled')); return; }
-      onBusy({ label, progress: null, background });
+      backgroundRunning = background;
+      report({ label, progress: null, background });
       let detail = '';   // what the engine last said it was doing; kept while only the fraction moves
       try {
         const result = await host.call(cmd, args, (progress, said) => {
           if (said) detail = said;
-          onBusy({ label, progress, detail, background });
+          report({ label, progress, detail, background });
         });
         noteIds(result);
         resolve(result);
       } catch (err) {
         reject(clean(err));
       } finally {
+        backgroundRunning = false;
         onBusy(null);
       }
     } });
+    if (!background && backgroundRunning) report(null);
     pump();
   });
 }
