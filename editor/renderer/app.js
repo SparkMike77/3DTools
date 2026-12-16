@@ -328,37 +328,59 @@ function toast(msg, { error = false, ms = 6000 } = {}) {
 function fail(err) {
   if (err instanceof engine.Cancelled) { toast('Cancelled'); return; }
   console.error(err);
-  toast(err.message || String(err), { error: true, ms: 12000 });
+  host.logError(`failed: ${err?.stack || err?.message || err}`);
+  toast(err?.message || String(err), { error: true, ms: 12000 });
 }
+
+// Nothing goes wrong in silence: an error nothing else caught is shown and written to errors.log
+// (in the app's data folder), never left only in a console nobody sees.
+function unexpected(what, err) {
+  console.error(what, err);
+  host.logError(`${what}: ${err?.stack || err?.message || err}`);
+  toast(`Something went wrong (${what}): ${err?.message || err}. It was written to errors.log.`, { error: true, ms: 15000 });
+}
+window.addEventListener('error', (e) => unexpected('error', e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => {
+  if (e.reason instanceof engine.Cancelled) return;
+  unexpected('unfinished operation', e.reason);
+});
 
 let editing = 0;   // operations in flight that will replace parts; editing is locked meanwhile
 async function editOp(fn) {
   editing += 1;
-  vp.setLocked(true);
-  refresh();
-  try {
+  try {   // everything after the count goes inside, so a failure can never leave editing locked
+    vp.setLocked(true);
+    refresh();
     return await fn();
   } catch (err) {
     fail(err);
   } finally {
-    editing -= 1;
-    vp.setLocked(editing > 0);
-    refresh();
+    editing = Math.max(0, editing - 1);
+    try {
+      vp.setLocked(editing > 0);
+      refresh();
+    } catch (err) { unexpected('refresh', err); }
   }
 }
 
-// The strip under the toolbar shows jobs you started (not background health checks); it waits a
-// moment before appearing so quick operations don't make the view jump.
+// The strip under the toolbar shows what the engine is doing: a job you started, or else the
+// background work (health checks and the like), marked as such; the cursor is the hourglass
+// meanwhile. Both wait a moment before appearing so quick operations don't make the view jump.
 let jobbarTimer = null;
 function showJobbar(state) {
   const bar = $('#jobbar');
-  if (!state || state.background) {
+  if (!state) {
     clearTimeout(jobbarTimer);
     jobbarTimer = null;
     bar.hidden = true;
+    document.documentElement.classList.remove('working');
     return;
   }
-  $('#jobbar-label').textContent = state.label;
+  const label = state.background ? `${state.label} (background${state.more ? `, ${state.more} more queued` : ''})` : state.label;
+  bar.classList.toggle('background', !!state.background);
+  $('#jobbar-cancel').hidden = !!state.background;
+  $('#jobbar-label').textContent = label;
+  $('#jobbar-label').title = label;
   $('#jobbar-detail').textContent = state.detail || '';
   $('#jobbar-detail').title = state.detail || '';
   bar.classList.toggle('retrying', /(^|· )Retry/.test(state.detail || ''));
@@ -366,7 +388,13 @@ function showJobbar(state) {
   bar.classList.toggle('indeterminate', !known);
   $('#jobbar-fill').style.width = known ? `${Math.round(state.progress * 100)}%` : '';
   $('#jobbar-pct').textContent = known ? `${Math.round(state.progress * 100)}%` : '';
-  if (bar.hidden && !jobbarTimer) jobbarTimer = setTimeout(() => { jobbarTimer = null; bar.hidden = false; }, 200);
+  if (bar.hidden && !jobbarTimer) {
+    jobbarTimer = setTimeout(() => {
+      jobbarTimer = null;
+      bar.hidden = false;
+      document.documentElement.classList.add('working');
+    }, 200);
+  }
 }
 $('#jobbar-cancel').addEventListener('click', () => engine.cancel());
 

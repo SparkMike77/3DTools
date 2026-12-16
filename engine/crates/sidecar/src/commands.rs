@@ -882,11 +882,25 @@ fn boolean_cmd(e: &mut Engine, a: &mut Args, progress: &Step) -> Res {
     let opts = boolean::RepairOpts::from_value(a.take("repair"))?;
     let ma: Vec<Mesh> = ia.iter().map(|x| e.placed(x)).collect::<Result<_, _>>()?;
     let mb: Vec<Mesh> = ib.iter().map(|x| e.placed(x)).collect::<Result<_, _>>()?;
+    // An operand nobody has checked yet is checked now (a check, or waiting for one already
+    // running, is far quicker than the repair given to a mesh of unknown health, and a sound
+    // mesh is then used as it is).
+    for x in ia.iter().chain(&ib) {
+        if x.get("valid").is_some_and(args::truthy) {
+            continue;
+        }
+        let Some(k) = x.get("id").and_then(|v| args::int(v).ok()) else { continue };
+        if e.is_valid(k).is_none() {
+            let m = e.get(&json!(k))?;
+            let ok = crate::store::health(&m, None).get("valid").is_some_and(args::truthy);
+            e.valid.insert(k, ok);
+        }
+    }
     // Clean operands skip the repair (the slow part); the app passes what its health checks found.
     let known = |items: &[Value]| {
         items.iter().all(|x| {
             let id = x.get("id").and_then(|v| args::int(v).ok());
-            id.and_then(|k| e.valid.get(&k).copied()).unwrap_or(false) || x.get("valid").is_some_and(args::truthy)
+            x.get("valid").is_some_and(args::truthy) || id.and_then(|k| e.is_valid(k)).unwrap_or(false)
         })
     };
     let (out, log) = if ma.len() + mb.len() > 2 {

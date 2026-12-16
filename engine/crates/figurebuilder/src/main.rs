@@ -66,6 +66,7 @@ fn main() {
             apphost::cmd::save_dialog,
             apphost::cmd::pose_save_dialog,
             apphost::cmd::poses_path,
+            apphost::cmd::log_error,
             apphost::cmd::confirm,
             apphost::cmd::project_write,
             apphost::cmd::project_read,

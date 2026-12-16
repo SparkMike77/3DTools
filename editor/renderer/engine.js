@@ -1,13 +1,19 @@
-// Calls into the engine, one at a time, with a visible label and progress for each, and a
-// cancel that really stops the work (the engine process is restarted; see host.js).
-// Background jobs (health checks) only run when nothing the user asked for is waiting.
+// Calls into the engine, with a visible label and progress for each, and a cancel that really
+// stops the work (the engine process is restarted; see host.js). What you ask for runs one at a
+// time; background jobs (health checks) run alongside, one at a time among themselves, and never
+// hold up what you ask for (the engine checks on threads of its own). The listener is told what
+// to show: your job if one is running, else the background work, flagged so.
 const host = window.host;
 
-const waiting = { user: [], background: [] };
-let running = false;
+const queues = { user: [], background: [] };
+const busy = { user: false, background: false };
 let generation = 0;
 let onBusy = () => {};
 let onRestart = async () => {};
+let restoring = null;   // while the engine is given its objects back, nothing else is sent
+
+// what each lane is doing now (null when idle)
+const now = { user: null, background: null };
 
 export function setBusyListener(fn) { onBusy = fn; }
 export function setRestartHandler(fn) { onRestart = fn; }
@@ -41,73 +47,83 @@ function clean(err) {
   return msg === 'cancelled' ? new Cancelled('cancelled') : new Error(msg);
 }
 
-// A job you asked for can have to wait for a background check (a big object's health check takes
-// a while) to finish: the status strip shows it waiting then, never nothing.
-let backgroundRunning = false;
-function report(state) {
-  const next = waiting.user.find((j) => j.label);
-  if (next && (!state || state.background) && backgroundRunning) {
-    onBusy({ label: next.label, progress: null, detail: 'Waiting for a background check to finish' });
+/** Tell the listener what to show: your job first, else background work (with how many more
+ * are queued), else nothing. */
+function report() {
+  if (now.user) { onBusy({ ...now.user, background: false }); return; }
+  if (now.background) {
+    const more = queues.background.length;
+    onBusy({ ...now.background, background: true, more });
     return;
   }
-  onBusy(state);
+  onBusy(null);
 }
 
-async function pump() {
-  if (running) return;
-  const job = waiting.user.shift() || waiting.background.shift();
+async function pump(lane) {
+  if (busy[lane]) return;
+  const job = queues[lane].shift();
   if (!job) return;
-  running = true;
-  try { await job.start(); } finally { running = false; pump(); }
+  busy[lane] = true;
+  try {
+    if (restoring && !job.restore) await restoring;
+    await job.start();
+  } finally {
+    busy[lane] = false;
+    now[lane] = null;
+    if (!queues[lane].length) report();   // the next job reports itself: no blink in between
+    pump(lane);
+  }
 }
 
-/** Run one engine command after those already queued. `label` is what the status bar shows. */
+/** Run one engine command after those already queued in its lane. `label` is what the status
+ * strip shows. */
 export function run(label, cmd, args = {}, { background = false } = {}) {
   const gen = generation;
+  const lane = background ? 'background' : 'user';
   return new Promise((resolve, reject) => {
-    (background ? waiting.background : waiting.user).push({ label: background ? null : label, reject, start: async () => {
+    queues[lane].push({ reject, start: async () => {
       if (gen !== generation) { reject(new Cancelled('cancelled')); return; }
-      backgroundRunning = background;
-      report({ label, progress: null, background });
-      let detail = '';   // what the engine last said it was doing; kept while only the fraction moves
+      now[lane] = { label, progress: null, detail: '' };
+      report();
       try {
         const result = await host.call(cmd, args, (progress, said) => {
-          if (said) detail = said;
-          report({ label, progress, detail, background });
+          now[lane] = { label, progress, detail: said || now[lane]?.detail || '' };
+          report();
         });
         noteIds(result);
         resolve(result);
       } catch (err) {
         reject(clean(err));
-      } finally {
-        backgroundRunning = false;
-        onBusy(null);
       }
     } });
-    if (!background && backgroundRunning) report(null);
-    pump();
+    if (background) report();   // a queued check shows in the count at once
+    pump(lane);
   });
 }
 
 /** Stop the running command and drop everything queued behind it. */
 export async function cancel() {
   generation += 1;
-  for (const job of [...waiting.user, ...waiting.background]) job.reject(new Cancelled('cancelled'));
-  waiting.user.length = waiting.background.length = 0;
+  for (const job of [...queues.user, ...queues.background]) job.reject(new Cancelled('cancelled'));
+  queues.user.length = queues.background.length = 0;
   await host.cancel();
 }
 
 // The engine restarts empty after a cancel or a crash; restoring its meshes goes before anything else.
 host.on('engine-restarted', () => {
-  waiting.user.unshift({ reject() {}, start: async () => {
-    onBusy({ label: 'Restoring objects in the engine', progress: null });
+  let done;
+  restoring = new Promise((r) => { done = r; });
+  queues.user.unshift({ restore: true, reject() {}, start: async () => {
+    now.user = { label: 'Restoring objects in the engine', progress: null, detail: '' };
+    report();
     try {
       await onRestart((cmd, args) => host.call(cmd, args).catch((err) => { throw clean(err); }));
     } catch (err) {
       console.error('restore failed', err);
     } finally {
-      onBusy(null);
+      restoring = null;
+      done();
     }
   } });
-  pump();
+  pump('user');
 });

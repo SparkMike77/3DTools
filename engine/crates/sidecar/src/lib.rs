@@ -51,6 +51,7 @@ pub fn send(msg: &Value) {
 pub fn run() {
     memory::install(); // a hard limit, so a runaway task cannot take the whole machine
     let mut engine = store::Engine::new();
+    engine.checks_in_background();
     send(&json!({"id": 0, "result": {"ready": true}}));
     let mut input = std::io::stdin().lock();
     let mut line = String::new();

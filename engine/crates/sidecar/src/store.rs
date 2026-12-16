@@ -3,6 +3,7 @@
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Condvar, Mutex};
 
 use crate::args::Args;
 use crate::progress::Reporter;
@@ -31,6 +32,16 @@ pub struct Engine {
     /// Health checks already done, by mesh id (meshes never change).
     pub valid: HashMap<i64, bool>,
     next_id: i64,
+    /// Health checks running on their own threads (the engine process only): a big part's check
+    /// takes many seconds, and nothing the user asks for may wait behind it.
+    checks: Option<Arc<Checks>>,
+}
+
+/// Each running or finished background check by mesh id: None while it runs, then its verdict.
+#[derive(Default)]
+struct Checks {
+    state: Mutex<HashMap<i64, Option<bool>>>,
+    done: Condvar,
 }
 
 /// What the app is told about a mesh's health.
@@ -64,7 +75,7 @@ pub fn summary(d: &check::Diagnosis) -> String {
 
 impl Engine {
     pub fn new() -> Engine {
-        Engine { meshes: HashMap::new(), valid: HashMap::new(), next_id: 1 }
+        Engine { meshes: HashMap::new(), valid: HashMap::new(), next_id: 1, checks: None }
     }
 
     /// Keep `mesh` (centred on its bounding box) and describe it for the app.
@@ -98,6 +109,9 @@ impl Engine {
         let before = self.meshes.len();
         self.meshes.retain(|k, _| ids.contains(k));
         self.valid.retain(|k, _| ids.contains(k));
+        if let Some(c) = &self.checks {
+            c.state.lock().unwrap().retain(|k, v| ids.contains(k) || v.is_none());
+        }
         (before - self.meshes.len(), self.meshes.len())
     }
 
@@ -145,6 +159,63 @@ impl Engine {
         }
     }
 
+    /// Run health checks ("diagnose") on threads of their own from now on (the engine process;
+    /// the tests' Local engine answers every request in turn).
+    pub fn checks_in_background(&mut self) {
+        self.checks = Some(Arc::new(Checks::default()));
+    }
+
+    /// Whether mesh `k` is known to be valid. A check of it still running is waited for: its
+    /// answer comes sooner than the repair a boolean does on a mesh of unknown health.
+    pub fn is_valid(&self, k: i64) -> Option<bool> {
+        if let Some(&v) = self.valid.get(&k) {
+            return Some(v);
+        }
+        let c = self.checks.as_ref()?;
+        let mut state = c.state.lock().unwrap();
+        loop {
+            match state.get(&k) {
+                None => return None,
+                Some(Some(v)) => return Some(*v),
+                Some(None) => state = c.done.wait(state).unwrap(),
+            }
+        }
+    }
+
+    /// "diagnose" on a thread of its own: the reply is sent from there when the check is done,
+    /// while the engine goes on answering everything else.
+    fn diagnose_in_background(&self, checks: &Arc<Checks>, rid: Value, args: &Map<String, Value>) {
+        let id = args.get("id").cloned().unwrap_or(Value::Null);
+        let m = match self.get(&id) {
+            Ok(m) => (*m).clone(),
+            Err(e) => {
+                crate::send(&json!({"id": rid, "error": e}));
+                return;
+            }
+        };
+        let k = crate::args::int(&id).ok();
+        if let Some(k) = k {
+            checks.state.lock().unwrap().insert(k, None);
+        }
+        let checks = checks.clone();
+        std::thread::spawn(move || {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| health(&m, None)));
+            let verdict = r.as_ref().ok().map(|h| h.get("valid").is_some_and(crate::args::truthy));
+            if let Some(k) = k {
+                let mut state = checks.state.lock().unwrap();
+                match verdict {
+                    Some(v) => state.insert(k, Some(v)),
+                    None => state.remove(&k),
+                };
+                checks.done.notify_all();
+            }
+            crate::send(&match r {
+                Ok(h) => json!({"id": rid, "result": h}),
+                Err(_) => json!({"id": rid, "error": "internal error in the engine while checking the object"}),
+            });
+        });
+    }
+
     pub fn handle(&mut self, req: Value) {
         let rid = req.get("id").cloned().unwrap_or(Value::Null);
         let cmd = req.get("cmd").map(crate::args::string).unwrap_or_else(|| "None".into());
@@ -152,6 +223,12 @@ impl Engine {
             Some(Value::Object(m)) => m.clone(),
             _ => Map::new(),
         };
+        if cmd == "diagnose" {
+            if let Some(checks) = self.checks.clone() {
+                self.diagnose_in_background(&checks, rid, &map);
+                return;
+            }
+        }
         let allowed = map.remove("_memory_ok").and_then(|v| crate::args::float(&v).ok()).map(|x| x as u64); // approved in the editor
         let reporter = Reporter::new(rid.clone());
         let progress = |f: f64, d: Option<&str>| reporter.report(f, d);

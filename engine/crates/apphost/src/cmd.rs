@@ -123,6 +123,25 @@ pub fn poses_path(app: tauri::AppHandle) -> String {
     data.join("poses.json").to_string_lossy().into_owned()
 }
 
+/// Add `line` (with the time) to errors.log in the app's data folder: what went wrong in the page,
+/// kept where it can be read after the fact. Past 1 MB the older half is let go.
+#[tauri::command]
+pub fn log_error(app: tauri::AppHandle, line: String) {
+    use std::io::Write;
+    let data = app.path().app_local_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("3DTools"));
+    let _ = std::fs::create_dir_all(&data);
+    let path = data.join("errors.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1_000_000) {
+        if let Ok(old) = std::fs::read(&path) {
+            let _ = std::fs::write(&path, &old[old.len() / 2..]);
+        }
+    }
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "[{secs}] {}", line.replace('\n', "\n    "));
+    }
+}
+
 /// A question with up to three answers: the index of the one chosen (the last on closing it).
 #[tauri::command]
 pub async fn confirm(window: WebviewWindow, message: String, detail: String, buttons: Vec<String>, warning: Option<bool>) -> usize {

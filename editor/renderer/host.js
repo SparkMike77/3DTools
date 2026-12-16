@@ -180,6 +180,7 @@ window.host = {
   /** Pose files (the pose editor): a save dialog, and where "My poses" is kept. */
   poseSaveDialog: (name) => invoke('pose_save_dialog', { name }),
   posesPath: () => invoke('poses_path'),
+  logError: (line) => invoke('log_error', { line }).catch(() => {}),
   // 3DTools FigureBuilder only (its own program has these commands)
   figureSaveDialog: (name) => invoke('figure_save_dialog', { name }),
   figureOpenDialog: () => invoke('figure_open_dialog'),
