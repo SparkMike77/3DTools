@@ -27,17 +27,79 @@ let uid = 0;
 // lighting (text cut into a face, for one). Skipped on very large meshes, where it costs too much.
 const EDGE_ANGLE = 30;
 const EDGE_MAX_TRIANGLES = 200_000;
-const edgeCache = new WeakMap();
+const edgeCache = new WeakMap();   // geometry -> Promise of its edge geometry
+const EDGE_SLICE = 4_000;          // triangles worked through before letting the window draw
 
+const nextSlice = () => new Promise((r) => setTimeout(r, 0));
+
+/** The crease lines of `geometry`: edges where the two triangles meet at more than EDGE_ANGLE, and
+ * edges with only one triangle. Same lines as THREE.EdgesGeometry, but points are matched once per
+ * vertex (not per triangle corner) and the work is done in slices, so a big mesh never freezes the
+ * window. */
+async function creaseGeometry(geometry) {
+  const pos = geometry.attributes.position.array;
+  const idx = geometry.index.array;
+  const nv = pos.length / 3;
+  // vertices at the same point (to 4 decimals) count as one, as EdgesGeometry does
+  const same = new Uint32Array(nv);
+  const seen = new Map();
+  for (let v = 0; v < nv; v++) {
+    if (v && v % EDGE_SLICE === 0) await nextSlice();
+    const k = `${Math.round(pos[3 * v] * 1e4)},${Math.round(pos[3 * v + 1] * 1e4)},${Math.round(pos[3 * v + 2] * 1e4)}`;
+    let c = seen.get(k);
+    if (c === undefined) { c = v; seen.set(k, v); }
+    same[v] = c;
+  }
+  const cos = Math.cos(THREE.MathUtils.DEG2RAD * EDGE_ANGLE);
+  const nt = idx.length / 3;
+  const normals = new Float32Array(nt * 3);
+  const open = new Map();   // edge key -> triangle that has it, waiting for its partner
+  const out = [];
+  const line = (a, b) => out.push(pos[3 * a], pos[3 * a + 1], pos[3 * a + 2], pos[3 * b], pos[3 * b + 1], pos[3 * b + 2]);
+  for (let t = 0; t < nt; t++) {
+    if (t && t % EDGE_SLICE === 0) await nextSlice();
+    const i0 = idx[3 * t], i1 = idx[3 * t + 1], i2 = idx[3 * t + 2];
+    const ux = pos[3 * i1] - pos[3 * i0], uy = pos[3 * i1 + 1] - pos[3 * i0 + 1], uz = pos[3 * i1 + 2] - pos[3 * i0 + 2];
+    const vx = pos[3 * i2] - pos[3 * i0], vy = pos[3 * i2 + 1] - pos[3 * i0 + 1], vz = pos[3 * i2 + 2] - pos[3 * i0 + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    normals[3 * t] = nx; normals[3 * t + 1] = ny; normals[3 * t + 2] = nz;
+    const c = [same[i0], same[i1], same[i2]];
+    const corner = [i0, i1, i2];
+    if (c[0] === c[1] || c[1] === c[2] || c[0] === c[2]) continue;   // a sliver with no area
+    for (let e = 0; e < 3; e++) {
+      const a = c[e], b = c[(e + 1) % 3];
+      const key = a < b ? a * nv + b : b * nv + a;
+      const other = open.get(key);
+      if (other === undefined) { open.set(key, t * 3 + e); continue; }
+      open.delete(key);
+      const o = (other / 3) | 0;
+      if (nx * normals[3 * o] + ny * normals[3 * o + 1] + nz * normals[3 * o + 2] <= cos) line(corner[e], corner[(e + 1) % 3]);
+    }
+  }
+  for (const v of open.values()) {   // edges with one triangle: the mesh's open borders
+    const t = (v / 3) | 0, e = v % 3;
+    line(idx[3 * t + e], idx[3 * t + (e + 1) % 3]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  return g;
+}
+
+/** The crease lines of a part: empty at first, filled in once worked out (shared by parts that
+ * share a geometry). */
 function edgeLines(geometry, color) {
-  if (geometry.index.count / 3 > EDGE_MAX_TRIANGLES) return new THREE.Object3D();
+  const c = new THREE.Color(color).multiplyScalar(0.45);
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.8 }));
+  if (geometry.index.count / 3 > EDGE_MAX_TRIANGLES) return lines;
   let edges = edgeCache.get(geometry);
   if (!edges) {
-    edges = new THREE.EdgesGeometry(geometry, EDGE_ANGLE);
+    edges = creaseGeometry(geometry);
     edgeCache.set(geometry, edges);
   }
-  const c = new THREE.Color(color).multiplyScalar(0.45);
-  return new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.8 }));
+  edges.then((g) => { lines.geometry = g; vp.dirty = true; }, (err) => console.error('crease lines', err));
+  return lines;
 }
 
 /** Outline of a 2D shape, lifted a hair so it draws over the plate grid. */
