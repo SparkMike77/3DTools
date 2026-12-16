@@ -7,6 +7,7 @@ import { setupHelp, showHelp, hideHelp, helpOpen } from './help.js';
 import { setupRepairSettings, repairSettings, showRepairSettings, hideRepairSettings, repairSettingsOpen } from './repairsettings.js';
 import { setupInspect, inspectActions, refreshInspect, inspectEscape, stopFitting, inspectState, showTrace } from './inspect.js';
 import { setupAgent } from './agent.js';
+import * as figureFile from './figurefile.js';
 import { openPoseEditor, closePoseEditor, poseEditorProbe } from './poseeditor.js';
 
 const host = window.host;
@@ -556,6 +557,9 @@ function checkHealth(parts) {
 async function openFiles(paths) {
   const projectFile = paths.find((p) => /\.3dtools$/i.test(p));
   if (projectFile) return openProject(projectFile);
+  for (const f of paths.filter((p) => /\.figure$/i.test(p))) await openFigure(f);
+  paths = paths.filter((p) => !/\.figure$/i.test(p));
+  if (!paths.length) return;
   const wasEmpty = sceneParts.length === 0;
   const added = [];
   for (const path of paths) {
@@ -582,6 +586,28 @@ async function openFiles(paths) {
   checkHealth(added);
   const tris = added.reduce((n, p) => n + p.triangles, 0);
   toast(`Opened ${added.length} object${added.length > 1 ? 's' : ''}, ${tris.toLocaleString()} triangles`);
+}
+
+/** A FigureBuilder figure (.figure) as a figure-maker part: its body, proportions, pose and head
+ * scan from the file; how it is printed (scale, base, parts) as last used here; nothing worn. The
+ * maker panel opens on it, ready to dress. */
+async function openFigure(file) {
+  const name = baseName(file);
+  const m = makers.byId?.get(figureFile.MAKER);
+  if (!m) { toast('The makers are still loading; try again in a moment', { error: true }); return; }
+  let read;
+  try { read = await figureFile.readFigure(host, file); } catch (err) { fail(new Error(`${name}: ${err.message}`)); return; }
+  const params = Object.fromEntries(m.params.map((p) => [p.key, p.default]));
+  const last = rememberedMaker(m.id);
+  for (const k of ['scale', 'ratio', 'base', 'base_height', 'parts']) if (k in last) params[k] = last[k];
+  Object.assign(params, read.params);
+  const made = await runMaker(m, params);
+  if (!made?.length) return;
+  const figure = made[0];
+  figure.name = name.replace(/\.figure$/i, '');
+  setSelection([figure]);
+  editRecipe(figure);
+  toast(`Opened ${figure.name}: dress it here, or change how it's printed`);
 }
 
 async function addShape(kind) {
@@ -3898,7 +3924,7 @@ const view = $('#viewport');
 host.onFileDrop((type, all) => {
   view.classList.toggle('drop-target', type === 'enter' || type === 'over');
   if (type !== 'drop') return;
-  const models = all.filter((p) => /\.(stl|3mf|obj|step|stp|3dtools)$/i.test(p));
+  const models = all.filter((p) => /\.(stl|3mf|obj|step|stp|3dtools|figure)$/i.test(p));
   const picture = all.find((p) => /\.(png|jpe?g|bmp|gif|webp|tiff?|svg)$/i.test(p));
   if (models.length) openFiles(models);
   else if (picture && !$('#trace-dialog').hidden) inspectState.chooseTracePicture(picture);

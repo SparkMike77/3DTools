@@ -9,15 +9,13 @@ import * as THREE from 'three';
 import { Viewport } from './viewport.js';
 import * as engine from './engine.js';
 import { openPoseEditor, closePoseEditor, poseEditorProbe } from './poseeditor.js';
+import * as figureFile from './figurefile.js';
 
 const host = window.host;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
-const MAKER = 'figure';
-const FORMAT = '3dtools-figure';
-const VERSION = 1;
-const BODIES = { male: 'Male', female: 'Female', mannequin: 'Mannequin', mannequin_female: 'Female mannequin' };
+const { MAKER, BODIES } = figureFile;
 /** The pose every new figure starts in. */
 const A_POSE = 'a_pose';
 
@@ -420,19 +418,8 @@ function objMesh(text) {
   return { vertices: new Float64Array(v), triangles: new Uint32Array(t) };
 }
 
-function hashOf(text) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
-  return h.toString(16).padStart(8, '0');
-}
-
 /** The scan written where the maker reads it (this program's data folder): its path. */
-async function scanFile(obj) {
-  const dir = (await host.posesPath()).replace(/[\\/][^\\/]+$/, '');
-  const path = `${dir}\\scan-${hashOf(obj)}.obj`;
-  await host.writeText(path, obj);
-  return path;
-}
+const scanFile = (obj) => figureFile.scanFile(host, obj);
 
 /** The scan in the engine (put back after a restart): its id. */
 async function scanId() {
@@ -799,12 +786,7 @@ function poseFigure() {
 // --- files --------------------------------------------------------------------------------------
 
 function figureText() {
-  const out = { format: FORMAT, version: VERSION, maker: MAKER, params: fig.params };
-  // the scan inside the file, so it opens anywhere (the maker's file path is this computer's)
-  if (fig.params.head_swap === 'scan' && fig.scan) out.scan = { name: fig.scan.name, obj: fig.scan.obj };
-  // the person's measurements it was fitted to (metres)
-  if (fig.person) out.person = fig.person;
-  return JSON.stringify(out, null, 2);
+  return figureFile.figureText(fig.params, fig.scan, fig.person);
 }
 
 /** Save the figure (asking where, the first time or with `as`): true once saved. */
@@ -826,20 +808,7 @@ async function saveFigure(as = false) {
 }
 
 /** Read a .figure file: its settings, or an error saying what is wrong with it. */
-async function readFigure(file) {
-  const text = await host.readText(file);
-  if (text == null) throw new Error(`Could not read ${file}`);
-  let data;
-  try { data = JSON.parse(text); } catch { throw new Error(`${file} is not a figure file`); }
-  if (data?.format !== FORMAT || data.maker !== MAKER || typeof data.params !== 'object') throw new Error(`${file} is not a figure file`);
-  if (data.version > VERSION) throw new Error(`${file} was made by a newer FigureBuilder`);
-  if (!BODIES[data.params.body]) throw new Error(`${file} uses a body FigureBuilder doesn't offer (${data.params.body})`);
-  if (data.params.head_swap === 'scan') {
-    if (typeof data.scan?.obj !== 'string') throw new Error(`${file} has a head scan setting but no scan in it`);
-    data.params.head_file = await scanFile(data.scan.obj);
-  }
-  return { params: data.params, scan: data.scan || null, person: data.person || null };
-}
+const readFigure = (file) => figureFile.readFigure(host, file);
 
 async function openFigure(file = null) {
   if (!(await dropChanges('Open another figure'))) return;

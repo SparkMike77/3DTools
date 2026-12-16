@@ -26,7 +26,7 @@ async fn open_dialog(window: WebviewWindow) -> Vec<String> {
         .file()
         .set_parent(&window)
         .set_title("Open models")
-        .add_filter("Models and projects", &["stl", "3mf", "obj", "step", "stp", PROJECT_EXT])
+        .add_filter("Models, projects and figures", &["stl", "3mf", "obj", "step", "stp", PROJECT_EXT, "figure"])
         .pick_files(move |f| {
             let _ = tx.send(f);
         });

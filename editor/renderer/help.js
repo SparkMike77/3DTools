@@ -11,7 +11,9 @@ const TOPICS = [
     body: `
       <p><b>Add Object…</b> (in the Open menu, the folder button ▾ at the far left of the top bar, or <kbd>Ctrl</kbd>+<kbd>O</kbd>) adds STL, 3MF, OBJ and STEP files to the scene without removing anything; each
       is set down at a free spot on the plate. Pick several files at once in the dialog if you like.
-      Dropping files onto the window does the same. STEP files (<code>.step</code>, <code>.stp</code>, from CAD
+      Dropping files onto the window does the same. A FigureBuilder figure (<code>.figure</code>) comes in as a figure-maker
+      figure with its body, proportions, pose and head scan, printed at the scale you last used, and the figure maker
+      opens on it so you can dress it. STEP files (<code>.step</code>, <code>.stp</code>, from CAD
       programs such as Fusion, Onshape, SolidWorks or FreeCAD) are meshed from their exact surfaces, staying within
       0.02 mm of them: each solid becomes a part, named after the file when there is only one, else after its part
       in the assembly (an assembly's parts open as a group; click one part's name in the list to pick it alone).
