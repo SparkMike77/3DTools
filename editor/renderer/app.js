@@ -160,9 +160,10 @@ class Part {
     return g;
   }
 
-  static fromEngine(data, { matrix, name, color } = {}) {
+  static fromEngine(data, { matrix, name, color, base } = {}) {
     if (data.health) health.set(data.id, data.health);
     const part = new Part(data.id, Part.geometryOf(data), name ?? data.name, color ?? nextColor(), matrix);
+    if (base) part.base = base;
     if (data.recipe) {
       part.recipe = data.recipe;
       part.genCenter = data.center;
@@ -2476,6 +2477,7 @@ async function cutParts(parts, point, normal, keep) {
       items: parts.map((p) => p.item()), point: point.toArray(), normal: normal.toArray(), keep, repair: repairSettings(),
     });
     const removed = [], added = [], notes = [];
+    const taken = takenNames(parts.filter((p, i) => res[i]));
     res.forEach((r, i) => {
       const p = parts[i];
       if (!r) { notes.push(`${p.name}: the plane does not cross it`); return; }
@@ -2483,7 +2485,7 @@ async function cutParts(parts, point, normal, keep) {
       const halves = [r.above, r.below].filter(Boolean);
       halves.forEach((d, k) => added.push(Part.fromEngine(d, {
         matrix: translation(...d.center), color: k ? nextColor() : p.color,
-        name: halves.length > 1 ? `${p.name} ${'AB'[k]}` : p.name,
+        name: halves.length > 1 ? freshName(stem(p), letters(), taken) : p.name, base: halves.length > 1 ? stem(p) : p.base,
       })));
       if (r.repaired) notes.push(`${p.name} was repaired before cutting`);
     });
@@ -2506,10 +2508,33 @@ $('#cut-offset').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('
 
 // --- arranging ----------------------------------------------------------------------
 
-/** A copy of `p` at `matrix`, sharing its mesh. */
-function copyPart(p, matrix, name = `${p.name} copy`) {
-  if (p.sketch) return sketchPart(p.sketch, name, p.color, matrix);
-  const c = new Part(p.pyId, p.geometry, name, p.color, matrix);
+// Automatic names grow from a stem, the name the user gave (or the file's), and never pile up:
+// cutting "Mount" gives "Mount A" and "Mount B", cutting "Mount A" again gives "Mount A" and
+// "Mount C", and copies are "Mount 2", "Mount 3"... Renaming an object makes its name the stem.
+
+/** The name an object's automatic names grow from. */
+const stem = (p) => p.base ?? p.name;
+
+/** The names other objects already have, leaving out `going` (objects being replaced). */
+const takenNames = (going = []) => new Set(sceneParts.filter((p) => !going.includes(p)).map((p) => p.name));
+
+/** `${base} ${label}` for the first label not taken; the name is then taken. */
+function freshName(base, labels, taken) {
+  for (const l of labels) {
+    const name = `${base} ${l}`;
+    if (!taken.has(name)) { taken.add(name); return name; }
+  }
+}
+
+function* letters() { for (let i = 0; ; i++) yield String.fromCharCode(65 + (i % 26)) + (i < 26 ? '' : Math.floor(i / 26) + 1); }
+function* numbers(from = 2) { for (let n = from; ; n++) yield n; }
+
+/** A copy of `p` at `matrix`, sharing its mesh, named after it ("Mount 2"). */
+function copyPart(p, matrix, taken) {
+  const name = freshName(stem(p), numbers(), taken);
+  const c = p.sketch ? sketchPart(p.sketch, name, p.color, matrix) : new Part(p.pyId, p.geometry, name, p.color, matrix);
+  c.base = stem(p);
+  if (p.sketch) return c;
   c.recipe = p.recipe;
   c.genCenter = p.genCenter;
   if (p.picture) c.setPicture(p.picture);
@@ -2530,7 +2555,8 @@ function duplicate() {
     const box = selectionBox(sources);
     step = translation(box.max.x - box.min.x + 5, 0, 0);
   }
-  const copies = sources.map((p) => copyPart(p, step.clone().multiply(p.mesh.matrix), p.name.endsWith(' copy') ? p.name : undefined));
+  const taken = takenNames();
+  const copies = sources.map((p) => copyPart(p, step.clone().multiply(p.mesh.matrix), taken));
   regroup(sources, copies);
   doCmd(replaceCmd('Duplicate', [], copies));
   lastDup = { from: sources.map((p) => p.mesh.matrix.clone()), copies };
@@ -2585,7 +2611,8 @@ function makePattern() {
     const c = new THREE.Vector3(num('#pat-cx') || 0, num('#pat-cy') || 0, 0);
     for (let k = 1; k < count; k++) steps.push(about(c, new THREE.Matrix4().makeRotationZ(THREE.MathUtils.degToRad(each * k))));
   }
-  const copies = steps.flatMap((m, k) => regroup(parts, parts.map((p) => copyPart(p, m.clone().multiply(p.mesh.matrix), `${p.name} ${k + 2}`))));
+  const taken = takenNames();
+  const copies = steps.flatMap((m) => regroup(parts, parts.map((p) => copyPart(p, m.clone().multiply(p.mesh.matrix), taken))));
   doCmd(replaceCmd(`${pattern.kind === 'linear' ? 'Row' : 'Circle'} of ${count}`, [], copies));
   setSelection([...parts, ...copies]);
   toast(`${copies.length} copies added`);
@@ -2891,6 +2918,7 @@ function projectData() {
   const index = new Map(), meshes = [];
   const parts = sceneParts.map((p) => {
     const e = { name: p.name, color: p.color, matrix: Array.from(p.mesh.matrix.elements) };
+    if (p.base) e.base = p.base;
     if (p.sketch) e.sketch = p.sketch;
     else {
       if (!index.has(p.geometry)) {
@@ -3002,6 +3030,7 @@ async function loadProject(file) {
       part = new Part(m.id, m.geometry, e.name, e.color, matrix.multiply(translation(...m.center)));
     }
     if (e.recipe) Object.assign(part, { recipe: e.recipe, genCenter: e.genCenter });
+    if (e.base) part.base = e.base;
     if (e.picture) part.setPicture(e.picture);
     Object.assign(part, { group: e.group ?? null, hidden: !!e.hidden, transparent: !!e.transparent, locked: !!e.locked });
     part.applyLook();
@@ -3234,7 +3263,9 @@ function partRow(p, member = false) {
   li.querySelector('.tris').textContent = p.sketch ? '2D' : p.triangles.toLocaleString();
   li.querySelector('.health').textContent = state[1];
   li.querySelector('.health').title = state[2];
-  li.title = `${p.name}: ${state[2]}` + (p.locked ? ' (locked)' : '') + (p.hidden ? ' (hidden)' : p.transparent ? ' (see-through)' : '');
+  li.dataset.uid = p.uid;
+  li.title = `${p.name}: ${state[2]}` + (p.locked ? ' (locked)' : '') + (p.hidden ? ' (hidden)' : p.transparent ? ' (see-through)' : '')
+    + '\nDouble-click or F2 to rename';
   li.append(
     toggleButton(p.locked, [ICON.unlock, ICON.lock], ['Lock: keep it in view but out of reach', 'Unlock'], () => setFlag([p], 'locked', !p.locked)),
     lookButton(p.look, () => setLook([p], nextLook(p.look))));
@@ -3245,30 +3276,47 @@ function partRow(p, member = false) {
     if (e.ctrlKey || e.shiftKey) setSelection(selection.includes(p) ? selection.filter((q) => q !== p) : [...selection, p]);
     else setSelection([p]);
   });
-  li.addEventListener('dblclick', () => rename(p, li.querySelector('.name')));
   return li;
 }
 
-function rename(part, el) {
-  const input = document.createElement('input');
-  input.value = part.name;
-  el.replaceChildren(input);
-  input.focus();
-  input.select();
-  const finish = (save) => {
-    const name = input.value.trim();
-    if (save && name && name !== part.name) {
-      const old = part.name;
-      doCmd({ label: 'Rename', redo() { part.name = name; refresh(); }, undo() { part.name = old; refresh(); } });
-    } else refresh();
-  };
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') finish(true);
-    if (e.key === 'Escape') finish(false);
-    e.stopPropagation();
-  });
-  input.addEventListener('blur', () => finish(true));
+// Renaming: the name field under Selection, which the list's rebuilds never touch, so a
+// background check finishing mid-typing can't throw the edit away. Double-clicking a row in the
+// list or pressing F2 puts the cursor in it; Enter or clicking away keeps the name, Esc drops it.
+const selName = $('#sel-name');
+let naming = null;   // the object the field is renaming while it has the cursor
+
+function renamePart(part, name) {
+  const old = [part.name, part.base];
+  doCmd({ label: 'Rename', redo() { part.name = name; part.base = undefined; refresh(); }, undo() { [part.name, part.base] = old; refresh(); } });
 }
+
+function startRename(part) {
+  if (!selection.includes(part) || selection.length !== 1) setSelection([part]);
+  if (selection[0] !== part) return;   // hidden or locked: not selectable
+  selName.focus();
+  selName.select();
+}
+
+selName.addEventListener('focus', () => { naming = selection.length === 1 ? selection[0] : null; });
+selName.addEventListener('blur', () => {
+  const part = naming, name = selName.value.trim();
+  naming = null;
+  if (part && name && name !== part.name && sceneParts.includes(part)) renamePart(part, name);
+  else refresh();
+});
+selName.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter') selName.blur();
+  else if (e.key === 'Escape') { if (naming) selName.value = naming.name; selName.blur(); }
+});
+// The list's rows are rebuilt by the first click (the selection changed), so the second click of a
+// double-click lands on a new row and the browser never sends 'dblclick': count the clicks instead.
+$('#object-list').addEventListener('click', (e) => {
+  if (e.detail !== 2 || e.target.closest('button')) return;
+  const uid = Number(e.target.closest('li[data-uid]')?.dataset.uid);
+  const part = uid && sceneParts.find((p) => p.uid === uid);
+  if (part) startRename(part);
+});
 
 function refresh() {
   const n = selection.length;
@@ -3301,7 +3349,9 @@ function refresh() {
 
   if (n) {
     const tris = selection.reduce((t, p) => t + p.triangles, 0);
-    $('#sel-title').textContent = n === 1 ? selection[0].name : `${n} objects`;
+    $('#sel-title').textContent = n === 1 ? 'Selected object' : `${n} objects`;
+    selName.hidden = n !== 1;
+    if (n === 1 && document.activeElement !== selName) selName.value = selection[0].name;
     const h = n === 1 ? selection[0].health : null;
     const flatN = selection.filter((p) => p.sketch).length;
     $('#sel-info').textContent = flatN === n ? `${n === 1 ? 'A 2D shape' : `${n} 2D shapes`} on the plate`
@@ -3310,6 +3360,7 @@ function refresh() {
     refreshSelectionFields();
   } else {
     $('#sel-title').textContent = 'Selection';
+    selName.hidden = true;
     $('#sel-info').textContent = 'Click an object to select it; Ctrl+click to add more.';
     for (const id of ['#size-x', '#size-y', '#size-z', '#pos-x', '#pos-y', '#pos-z']) $(id).value = '';
   }
@@ -3897,6 +3948,7 @@ document.addEventListener('keydown', (e) => {
   }
   else if (k === 'enter') { if (cut.active) applyCut(); else return; }
   else if (k === 'f1') showHelp();
+  else if (k === 'f2') { if (selection.length === 1) startRename(selection[0]); }
   else if (k === 'c') { if (free && !selection.some((p) => p.sketch)) startCut(); }
   else if (k === 't') showGenerator('text');
   else if (k === 'm') toggleMeasure();
@@ -3975,7 +4027,7 @@ setupAgent({
   get parts() { return sceneParts; }, get selection() { return selection; }, get editing() { return editing > 0; },
   get keepOnPlate() { return keepOnPlate; },
   setSelection, refresh, doCmd, replaceCmd, transformCmd, transformSelection, translation, about, selectionBox, settle,
-  placeOnPlate, checkHealth, copyPart, regroup, editOp, openFiles, combine, repair, simplify, separate, hull, remakeStep, stepSource: (key) => stepSources.get(key),
+  placeOnPlate, checkHealth, copyPart, takenNames, renamePart, regroup, editOp, openFiles, combine, repair, simplify, separate, hull, remakeStep, stepSource: (key) => stepSources.get(key),
   saveProject, loadProject, resetScene,
 });
 // Once the page is up: work a crashed editor left unsaved is offered back, then the files the

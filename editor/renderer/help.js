@@ -89,6 +89,9 @@ const TOPICS = [
           figure, standing).</li>
         <li><b>Text</b> (<kbd>T</kbd>).</li>
         <li><b>Duplicate</b> (one cylinder becoming two, or <kbd>Ctrl</kbd>+<kbd>D</kbd>) copies the selected object.</li>
+        <li><b>Rename</b> an object in the name field under Selection: click it, double-click the object in the list,
+          or press <kbd>F2</kbd>, then type and press <kbd>Enter</kbd> (<kbd>Esc</kbd> keeps the old name). Copies and
+          cut pieces are named after it: <i>Lid 2</i>, <i>Lid A</i> and <i>Lid B</i>, never <i>Lid A B copy</i>.</li>
       </ul>`,
   },
   {

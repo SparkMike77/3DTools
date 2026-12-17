@@ -383,10 +383,10 @@ export function setupAgent(ed) {
       const ps = pick(parts);
       const box = ed.selectionBox(ps);
       const step = offset ? point(offset, 'offset') : new THREE.Vector3(box.max.x - box.min.x + 5, 0, 0);
-      const copies = [];
+      const copies = [], taken = ed.takenNames();
       for (let k = 1; k <= count; k++) {
         const move = ed.translation(step.x * k, step.y * k, step.z * k);
-        const these = ps.map((p) => ed.copyPart(p, move.clone().multiply(p.mesh.matrix), p.name.endsWith(' copy') ? p.name : undefined));
+        const these = ps.map((p) => ed.copyPart(p, move.clone().multiply(p.mesh.matrix), taken));
         ed.regroup(ps, these);
         copies.push(...these);
       }
@@ -400,13 +400,7 @@ export function setupAgent(ed) {
 
     rename: ({ part, name }) => {
       const p = find(part);
-      const before = p.name;
-      if (before === name) return;
-      ed.doCmd({
-        label: `Rename to ${name}`,
-        redo() { p.name = name; ed.setSelection([p]); },
-        undo() { p.name = before; ed.setSelection([p]); },
-      });
+      if (p.name !== name) ed.renamePart(p, name);
     },
 
     select: ({ parts }) => {
