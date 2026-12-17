@@ -37,6 +37,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "figure_rig" => figure_rig(&mut a),
         "figure_preview" => figure_preview(&mut a),
         "figure_fit" => figure_fit(&mut a),
+        "figure_glb" => figure_glb(&mut a),
         "offset2d" => offset2d(&mut a),
         "texture" => texture(e, &mut a, progress),
         "texture_region" => texture_region(e, &mut a),
@@ -632,6 +633,15 @@ fn figure_rig(a: &mut Args) -> Res {
         "skin_joints": b64(r.skin.iter().flatten().flat_map(|(j, _)| j.to_le_bytes()).collect()),
         "skin_weights": f32s(r.skin.iter().flatten().map(|(_, w)| *w).collect()),
     }))
+}
+
+fn figure_glb(a: &mut Args) -> Res {
+    // a figure's bare body, rigged (skeleton and skin weights), as a .glb file at `path`
+    let values = params(a)?;
+    let path = a.s("path")?;
+    let (bytes, triangles, joints) = makers::figure_glb(&values)?;
+    std::fs::write(&path, &bytes).map_err(|err| format!("could not write {path}: {err}"))?;
+    Ok(json!({"path": path_str(&path), "bytes": bytes.len(), "triangles": triangles, "joints": joints}))
 }
 
 fn figure_fit(a: &mut Args) -> Res {

@@ -849,6 +849,19 @@ async function exportFigure(scale, path = null) {
   } catch (err) { fail(err); return null; }
 }
 
+/** The bare body rigged (skeleton and skin weights) as a .glb, life size, for animation tools. */
+async function exportRigged(path = null) {
+  if (!fig) return null;
+  const base = figureName() === 'Untitled' ? BODIES[fig.params.body] : figureName();
+  path ||= await host.glbSaveDialog(`${base} rigged.glb`);
+  if (!path) return null;
+  try {
+    const r = await engine.run('Exporting the rigged model', 'figure_glb', { path, params: makerParams('full') });
+    toast(`Exported ${r.path.split(/[\\/]/).pop()}: ${r.joints} joints, ${r.triangles.toLocaleString()} triangles`);
+    return r;
+  } catch (err) { fail(err); return null; }
+}
+
 // --- toolbar ----------------------------------------------------------------------------------
 
 const actions = {
@@ -860,6 +873,7 @@ const actions = {
   'save-as': () => { $('#save-menu').hidden = true; saveFigure(true); },
   pose: () => poseFigure(),
   sheet: () => { $('#save-menu').hidden = true; saveSheet(); },
+  'export-glb': () => { $('#save-menu').hidden = true; exportRigged(); },
 };
 
 document.addEventListener('click', (e) => {
@@ -903,5 +917,5 @@ refreshTitle();
 window.figurebuilder = {
   vp, engine, get fig() { return fig; }, get units() { return units; }, get mesh() { return shownMesh; },
   setUnits, startFigure, newFigure, openFigure, readFigure, saveFigure, figureText, exportFigure, rebuild,
-  poseFigure, poseEditorProbe, makerParams, get building() { return building; }, get measures() { return measures; }, settled, reach, GROUPS, useScan, cleanScan, dropScan, objMesh, get tape() { return tapeRows(); }, sheetText, saveSheet, openFit, fitToPerson,
+  poseFigure, poseEditorProbe, makerParams, get building() { return building; }, get measures() { return measures; }, settled, reach, GROUPS, useScan, cleanScan, dropScan, objMesh, get tape() { return tapeRows(); }, sheetText, saveSheet, exportRigged, openFit, fitToPerson,
 };

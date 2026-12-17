@@ -18,7 +18,7 @@ fn joint(t: &Template, name: &str) -> Result<usize, String> {
     t.names.iter().position(|n| n == name).ok_or_else(|| format!("the body has no joint {name}"))
 }
 
-fn head_weight(t: &Template, sk: &[(u16, f64); 4]) -> f64 {
+pub(crate) fn head_weight(t: &Template, sk: &[(u16, f64); 4]) -> f64 {
     let total: f64 = sk.iter().map(|x| x.1).sum();
     sk.iter().filter(|x| t.names[x.0 as usize] == "Head").map(|x| x.1).sum::<f64>() / total.max(1e-12)
 }
@@ -554,7 +554,7 @@ fn behead(t: &Template, body: &mut Vec<V3>, tris: &mut Vec<[u32; 3]>) {
 /// the model's units one of the scan's is, to keep it its real size (None: as wide as the
 /// body's own head).
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn scan_head(t: &Template, positions: &[V3], triangles: &[[u32; 3]], size: f64, turn: f64, tilt: f64, lift: f64, units: Option<f64>)
+pub(crate) fn scan_head(t: &Template, positions: &[V3], triangles: &[[u32; 3]], size: f64, turn: f64, tilt: f64, lift: f64, units: Option<f64>)
              -> Result<(Vec<V3>, Vec<[u32; 3]>, Vec<[(u16, f64); 4]>), String> {
     if positions.is_empty() || triangles.is_empty() {
         return Err("the head scan has no surface".into());

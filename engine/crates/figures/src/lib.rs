@@ -35,6 +35,7 @@ pub mod custom;
 pub mod fitted;
 pub mod shape;
 pub mod tape;
+pub mod rigged;
 
 pub use shape::Shape;
 pub use wear::{Family, Slot};

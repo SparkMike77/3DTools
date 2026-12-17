@@ -344,6 +344,11 @@ pub fn figure_preview(values: &serde_json::Map<String, serde_json::Value>) -> Re
     miniatures::preview(values)
 }
 
+/// A figure's bare body as a rigged .glb file, its triangles and its joints.
+pub fn figure_glb(values: &Map<String, Value>) -> Result<(Vec<u8>, usize, usize), String> {
+    miniatures::glb(values)
+}
+
 pub fn figure_rig(values: &Map<String, Value>) -> Result<(figures::Rig, Option<(String, f64)>, Option<String>), String> {
     miniatures::rig(values)
 }

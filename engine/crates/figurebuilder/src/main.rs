@@ -21,6 +21,11 @@ async fn sheet_save_dialog(window: WebviewWindow, name: String) -> Option<String
 }
 
 #[tauri::command]
+async fn glb_save_dialog(window: WebviewWindow, name: String) -> Option<String> {
+    save_as(&window, "Export a rigged model", &name, &[("glTF binary, rigged (.glb)", &["glb"])]).await
+}
+
+#[tauri::command]
 async fn figure_open_dialog(window: WebviewWindow) -> Option<String> {
     apphost::pick_one(&window, "Open a figure", "FigureBuilder figure", &[FIGURE_EXT], false).await
 }
@@ -79,6 +84,7 @@ fn main() {
             figure_save_dialog,
             figure_open_dialog,
             sheet_save_dialog,
+            glb_save_dialog,
             exit_app,
             dev_done
         ])

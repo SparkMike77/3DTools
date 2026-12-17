@@ -713,6 +713,15 @@ pub fn rig(values: &serde_json::Map<String, serde_json::Value>) -> Result<(figur
     Ok((figures::rig(&build)?, from, standing))
 }
 
+/// The bare body (with a scanned head, if it has one) rigged, as a .glb file; its triangles and joints.
+pub fn glb(values: &serde_json::Map<String, serde_json::Value>) -> Result<(Vec<u8>, usize, usize), String> {
+    let kw = crate::coerce("figure", values)?;
+    let build = build_of(&Values(kw))?;
+    let bytes = figures::rigged::glb(&build)?;
+    let s = figures::glb::read(&bytes)?;
+    Ok((bytes, s.triangles.len(), s.joints.len()))
+}
+
 /// The settings changed so the body gives a person's measurements (`want`: the tape's keys,
 /// metres; see figures::fit), and how each came out: (key, wanted, got, reached, why not).
 #[allow(clippy::type_complexity)]
