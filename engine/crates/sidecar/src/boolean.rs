@@ -17,7 +17,8 @@ const FLUSH_REL: f64 = 5e-4; // faces this close (x model size) count as level w
 const FLUSH_MAX: f64 = 0.02; // ... up to this many mm
 const FLUSH_ANGLE: f64 = 1e-4; // radians: and this close to parallel
 const TWIN: f64 = 1e-14; // points this close (x model size) in a result are one point, rounded twice
-const SETTLE_ROUNDS: usize = 3; // settling passes tried on a result whose rounding made faces cross
+const RESOLVE_MAX: usize = 10_000; // results up to this many triangles are cut apart again exactly when faces still cross
+const SETTLE_KEEP_MAX: usize = 100; // a result left with at most this many faults is kept (marked), not refused
 const LEVEL: f64 = 1e-12; // corners this near a plane (x model size) are on it: rounding, not a step
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -379,26 +380,34 @@ fn engine_once(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step) -> Optio
             // neighbours; splitting needles away settles that (kept only if it does).
             let mut fixed = without_needles(&out);
             dd = check::diagnose(&fixed.v, &fixed.f, Some(region));
-            let mut rounds = 0;
-            while !dd.valid() {
-                // Rounding also leaves exactly distinct points a few ulps apart, with slivers
-                // between them folding over their flat neighbours: weld such twins and split the
-                // needles left. If faces still cross, resolve the rounded result exactly (cutting
-                // them apart again) and settle that the same way.
-                if rounds == SETTLE_ROUNDS {
-                    return None;
-                }
+            // Rounding also leaves exactly distinct points a few ulps apart, with slivers between
+            // them folding over their flat neighbours: weld such twins and split the needles left.
+            if !dd.valid() {
                 step(0.8, Some(&format!("Settling where rounding made faces cross ({})", count(dd.self_intersections, "crossing"))));
-                if rounds > 0 {
-                    let res = arrange::run(&fixed.v, &fixed.f, &vec![0u8; fixed.f.len()], arrange::Op::Resolve).ok()?;
-                    let (rv, rf, _) = repair::topology::repair_topology(&res.vertices, &res.triangles, Some(0.0), &mut |_| {});
-                    fixed = Mesh::new(rv, rf, out.name.clone());
+                let cand = settled(&fixed);
+                let cd = check::diagnose(&cand.v, &cand.f, Some(region));
+                if (cd.valid() || faults(&cd) <= faults(&dd)) && in_bounds(if cand.f.is_empty() { 0.0 } else { signed_volume(&cand) }) {
+                    (fixed, dd) = (cand, cd);
                 }
-                fixed = settled(&fixed);
-                dd = check::diagnose(&fixed.v, &fixed.f, Some(region));
-                rounds += 1;
             }
-            if rounds > 0 && !in_bounds(if fixed.f.is_empty() { 0.0 } else { signed_volume(&fixed) }) {
+            // If faces still cross, resolve the rounded result exactly (cutting them apart again)
+            // and settle that: once, kept only if it leaves fewer faults, and only on a result
+            // small enough for it to be quick. On a big one it can take minutes and make things
+            // far worse (6 crossings became 25,096 in 125 s on a 27,000-triangle merge).
+            if !dd.valid() && fixed.f.len() <= RESOLVE_MAX {
+                step(0.9, Some(&format!("Cutting apart faces that still cross ({})", count(dd.self_intersections, "crossing"))));
+                if let Ok(res) = arrange::run(&fixed.v, &fixed.f, &vec![0u8; fixed.f.len()], arrange::Op::Resolve) {
+                    let (rv, rf, _) = repair::topology::repair_topology(&res.vertices, &res.triangles, Some(0.0), &mut |_| {});
+                    let cand = settled(&Mesh::new(rv, rf, out.name.clone()));
+                    let cd = check::diagnose(&cand.v, &cand.f, Some(region));
+                    if (cd.valid() || faults(&cd) < faults(&dd)) && in_bounds(if cand.f.is_empty() { 0.0 } else { signed_volume(&cand) }) {
+                        (fixed, dd) = (cand, cd);
+                    }
+                }
+            }
+            // Whatever is left is a few rounding-sized faults: the result is kept with them (its
+            // health says so; Repair can clear them), rather than refused after all that work.
+            if faults(&dd) > SETTLE_KEEP_MAX {
                 return None;
             }
             out = fixed;
@@ -407,6 +416,11 @@ fn engine_once(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step) -> Optio
     }
     step(1.0, Some(&format!("Result checked · {}", count(out.f.len(), "triangle"))));
     Some((out, BooleanLog { diagnosis: d }))
+}
+
+/// How much is wrong with a mesh, to tell a settling pass that helped from one that did not.
+fn faults(d: &check::Diagnosis) -> usize {
+    d.self_intersections + d.open_edges + d.nonmanifold_edges + d.flipped_edges + d.degenerate
 }
 
 /// Unit normal and offset (from `origin`) of each face with an area, with the faces' indices.
