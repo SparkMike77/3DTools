@@ -395,3 +395,10 @@ html.working, html.working * { cursor: wait !important; }
 }
 #sel-name:hover { border-color: var(--border); }
 #sel-name:focus { outline: none; border-color: var(--accent); background: var(--bg); }
+
+/* the side panel's groups: Position and size, Change the shape, Repair, Inspect, Settings */
+#panel .panel-group {
+  padding: 10px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent); background: var(--bg); border-bottom: 1px solid var(--border);
+}
+#panel .panel-group[hidden] { display: none; }

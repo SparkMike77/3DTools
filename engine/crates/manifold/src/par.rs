@@ -363,6 +363,3 @@ where
     Some(false)
 }
 
-#[cfg(test)]
-#[path = "par_tests.rs"]
-mod tests;

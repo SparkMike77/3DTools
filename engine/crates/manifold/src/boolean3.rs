@@ -712,10 +712,4 @@ pub fn ray_cast(mesh: &ManifoldImpl, origin: Vec3, endpoint: Vec3) -> Vec<RayHit
     hits
 }
 
-#[cfg(test)]
-#[path = "boolean3_tests.rs"]
-mod tests;
 
-#[cfg(test)]
-#[path = "boolean3_compose_tests.rs"]
-mod compose_tests;

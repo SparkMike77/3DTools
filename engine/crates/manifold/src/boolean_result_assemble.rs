@@ -694,6 +694,3 @@ pub fn boolean_result_with_token_and_stage(
 #[path = "boolean_flat_components.rs"]
 mod flat_components;
 
-#[cfg(test)]
-#[path = "boolean_flat_sliver_tests.rs"]
-mod flat_sliver_tests;

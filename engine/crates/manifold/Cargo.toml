@@ -6,6 +6,10 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 
+[lib]
+# (upstream's doc examples name the crate manifold_rust; vendored here as manifold)
+doctest = false
+
 
 [features]
 # upstream's rayon parallelism: not vendored (sequential only, bit-identical results)

@@ -135,7 +135,7 @@ const TOPICS = [
   {
     title: 'Choose how hard Repair tries',
     body: `
-      <p><b>Settings…</b> next to <b>Repair</b> (in the Mesh section) sets how Repair works, and Boolean and Cut
+      <p><b>Settings…</b> next to <b>Repair</b> (in Repair and rebuild) sets how Repair works, and Boolean and Cut
       when they repair an object first. The settings are kept for next time; <b>Defaults</b> puts them back.</p>
       <ul>
         <li><b>Move the surface at most</b>: a repair that would move the surface further than this is refused
@@ -144,6 +144,24 @@ const TOPICS = [
           merging overlaps fails, and how far it may go. <b>Make it work</b> lets both go much further.</li>
         <li><b>Repair before a Boolean / Cut when needed</b>: switch off to repair by hand only. A Boolean or Cut
           that needs a repair then stops with an error instead, and the Settings… button turns amber as a reminder.</li>
+      </ul>`,
+  },
+  {
+    title: 'Rebuild a broken mesh by slicing',
+    body: `
+      <p><b>Rebuild</b> under <b>Rebuild by slicing</b> (in Repair and rebuild) remakes the selected object from
+      horizontal layers, the way a slicer sees it: each layer is filled as one region, so overlaps fuse, walls and gaps
+      with no thickness disappear and holes in the mesh are closed. Whatever was wrong with the mesh, the result is one
+      clean solid. Use it when Repair can't fix an object.</p>
+      <ul>
+        <li><b>Layer</b> is the layer height (0.001 to 5 mm, 0.02 to start). Slopes come out as steps of that height,
+          up to one layer fuller than they were; anything thinner than a layer from top to bottom is lost or becomes a
+          whole layer. Sideways, detail is kept to a thousandth of a millimetre.</li>
+        <li>Under the button, 3DTools works out how many layers and about how many triangles it will make. Thin layers
+          on a tall object make large meshes: a rebuild of more than three million triangles asks first. A thicker
+          layer is smaller and quicker.</li>
+        <li>The object is sliced the way it stands on the plate: turn it first if another direction suits its shape
+          (long sloped faces upright give the fewest steps).</li>
       </ul>`,
   },
   {

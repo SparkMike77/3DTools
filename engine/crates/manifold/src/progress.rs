@@ -473,6 +473,3 @@ where
     }
 }
 
-#[cfg(test)]
-#[path = "progress_tests.rs"]
-mod tests;

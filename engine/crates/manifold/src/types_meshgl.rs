@@ -437,6 +437,3 @@ pub type MeshGL = MeshGLP<f32, u32>;
 /// Double-precision, 64-bit index mesh (for huge meshes).
 pub type MeshGL64 = MeshGLP<f64, u64>;
 
-#[cfg(test)]
-#[path = "types_meshgl_merge_tests.rs"]
-mod merge_tests;

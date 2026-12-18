@@ -60,7 +60,8 @@ mod tests {
     #[test]
     fn stage_sink_hears_every_mark_and_changes_no_bit() {
         let a = Manifold::cube(Vec3::splat(2.0), true);
-        let b = Manifold::sphere(1.2, 24);
+        // (3DTools: a second cube for upstream's sphere, which is not vendored)
+        let b = Manifold::cube(Vec3::splat(1.5), true).translate(Vec3::new(0.7, 0.4, 0.3));
         let heard = Mutex::new(Vec::new());
         let sink = |f: f64| heard.lock().expect("sink").push(f);
         let with =

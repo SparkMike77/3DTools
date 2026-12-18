@@ -214,3 +214,54 @@ fn repair_stl() {
     let d = check::diagnose(&fixed.v, &fixed.f, None);
     println!("stl repair {:.2}s: {}; {}", t.elapsed().as_secs_f64(), sidecar::store::summary(&d), log.lines().join(", "));
 }
+
+/// Rebuild by slicing on the regression meshes (REBUILD_LAYER mm, default 0.02): estimate, time,
+/// result health, volume against the input's.
+#[test]
+#[ignore]
+fn rebuild_by_slicing() {
+    let layer: f64 = std::env::var("REBUILD_LAYER").ok().and_then(|x| x.parse().ok()).unwrap_or(0.02);
+    let dir = std::env::var("THREEDTOOLS_REGRESSION").unwrap_or_else(|_| {
+        format!("{}/3DTools-regression", std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap())
+    });
+    let d: Value = serde_json::from_str(&std::fs::read_to_string(format!("{dir}/pibox_repair.json")).unwrap()).unwrap();
+    for case in d["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        if std::env::var("CASE").is_ok_and(|c| !name.contains(&c)) {
+            continue;
+        }
+        let parts: Vec<Mesh> = case["a"].as_array().unwrap().iter().map(placed).collect();
+        let mut m = boolean::combine(&parts, name);
+        if std::env::var("ON_SIDE").is_ok() {
+            // as an OBJ file of it opens: turned about X
+            m = Mesh::new(m.v.iter().map(|p| [p[0], -p[2], p[1]]).collect(), m.f.clone(), name);
+        }
+        let t = std::time::Instant::now();
+        let est = sidecar::slices::estimate(&m, layer).unwrap();
+        let te = t.elapsed().as_secs_f64();
+        let t = std::time::Instant::now();
+        let r = sidecar::slices::rebuild(&m, layer, &|_, _| {});
+        let secs = t.elapsed().as_secs_f64();
+        match r {
+            Ok(out) => {
+                let dd = check::diagnose(&out.v, &out.f, None);
+                if std::env::var("WHERE").is_ok() {
+                    // where the touching pairs are: their heights, and whether flat or upright
+                    let mut zs: std::collections::BTreeMap<i64, usize> = Default::default();
+                    for (i, j, c) in check::tritri::pairs(&out.v, &out.f, None) {
+                        if c != check::tritri::Contact::Touch { continue; }
+                        let zi = out.f[i].iter().map(|&k| out.v[k as usize][2]).fold(f64::INFINITY, f64::min);
+                        let flat_i = out.f[i].iter().all(|&k| (out.v[k as usize][2] - zi).abs() < 1e-9);
+                        let flat_j = out.f[j].iter().all(|&k| (out.v[k as usize][2] - out.v[out.f[j][0] as usize][2]).abs() < 1e-9);
+                        *zs.entry((zi * 100.0).round() as i64 * 10 + (flat_i as i64) * 2 + flat_j as i64).or_default() += 1;
+                    }
+                    println!("  touching by height (z*100, flat flags): {:?}", zs.iter().take(12).collect::<Vec<_>>());
+                    let sh = repair::topology::shells(&out.v, &out.f);
+                    println!("  shell volumes: {:?}", sh.volume.iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>());
+                }
+                println!("{name} at {layer} mm: estimate {} layers, ~{} tris ({te:.2}s); rebuilt in {secs:.1}s: {}, vol {:.1}", est.layers, est.triangles, sidecar::store::summary(&dd), boolean::signed_volume(&out));
+            }
+            Err(e) => println!("{name}: FAILED {e}"),
+        }
+    }
+}

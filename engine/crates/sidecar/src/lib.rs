@@ -24,6 +24,7 @@ pub mod memory;
 pub mod progress;
 pub mod pyfmt;
 pub mod separate;
+pub mod slices;
 pub mod stepcmds;
 pub mod store;
 

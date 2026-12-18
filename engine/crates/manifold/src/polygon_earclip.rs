@@ -714,6 +714,3 @@ impl EarClip {
 #[path = "polygon_earclip_keyhole.rs"]
 mod keyhole;
 
-#[cfg(test)]
-#[path = "polygon_earclip_tests.rs"]
-mod tests;

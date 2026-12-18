@@ -432,6 +432,18 @@
           </div>
         </div>
 
+        <div class="grid4">
+          <button data-action="group" data-needs="2" title="Group the selected objects: a click on one selects them all (Ctrl+G)">Group</button>
+          <button data-action="ungroup" id="ungroup-btn" title="Split the selected groups back into single objects (Ctrl+Shift+G)">Ungroup</button>
+          <button data-action="hide" data-needs="1" title="Hide the selected objects (H); the eye in the list brings them back">Hide</button>
+          <button data-action="lock" data-needs="1" title="Lock the selected objects: they stay in view but can't be selected or moved; the padlock in the list unlocks them">Lock</button>
+        </div>
+      </section>
+
+      <div class="panel-group">Position and size</div>
+
+      <section class="needs-selection" id="move-section">
+        <h2>Move and size</h2>
         <h3>Size (mm)</h3>
         <div class="xyz">
           <label>X <input id="size-x" type="number" step="0.1"></label>
@@ -461,19 +473,16 @@
           <button data-action="drop" title="Lower each object onto the plate (D)">Drop to plate</button>
           <button data-action="center" title="Centre the selection on the plate">Centre</button>
         </div>
-        <div class="grid4">
-          <button data-action="group" data-needs="2" title="Group the selected objects: a click on one selects them all (Ctrl+G)">Group</button>
-          <button data-action="ungroup" id="ungroup-btn" title="Split the selected groups back into single objects (Ctrl+Shift+G)">Ungroup</button>
-          <button data-action="hide" data-needs="1" title="Hide the selected objects (H); the eye in the list brings them back">Hide</button>
-          <button data-action="lock" data-needs="1" title="Lock the selected objects: they stay in view but can't be selected or moved; the padlock in the list unlocks them">Lock</button>
-        </div>
-        <div class="row"><button data-action="lay-flat" title="Then click a face: the object turns so that face lies on the plate (L)">Lay on a face…</button></div>
+      </section>
 
-        <h3>Rotate 90° / mirror</h3>
+      <section class="needs-selection collapsible" id="rotate-section">
+        <h2>Rotate and mirror</h2>
         <div class="grid3">
           <button data-rotate="x">↻ X</button><button data-rotate="y">↻ Y</button><button data-rotate="z">↻ Z</button>
           <button data-mirror="x">⇋ X</button><button data-mirror="y">⇋ Y</button><button data-mirror="z">⇋ Z</button>
         </div>
+        <div class="row"><button data-action="lay-flat" title="Then click a face: the object turns so that face lies on the plate (L)">Lay on a face…</button></div>
+
       </section>
 
       <section class="needs-selection collapsible" id="align-section">
@@ -487,8 +496,19 @@
         <p class="muted small">Lines the selected objects up with the edge or centre of the whole selection.</p>
       </section>
 
+      <section class="needs-selection collapsible" id="place-section">
+        <h2>Place on a surface</h2>
+        <div class="segmented row" id="place-mode">
+          <button data-place="emboss" class="on" title="Stands out from the surface">Raised</button>
+          <button data-place="engrave" title="Cut into the surface">Cut in</button>
+        </div>
+        <div class="row"><button data-action="place" data-needs="1" title="Then click the spot on another object">Place on a surface…</button></div>
+        <div class="row"><button data-action="apply-place" id="apply-place" class="primary" hidden></button></div>
+        <p class="muted small">Lays the selected object (text, a logo…) flat on the spot you click, facing out, ready to merge in or cut out.</p>
+      </section>
+
       <section class="needs-selection collapsible" id="pattern-section">
-        <h2>Pattern</h2>
+        <h2>Copies</h2>
         <div class="segmented row" id="pat-kind">
           <button data-pat="linear" class="on" title="Copies in a row, each one step further">In a row</button>
           <button data-pat="circular" title="Copies around a centre point, turned with the circle">In a circle</button>
@@ -514,6 +534,114 @@
         </div>
         <div class="row"><button data-action="pattern" class="primary" title="Add the copies">Make copies</button></div>
         <p class="muted small">Or duplicate (Ctrl+D), move or turn the copy, and press Ctrl+D again: each new copy takes the same step.</p>
+      </section>
+
+      <div class="panel-group">Change the shape</div>
+
+      <section class="needs-selection collapsible" id="combine-section">
+        <h2>Combine</h2>
+        <div class="grid3">
+          <button data-action="union" data-needs="2" title="Merge the selected objects into one solid">Merge</button>
+          <button data-action="subtract" data-needs="2" id="subtract-btn" title="Cut the other selected objects out of the one chosen under Cut from (hover to see which is which)">Subtract</button>
+          <button data-action="intersect" data-needs="2" title="Keep only the volume all the selected objects share">Intersect</button>
+        </div>
+        <div class="row"><button data-action="hull" data-needs="1" title="Wrap the selected objects (or 2D shapes) in the smallest convex shape around them, like shrink-wrap">Hull</button></div>
+        <div class="row" id="sub-target-row" hidden>
+          <label for="sub-target">Cut from</label>
+          <select id="sub-target" title="The object that is kept; every other selected object is cut out of it"></select>
+          <button id="sub-swap" class="narrow" title="Cut from the next selected object instead">⇄</button>
+        </div>
+        <p class="muted small" id="sub-summary" hidden></p>
+        <label class="check"><input id="keep-tools" type="checkbox"> Subtract: keep the cutting objects</label>
+        <p class="muted small" id="combine-hint">Select two or more objects (Ctrl+click). Hover Subtract to see the cutters in red.</p>
+      </section>
+
+      <section class="needs-selection collapsible" id="cut-section">
+        <h2>Cut</h2>
+        <div class="row"><button data-action="cut-start" id="cut-start" data-needs="1" title="Show a cutting plane through the selection (C)">Cut with a plane…</button></div>
+        <div id="cut-controls" hidden>
+          <h3>Plane facing</h3>
+          <div class="grid3">
+            <button data-cut-axis="x" title="Plane across X">X</button><button data-cut-axis="y" title="Plane across Y">Y</button><button data-cut-axis="z" title="Horizontal plane">Z</button>
+          </div>
+          <div class="row">
+            <button data-action="cut-face" title="Then click a face: the plane lies on it">Align to a face…</button>
+            <button data-action="cut-flip" title="Turn the plane around (swaps above and below)">Flip</button>
+          </div>
+          <label class="field" title="Where the plane is, measured along its arrow">Position (mm) <input id="cut-offset" type="number" step="0.5"></label>
+          <h3>Tilt the plane (°)</h3>
+          <div class="xyz" title="Turns of the plane about the X, Y and Z axes, from the direction chosen above">
+            <label>X <input id="cut-tilt-x" type="number" step="5" value="0"></label>
+            <label>Y <input id="cut-tilt-y" type="number" step="5" value="0"></label>
+            <label>Z <input id="cut-tilt-z" type="number" step="5" value="0"></label>
+          </div>
+          <div class="segmented row" id="cut-gizmo">
+            <button data-cut-gizmo="translate" class="on" title="The arrow moves the plane along its facing (W)">Move handle</button>
+            <button data-cut-gizmo="rotate" title="Rings tilt the plane about X, Y and Z (E)">Tilt handles</button>
+          </div>
+          <div class="segmented row" id="cut-keep">
+            <button data-keep="both" class="on" title="Keep both halves as separate objects">Keep both</button>
+            <button data-keep="above" title="Keep the half the arrow points to">Above</button>
+            <button data-keep="below" title="Keep the half behind the arrow">Below</button>
+          </div>
+          <div class="row">
+            <button data-action="cut-apply" class="primary" title="Cut (Enter)">Cut</button>
+            <button data-action="cut-section" title="Add the outline where the plane cuts the objects as a 2D shape (straight edges and arcs read from it); nothing is cut">Section to 2D</button>
+            <button data-action="cut-cancel" title="Esc">Cancel</button>
+          </div>
+          <p class="muted small">Drag the arrow to move the plane, or the rings (Tilt handles) to tilt it; or type the position and tilt. The objects stay put. Both halves come out as closed solids.</p>
+        </div>
+      </section>
+
+      <section class="needs-selection collapsible" id="texture-section">
+        <h2>Texture</h2>
+        <div class="grid4" id="tx-pattern">
+          <button data-tx="knurl" class="on" title="Diamond knurling, for grip">Knurl</button>
+          <button data-tx="hex" title="Raised hexagons">Hex</button>
+          <button data-tx="bumps" title="Round domes">Bumps</button>
+          <button data-tx="ribs" title="Upright ribs">Ribs</button>
+          <button data-tx="stone" title="Flagstones">Stone</button>
+          <button data-tx="wood" title="Wood grain">Wood</button>
+          <button data-tx="image" id="tx-image-btn" title="Tile your own picture: white is raised, black stays flat">Picture…</button>
+        </div>
+        <div class="muted small file" id="tx-image-name" hidden></div>
+        <div class="xyz two">
+          <label title="Size of one tile of the pattern (mm)">Size <input id="tx-size" type="number" min="0.5" step="0.5" value="4"></label>
+          <label title="How far the raised parts stand out (mm)">Depth <input id="tx-depth" type="number" min="0.05" step="0.1" value="0.6"></label>
+          <label title="Turn the pattern on the surface">Turn° <input id="tx-rotate" type="number" step="15" value="0"></label>
+          <label title="Edge length of the fine mesh the texture is shaped from (mm); empty for size / 8. Smaller is crisper and heavier.">Detail <input id="tx-detail" type="number" min="0.05" step="0.05" placeholder="auto"></label>
+        </div>
+        <div class="segmented row" id="tx-mapping">
+          <button data-txmap="box" class="on" title="Projected from the six sides: works on any shape">From the sides</button>
+          <button data-txmap="cylinder" title="Wrapped around the vertical axis with no seam: knobs, handles, round boxes">Wrap around</button>
+        </div>
+        <label class="check"><input id="tx-bottom" type="checkbox" checked> Keep the flat bottom smooth</label>
+        <label class="check"><input id="tx-top" type="checkbox"> Keep the flat top smooth</label>
+        <label class="check" id="tx-invert-row" hidden><input id="tx-invert" type="checkbox"> Raise the dark parts instead</label>
+        <div class="row">
+          <button data-action="tx-pick" id="tx-pick" title="Click areas of the object to texture only those; edges sharper than 30° bound an area">Only areas I pick…</button>
+          <button data-action="tx-clear" id="tx-clear" hidden title="Texture the whole object again">Whole object</button>
+        </div>
+        <div class="row"><button data-action="texture" class="primary" title="Wrap the texture around the selected objects">Apply texture</button></div>
+        <p class="muted small" id="tx-hint">White (raised) to black (flat) for pictures. Thin walls: keep the depth under half the wall.</p>
+      </section>
+
+      <section class="needs-selection collapsible" id="simplify-section">
+        <h2>Simplify</h2>
+        <div class="row slider">
+          <input id="simplify-ratio" type="range" min="1" max="95" value="50">
+          <span id="simplify-label">keep 50%</span>
+          <button data-action="simplify">Apply</button>
+        </div>
+      </section>
+
+      <section class="needs-selection collapsible" id="cad-section">
+        <h2>Clean to CAD shapes</h2>
+        <div class="row">
+          <label class="field" title="How far a point may be from a plane, cylinder, sphere or cone and still be snapped onto it (mm); empty to judge from the mesh's own roughness">Tolerance <input id="cad-tol" type="number" min="0" step="0.01" placeholder="auto"></label>
+          <button data-action="cad-clean" title="Find the planes, cylinders, spheres and cones the mesh is made of and snap it exactly onto them; flat faces are redrawn with the fewest triangles">Apply</button>
+        </div>
+        <label class="check"><input id="cad-reduce" type="checkbox" checked> Redraw flat faces with the fewest triangles</label>
       </section>
 
       <section class="needs-selection collapsible" id="sketch-section" hidden>
@@ -562,29 +690,28 @@
         <p class="muted small">Loft and sweep use the order you selected in: Ctrl+click the second shape. Sweep stands the profile up (its Y becomes height) and runs it around the path, mitring the corners like a picture frame. Merge, Subtract and Intersect below combine 2D shapes into new ones.</p>
       </section>
 
+      <div class="panel-group">Repair</div>
+
       <section class="needs-selection collapsible" id="mesh-section">
-        <h2>Mesh</h2>
+        <h2>Repair and rebuild</h2>
         <div class="row">
           <button data-action="repair" title="Fix holes, flipped faces, non-manifold geometry and self-overlaps">Repair</button>
           <button data-action="separate" title="Split into one object per separate solid">Separate</button>
           <button data-action="repair-settings" id="repair-settings-btn" title="Repair settings">Settings…</button>
         </div>
-        <h3>Simplify</h3>
-        <div class="row slider">
-          <input id="simplify-ratio" type="range" min="1" max="95" value="50">
-          <span id="simplify-label">keep 50%</span>
-          <button data-action="simplify">Apply</button>
-        </div>
-        <h3>Clean to CAD shapes</h3>
+        <h3>Rebuild by slicing</h3>
         <div class="row">
-          <label class="field" title="How far a point may be from a plane, cylinder, sphere or cone and still be snapped onto it (mm); empty to judge from the mesh's own roughness">Tolerance <input id="cad-tol" type="number" min="0" step="0.01" placeholder="auto"></label>
-          <button data-action="cad-clean" title="Find the planes, cylinders, spheres and cones the mesh is made of and snap it exactly onto them; flat faces are redrawn with the fewest triangles">Apply</button>
+          <label title="Layer height: the rebuilt solid steps by this much on slopes (0.001 to 5 mm)">Layer
+            <input id="slice-layer" type="number" min="0.001" max="5" step="0.005" value="0.02"> mm</label>
+          <button data-action="rebuild-slices" title="Rebuild the object from horizontal layers, as a slicer sees it: whatever is wrong with the mesh, the result is one clean solid (with steps of the layer height on slopes)">Rebuild</button>
         </div>
-        <label class="check"><input id="cad-reduce" type="checkbox" checked> Redraw flat faces with the fewest triangles</label>
+        <div id="slice-estimate" class="muted small"></div>
       </section>
 
+      <div class="panel-group">Inspect</div>
+
       <section class="needs-selection collapsible" id="inspect-section">
-        <h2>Inspect</h2>
+        <h2>Fit and compare</h2>
         <h3>Fit a surface</h3>
         <div class="segmented row" id="fit-kind">
           <button data-fit="auto" class="on" title="Whichever of plane, cylinder, sphere or cone covers the most of the surface">Auto</button>
@@ -614,104 +741,7 @@
         <div class="row"><button data-action="map-clear" id="map-clear" hidden>Clear colours</button></div>
       </section>
 
-      <section class="needs-selection collapsible" id="texture-section">
-        <h2>Texture</h2>
-        <div class="grid4" id="tx-pattern">
-          <button data-tx="knurl" class="on" title="Diamond knurling, for grip">Knurl</button>
-          <button data-tx="hex" title="Raised hexagons">Hex</button>
-          <button data-tx="bumps" title="Round domes">Bumps</button>
-          <button data-tx="ribs" title="Upright ribs">Ribs</button>
-          <button data-tx="stone" title="Flagstones">Stone</button>
-          <button data-tx="wood" title="Wood grain">Wood</button>
-          <button data-tx="image" id="tx-image-btn" title="Tile your own picture: white is raised, black stays flat">Picture…</button>
-        </div>
-        <div class="muted small file" id="tx-image-name" hidden></div>
-        <div class="xyz two">
-          <label title="Size of one tile of the pattern (mm)">Size <input id="tx-size" type="number" min="0.5" step="0.5" value="4"></label>
-          <label title="How far the raised parts stand out (mm)">Depth <input id="tx-depth" type="number" min="0.05" step="0.1" value="0.6"></label>
-          <label title="Turn the pattern on the surface">Turn° <input id="tx-rotate" type="number" step="15" value="0"></label>
-          <label title="Edge length of the fine mesh the texture is shaped from (mm); empty for size / 8. Smaller is crisper and heavier.">Detail <input id="tx-detail" type="number" min="0.05" step="0.05" placeholder="auto"></label>
-        </div>
-        <div class="segmented row" id="tx-mapping">
-          <button data-txmap="box" class="on" title="Projected from the six sides: works on any shape">From the sides</button>
-          <button data-txmap="cylinder" title="Wrapped around the vertical axis with no seam: knobs, handles, round boxes">Wrap around</button>
-        </div>
-        <label class="check"><input id="tx-bottom" type="checkbox" checked> Keep the flat bottom smooth</label>
-        <label class="check"><input id="tx-top" type="checkbox"> Keep the flat top smooth</label>
-        <label class="check" id="tx-invert-row" hidden><input id="tx-invert" type="checkbox"> Raise the dark parts instead</label>
-        <div class="row">
-          <button data-action="tx-pick" id="tx-pick" title="Click areas of the object to texture only those; edges sharper than 30° bound an area">Only areas I pick…</button>
-          <button data-action="tx-clear" id="tx-clear" hidden title="Texture the whole object again">Whole object</button>
-        </div>
-        <div class="row"><button data-action="texture" class="primary" title="Wrap the texture around the selected objects">Apply texture</button></div>
-        <p class="muted small" id="tx-hint">White (raised) to black (flat) for pictures. Thin walls: keep the depth under half the wall.</p>
-      </section>
-
-      <section class="needs-selection collapsible" id="cut-section">
-        <h2>Cut</h2>
-        <div class="row"><button data-action="cut-start" id="cut-start" data-needs="1" title="Show a cutting plane through the selection (C)">Cut with a plane…</button></div>
-        <div id="cut-controls" hidden>
-          <h3>Plane facing</h3>
-          <div class="grid3">
-            <button data-cut-axis="x" title="Plane across X">X</button><button data-cut-axis="y" title="Plane across Y">Y</button><button data-cut-axis="z" title="Horizontal plane">Z</button>
-          </div>
-          <div class="row">
-            <button data-action="cut-face" title="Then click a face: the plane lies on it">Align to a face…</button>
-            <button data-action="cut-flip" title="Turn the plane around (swaps above and below)">Flip</button>
-          </div>
-          <label class="field" title="Where the plane is, measured along its arrow">Position (mm) <input id="cut-offset" type="number" step="0.5"></label>
-          <h3>Tilt the plane (°)</h3>
-          <div class="xyz" title="Turns of the plane about the X, Y and Z axes, from the direction chosen above">
-            <label>X <input id="cut-tilt-x" type="number" step="5" value="0"></label>
-            <label>Y <input id="cut-tilt-y" type="number" step="5" value="0"></label>
-            <label>Z <input id="cut-tilt-z" type="number" step="5" value="0"></label>
-          </div>
-          <div class="segmented row" id="cut-gizmo">
-            <button data-cut-gizmo="translate" class="on" title="The arrow moves the plane along its facing (W)">Move handle</button>
-            <button data-cut-gizmo="rotate" title="Rings tilt the plane about X, Y and Z (E)">Tilt handles</button>
-          </div>
-          <div class="segmented row" id="cut-keep">
-            <button data-keep="both" class="on" title="Keep both halves as separate objects">Keep both</button>
-            <button data-keep="above" title="Keep the half the arrow points to">Above</button>
-            <button data-keep="below" title="Keep the half behind the arrow">Below</button>
-          </div>
-          <div class="row">
-            <button data-action="cut-apply" class="primary" title="Cut (Enter)">Cut</button>
-            <button data-action="cut-section" title="Add the outline where the plane cuts the objects as a 2D shape (straight edges and arcs read from it); nothing is cut">Section to 2D</button>
-            <button data-action="cut-cancel" title="Esc">Cancel</button>
-          </div>
-          <p class="muted small">Drag the arrow to move the plane, or the rings (Tilt handles) to tilt it; or type the position and tilt. The objects stay put. Both halves come out as closed solids.</p>
-        </div>
-      </section>
-
-      <section class="needs-selection collapsible" id="place-section">
-        <h2>Place on a surface</h2>
-        <div class="segmented row" id="place-mode">
-          <button data-place="emboss" class="on" title="Stands out from the surface">Raised</button>
-          <button data-place="engrave" title="Cut into the surface">Cut in</button>
-        </div>
-        <div class="row"><button data-action="place" data-needs="1" title="Then click the spot on another object">Place on a surface…</button></div>
-        <div class="row"><button data-action="apply-place" id="apply-place" class="primary" hidden></button></div>
-        <p class="muted small">Lays the selected object (text, a logo…) flat on the spot you click, facing out, ready to merge in or cut out.</p>
-      </section>
-
-      <section class="needs-selection collapsible" id="combine-section">
-        <h2>Combine</h2>
-        <div class="grid3">
-          <button data-action="union" data-needs="2" title="Merge the selected objects into one solid">Merge</button>
-          <button data-action="subtract" data-needs="2" id="subtract-btn" title="Cut the other selected objects out of the one chosen under Cut from (hover to see which is which)">Subtract</button>
-          <button data-action="intersect" data-needs="2" title="Keep only the volume all the selected objects share">Intersect</button>
-        </div>
-        <div class="row"><button data-action="hull" data-needs="1" title="Wrap the selected objects (or 2D shapes) in the smallest convex shape around them, like shrink-wrap">Hull</button></div>
-        <div class="row" id="sub-target-row" hidden>
-          <label for="sub-target">Cut from</label>
-          <select id="sub-target" title="The object that is kept; every other selected object is cut out of it"></select>
-          <button id="sub-swap" class="narrow" title="Cut from the next selected object instead">⇄</button>
-        </div>
-        <p class="muted small" id="sub-summary" hidden></p>
-        <label class="check"><input id="keep-tools" type="checkbox"> Subtract: keep the cutting objects</label>
-        <p class="muted small" id="combine-hint">Select two or more objects (Ctrl+click). Hover Subtract to see the cutters in red.</p>
-      </section>
+      <div class="panel-group">Settings</div>
 
       <section class="settings collapsible" id="settings-section">
         <h2>Build plate (mm)</h2>

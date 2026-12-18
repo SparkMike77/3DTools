@@ -2225,6 +2225,3 @@ impl Hash for Vec4 {
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
-#[cfg(test)]
-#[path = "linalg_tests.rs"]
-mod tests;

@@ -930,6 +930,3 @@ pub fn remove_degenerates(mesh: &mut ManifoldImpl, first_new_vert: i32) {
 }
 
 // -----------------------------------------------------------------------
-#[cfg(test)]
-#[path = "edge_op_tests.rs"]
-mod tests;

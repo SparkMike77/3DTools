@@ -665,6 +665,69 @@ async function repair(parts) {
   });
 }
 
+// Rebuild by slicing (see the engine's slices.rs): any mesh rebuilt as one clean solid from
+// horizontal layers. The size it will make is worked out as the layer height or selection
+// changes, and anything large is asked about first.
+const SLICE_ASK_TRIANGLES = 3_000_000;
+let sliceTimer = null, sliceShown = null;
+
+function sliceLayer() {
+  const v = parseFloat($('#slice-layer').value);
+  return v >= 0.001 && v <= 5 ? v : null;
+}
+
+const megabytes = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
+
+function sliceKey(p, layer) { return `${p.uid}:${layer}:${p.mesh.matrix.elements.join(',')}`; }
+
+/** The estimate line under Rebuild: what the selected object would become at this layer height. */
+function refreshSliceEstimate() {
+  clearTimeout(sliceTimer);
+  const el = $('#slice-estimate');
+  const p = selection.length === 1 && !selection[0].sketch ? selection[0] : null;
+  const layer = sliceLayer();
+  if (!p) { el.textContent = ''; sliceShown = null; return; }
+  if (!layer) { el.textContent = 'Layer height: 0.001 to 5 mm'; sliceShown = null; return; }
+  const key = sliceKey(p, layer);
+  if (key === sliceShown) return;
+  sliceShown = key;
+  el.textContent = 'Working out the size…';
+  sliceTimer = setTimeout(async () => {
+    try {
+      const r = await engine.run(`Sizing up ${p.name}`, 'rebuild_slices', { item: p.item(), layer, estimate: true }, { background: true });
+      if (sliceShown === key) el.textContent = `${r.layers.toLocaleString()} layers, about ${r.triangles.toLocaleString()} triangles (${megabytes(r.bytes)})`;
+    } catch { if (sliceShown === key) el.textContent = ''; }
+  }, 250);
+}
+
+async function rebuildSlices(parts) {
+  parts = parts.filter((p) => !p.sketch);
+  if (!parts.length) return;
+  const layer = sliceLayer();
+  if (!layer) { toast('Set a layer height from 0.001 to 5 mm', { error: true }); return; }
+  await editOp(async () => {
+    // large ones asked about first
+    const sizes = [];
+    for (const p of parts) sizes.push(await engine.run(`Sizing up ${p.name}`, 'rebuild_slices', { item: p.item(), layer, estimate: true }));
+    const triangles = sizes.reduce((n, r) => n + r.triangles, 0);
+    if (triangles > SLICE_ASK_TRIANGLES) {
+      const bytes = sizes.reduce((n, r) => n + r.bytes, 0);
+      const r = await host.confirm(`Rebuild at ${layer} mm layers?`,
+        `That makes about ${triangles.toLocaleString()} triangles (${megabytes(bytes)}) and may take several minutes. A thicker layer makes it smaller and quicker.`,
+        ['Rebuild', 'Cancel']);
+      if (r !== 0) return;
+    }
+    const removed = [], added = [];
+    for (const p of parts) {
+      const r = await engine.run(`Rebuilding ${p.name} from ${layer} mm layers`, 'rebuild_slices', { item: p.item(), layer });
+      removed.push(p);
+      added.push(Part.fromEngine(r, { matrix: translation(...r.center), name: p.name, color: p.color }));
+    }
+    doCmd(replaceCmd(parts.length === 1 ? `Rebuild ${parts[0].name} by slicing` : `Rebuild ${parts.length} objects by slicing`, removed, added));
+    toast(`Rebuilt from ${layer} mm layers: ${added.map((p) => `${p.name} ${p.triangles.toLocaleString()} triangles, ${p.health?.valid ? 'a clean solid' : p.health?.summary ?? ''}`).join(' · ')}`, { ms: 9000 });
+  });
+}
+
 async function simplify(parts, ratio) {
   if (!parts.length) return;
   await editOp(async () => {
@@ -3358,6 +3421,7 @@ function refresh() {
       : `${tris.toLocaleString()} triangles` + (flatN ? ` · ${flatN} of them 2D` : '')
         + (h ? ` · ${h.valid ? 'mesh OK' : h.summary.replace(/^.*INVALID: /, 'problems: ')}` : '');
     refreshSelectionFields();
+    refreshSliceEstimate();
   } else {
     $('#sel-title').textContent = 'Selection';
     selName.hidden = true;
@@ -3377,7 +3441,7 @@ function refresh() {
   // 2D shapes: their own section; solid-only tools hidden, and nothing that lifts or tilts them.
   const anyFlat = selection.some((p) => p.sketch);
   const allFlat = n > 0 && selection.every((p) => p.sketch);
-  for (const id of ['#mesh-section', '#cut-section', '#place-section', '#texture-section', '#inspect-section']) $(id).hidden = anyFlat;
+  for (const id of ['#mesh-section', '#cut-section', '#place-section', '#texture-section', '#inspect-section', '#simplify-section', '#cad-section']) $(id).hidden = anyFlat;
   const headPart = n === 1 && selection[0] === head.part;
   if (head.mirroring && !headPart) { head.mirroring = false; vp.hideCutPlane(); }
   if (head.profiling && !headPart) { head.profiling = false; $('#hd-front').replaceChildren(); $('#hd-side').replaceChildren(); }
@@ -3395,6 +3459,12 @@ function refresh() {
   $('#tx-pick').textContent = tex.faces.length ? `Pick more areas… (${tex.faces.length})` : 'Only areas I pick…';
   $('#tx-pick').disabled ||= n !== 1;
   $('#sketch-section').hidden = !allFlat;
+  // a group's heading only while something in the group shows
+  for (const g of $$('#panel .panel-group')) {
+    let shown = false;
+    for (let el = g.nextElementSibling; el && !el.classList.contains('panel-group'); el = el.nextElementSibling) shown ||= el.tagName === 'SECTION' && !el.hidden;
+    g.hidden = !shown;
+  }
   for (const b of $$('[data-rotate="x"], [data-rotate="y"], [data-mirror="z"]')) b.disabled = anyFlat || editing > 0;
   for (const id of ['#size-z', '#pos-z', '#scale-z']) $(id).disabled = anyFlat;
   for (const b of $$('#rev-axis button')) b.classList.toggle('on', b.dataset.raxis === revolve.axis);
@@ -3776,6 +3846,8 @@ for (const id of ['#plate-w', '#plate-d']) {
   $(id).addEventListener('keydown', (e) => e.stopPropagation());
 }
 
+$('#slice-layer').addEventListener('input', () => refreshSliceEstimate());
+$('#slice-layer').addEventListener('keydown', (e) => { if (e.key === 'Enter') actions['rebuild-slices'](); e.stopPropagation(); });
 const ratioInput = $('#simplify-ratio');
 ratioInput.addEventListener('input', () => { $('#simplify-label').textContent = `keep ${ratioInput.value}%`; });
 
@@ -3831,6 +3903,7 @@ const actions = {
   snap: toggleSnap,
   drop: dropToPlate, center: centreOnPlate,
   repair: () => repair([...selection]),
+  'rebuild-slices': () => rebuildSlices([...selection]),
   'repair-bad': () => repair(sceneParts.filter((p) => p.health && !p.health.valid)),
   'repair-settings': () => (repairSettingsOpen() ? hideRepairSettings() : showRepairSettings()),
   separate: () => separate([...selection]),

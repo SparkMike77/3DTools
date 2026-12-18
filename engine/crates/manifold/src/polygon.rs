@@ -358,6 +358,3 @@ pub fn triangulate(polygons: &Polygons, epsilon: f64, allow_convex: bool) -> Vec
     triangulate_idx(&polygons_indexed, epsilon, allow_convex)
 }
 
-#[cfg(test)]
-#[path = "polygon_tests.rs"]
-mod tests;

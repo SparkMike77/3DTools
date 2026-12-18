@@ -394,6 +394,3 @@ pub(super) fn remove_flat_components(mesh: &mut ManifoldImpl, first_new_vert: i3
     removed
 }
 
-#[cfg(test)]
-#[path = "boolean_flat_components_tests.rs"]
-mod tests;

@@ -38,6 +38,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "figure_preview" => figure_preview(&mut a),
         "figure_fit" => figure_fit(&mut a),
         "figure_glb" => figure_glb(&mut a),
+        "rebuild_slices" => rebuild_slices(e, &mut a, progress),
         "offset2d" => offset2d(&mut a),
         "texture" => texture(e, &mut a, progress),
         "texture_region" => texture_region(e, &mut a),
@@ -977,6 +978,22 @@ fn cut(e: &mut Engine, a: &mut Args, progress: &Step) -> Res {
         out.push(obj(res));
     }
     Ok(Value::Array(out))
+}
+
+fn rebuild_slices(e: &mut Engine, a: &mut Args, progress: &Step) -> Res {
+    // an object (in the world) rebuilt from layers `layer` mm thick (see slices); with
+    // "estimate": true only what that would make (layers, triangles, bytes)
+    let m = e.placed(&a.value("item")?)?;
+    let layer = args::float(&a.value("layer")?)?;
+    if a.take("estimate").is_some_and(|v| args::truthy(&v)) {
+        let est = crate::slices::estimate(&m, layer)?;
+        return Ok(json!({"layers": est.layers, "triangles": est.triangles, "bytes": est.bytes}));
+    }
+    let out = crate::slices::rebuild(&m, layer, progress)?;
+    let h = health(&out, None);
+    let mut res = e.store(out);
+    res.insert("health".into(), h);
+    Ok(obj(res))
 }
 
 fn separate(e: &mut Engine, a: &mut Args) -> Res {

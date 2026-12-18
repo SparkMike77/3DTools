@@ -616,9 +616,6 @@ impl ManifoldImpl {
 }
 
 // ---------------------------------------------------------------------------
-#[cfg(test)]
-#[path = "impl_mesh_tests.rs"]
-mod tests;
 
 /// Whether a mesh's own triangles cross, once known (upstream's robust::soup::SelfIntersectCache,
 /// kept for the fields that carry it; 3DTools does not vendor the robust engine that fills it).

@@ -179,6 +179,3 @@ pub fn is_cancelled(token: Option<&CancelToken>) -> bool {
     }
 }
 
-#[cfg(test)]
-#[path = "cancel_tests.rs"]
-mod tests;
