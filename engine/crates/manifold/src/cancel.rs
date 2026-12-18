@@ -156,6 +156,8 @@ impl CancelToken {
     pub fn is_cancelled(&self) -> bool {
         #[cfg(test)]
         if let Some(left) = &self.polls_left {
+            // (3DTools: fetch_update is deprecated as try_update on newer Rust; kept for older)
+            #[allow(deprecated)]
             let counted =
                 left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
             if counted.is_err() {

@@ -1,11 +1,12 @@
 //! Union, intersection and difference of solids.
 //!
-//! Each operand is first repaired on its own (which also merges its own overlapping shells) unless
-//! the caller already knows it is clean, then the two are combined exactly by the arrangement.
-//! The result is cleaned and checked the same way as a merge: closed, manifold, no intersections
-//! left and a volume inside the bounds the operation allows. A result that fails is an error,
-//! never output. Also: plane cuts (with a repair when the outline will not close cleanly) and
-//! repair itself, as the editor runs them.
+//! Operands known to be clean solids go straight to Manifold (see `manifold_ops`), with faces
+//! almost flush with each other lined up first; any other operand is repaired on its own first
+//! (which also merges its own overlapping shells). Manifold gives a closed manifold solid every
+//! time; when it cannot take the operands even after repair, the boolean says so.
+//!
+//! Also: plane cuts (by Manifold, repairing first where needed) and repair itself, as the editor
+//! runs them.
 
 use serde_json::Value;
 
@@ -16,9 +17,6 @@ use crate::store::{Mesh, P3};
 const FLUSH_REL: f64 = 5e-4; // faces this close (x model size) count as level with each other ...
 const FLUSH_MAX: f64 = 0.02; // ... up to this many mm
 const FLUSH_ANGLE: f64 = 1e-4; // radians: and this close to parallel
-const TWIN: f64 = 1e-14; // points this close (x model size) in a result are one point, rounded twice
-const RESOLVE_MAX: usize = 10_000; // results up to this many triangles are cut apart again exactly when faces still cross
-const SETTLE_KEEP_MAX: usize = 100; // a result left with at most this many faults is kept (marked), not refused
 const LEVEL: f64 = 1e-12; // corners this near a plane (x model size) are on it: rounding, not a step
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -51,9 +49,6 @@ pub struct BooleanLog {
     /// The result's health check, when one was made on the way.
     pub diagnosis: Option<check::Diagnosis>,
 }
-
-/// A failure the boolean may retry from (with repair), as opposed to one it reports at once.
-struct BooleanError(String);
 
 pub struct RepairLog {
     pub log: repair::Log,
@@ -220,53 +215,36 @@ fn bounds(meshes: &[Mesh]) -> (P3, P3) {
     (lo, hi)
 }
 
-fn without_needles(m: &Mesh) -> Mesh {
-    if m.f.is_empty() {
-        return m.clone();
-    }
-    let (f, _) = repair::remove_needles(&m.v, &m.f);
-    Mesh::new(m.v.clone(), f, m.name.clone())
-}
-
-/// `m` with points closer than rounding can tell apart welded, and the needles left split.
-fn settled(m: &Mesh) -> Mesh {
-    if m.f.is_empty() {
-        return m.clone();
-    }
-    let (v, f, _) = repair::topology::repair_topology(&m.v, &m.f, Some(TWIN * repair::diagonal(&m.v)), &mut |_| {});
-    without_needles(&Mesh::new(v, f, m.name.clone()))
-}
-
 /// Each of `meshes` as a valid solid. `clean`: each is already known to be one (checked
 /// earlier), so the repair, the slowest step before the boolean itself, is skipped.
-fn repaired(meshes: &[Mesh], what: &str, clean: bool, opts: &RepairOpts, step: &Step) -> Result<Vec<Mesh>, BooleanError> {
+fn repaired(meshes: &[Mesh], what: &str, clean: bool, opts: &RepairOpts, step: &Step) -> Result<Vec<Mesh>, String> {
     let mut out = Vec::with_capacity(meshes.len());
     let n = meshes.len() as f64;
     for (i, m) in meshes.iter().enumerate() {
         if clean {
-            out.push(without_needles(m));
+            out.push(m.clone());
             continue;
         }
         if !opts.before_boolean {
             // the user repairs by hand: a clean solid goes as it is, anything else is refused
             if check::diagnose(&m.v, &m.f, None).valid() {
-                out.push(without_needles(m));
+                out.push(m.clone());
                 continue;
             }
-            return Err(BooleanError(format!("{what} is not a clean solid, and repairing before a Boolean is switched off in Repair settings: repair it first")));
+            return Err(format!("{what} is not a clean solid, and repairing before a Boolean is switched off in Repair settings: repair it first"));
         }
         let part = span(step, i as f64 / n, (i + 1) as f64 / n, "");
         part(0.0, Some(&format!("Repairing {what} ({})", count(m.f.len(), "triangle"))));
         let (fixed, log) = repair_mesh(m, opts, &|f| part(f, None));
         part(1.0, Some(&format!("Checking {what} after repair ({})", count(fixed.f.len(), "triangle"))));
         if let Some(why) = opts.moved_too_far(&fixed, m) {
-            return Err(BooleanError(format!("{what} could not be used: {why}")));
+            return Err(format!("{what} could not be used: {why}"));
         }
         if log.log.merges_abandoned > 0 {
-            return Err(BooleanError(format!("{what} could not be repaired into a clean solid: {}", opts.why_not_merged(&log))));
+            return Err(format!("{what} could not be repaired into a clean solid: {}", opts.why_not_merged(&log)));
         }
         if !check::diagnose(&fixed.v, &fixed.f, None).valid() {
-            return Err(BooleanError(format!("{what} could not be repaired into a clean solid")));
+            return Err(format!("{what} could not be repaired into a clean solid"));
         }
         out.push(fixed);
     }
@@ -277,7 +255,7 @@ fn repaired(meshes: &[Mesh], what: &str, clean: bool, opts: &RepairOpts, step: &
 /// `manifold_ops`): every result a closed solid, touching and flush faces decided one way.
 /// Manifold needs solids that do not cross themselves: an operand not known to be one (`clean`,
 /// what the app's health checks found) is repaired first (our exact arrangement merges its
-/// overlaps). Only if Manifold still cannot take them does the arrangement do the boolean.
+/// overlaps). If Manifold still cannot take them, the boolean says why.
 pub fn boolean(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step, clean: (bool, bool), opts: &RepairOpts) -> Result<(Mesh, BooleanLog), String> {
     let tris = a.iter().chain(b).map(|m| m.f.len()).sum();
     // with repair switched off, an object nobody vouched for goes as it is if it is clean
@@ -299,18 +277,19 @@ pub fn boolean(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step, clean: (
         return Err("an object is not a clean solid, and repairing before a Boolean is switched off in Repair settings: repair it first".into());
     }
     // repaired (what is not known to be clean), then Manifold
-    let fix = |ms: &[Mesh], what: &str, ok: bool, lo: f64, hi: f64| repaired(ms, what, ok, opts, &span(step, lo, hi, "")).map_err(|e| e.0);
+    let fix = |ms: &[Mesh], what: &str, ok: bool, lo: f64, hi: f64| repaired(ms, what, ok, opts, &span(step, lo, hi, ""));
     // (both known clean and Manifold still refused them: both are repaired)
     let both = clean.0 && clean.1;
     let ra = fix(a, "the first object", clean.0 && !both, 0.0, 0.4)?;
     let rb = fix(b, "the second object", clean.1 && !both, 0.4, 0.8)?;
     step(0.8, Some(&format!("Combining {} after repair", count(ra.iter().chain(&rb).map(|m| m.f.len()).sum(), "triangle"))));
-    if let Ok(m) = by_manifold(&ra, &rb, op, name) {
-        step(1.0, Some(&format!("Combined · {}", count(m.f.len(), "triangle"))));
-        return Ok((m, BooleanLog { diagnosis: None }));
+    match by_manifold(&ra, &rb, op, name) {
+        Ok(m) => {
+            step(1.0, Some(&format!("Combined · {}", count(m.f.len(), "triangle"))));
+            Ok((m, BooleanLog { diagnosis: None }))
+        }
+        Err(why) => Err(format!("the {} could not be made, even after repair: {why}", op.name())),
     }
-    let last = span(step, 0.8, 1.0, "");
-    boolean_arranged(&ra, &rb, op, name, &last, (true, true), opts)
 }
 
 /// `op` by Manifold, with faces of `b` almost flush with `a` moved level with them first (a hair
@@ -320,154 +299,6 @@ fn by_manifold(a: &[Mesh], b: &[Mesh], op: Op, name: &str) -> Result<Mesh, Strin
     let whole_a = combine(a, "");
     let snapped: Vec<Mesh> = b.iter().map(|m| snap_flush(&whole_a, m)).collect();
     crate::manifold_ops::boolean(a, &snapped, op, name).or_else(|_| crate::manifold_ops::boolean(a, b, op, name))
-}
-
-/// The boolean by our exact arrangement (the last resort; see [`boolean`]).
-fn boolean_arranged(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step, clean: (bool, bool), opts: &RepairOpts) -> Result<(Mesh, BooleanLog), String> {
-    if clean.0 || clean.1 {
-        match boolean_once(a, b, op, name, step, clean, opts) {
-            Ok(r) => return Ok(r),
-            Err(e) if !opts.before_boolean => {
-                return Err(format!("{}; repairing before a Boolean is switched off in Repair settings", e.0));
-            }
-            Err(_) => {
-                step(0.0, Some("Retry with repair · the quick way left gaps, so both objects are repaired first"));
-                let retry = span(step, 0.0, 1.0, "Retry with repair · ");
-                return boolean_once(a, b, op, name, &retry, (false, false), opts).map_err(|e| e.0);
-            }
-        }
-    }
-    boolean_once(a, b, op, name, step, (false, false), opts).map_err(|e| e.0)
-}
-
-fn boolean_once(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step, clean: (bool, bool), opts: &RepairOpts) -> Result<(Mesh, BooleanLog), BooleanError> {
-    // Repaired solids go to the arrangement, which cuts them exactly.
-    let end_a = if clean.0 { 0.02 } else { 0.2 };
-    let end_b = end_a + if clean.1 { 0.02 } else { 0.2 };
-    let ra = repaired(a, "the first object", clean.0, opts, &span(step, 0.0, end_a, ""))?;
-    let rb = repaired(b, "the second object", clean.1, opts, &span(step, end_a, end_b, ""))?;
-    match engine_boolean(&ra, &rb, op, name, &span(step, end_b, 1.0, "")) {
-        Some(r) => Ok(r),
-        None => Err(BooleanError(format!(
-            "the {} could not be made exactly: the objects may only just touch, or meet along surfaces almost but not quite level",
-            op.name()
-        ))),
-    }
-}
-
-/// `op` with the exact arrangement; None when its result fails the checks.
-fn engine_boolean(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step) -> Option<(Mesh, BooleanLog)> {
-    step(0.0, Some("Lining up faces that are almost flush"));
-    let whole_a = combine(a, "");
-    let snapped: Vec<Mesh> = b.iter().map(|m| snap_flush(&whole_a, m)).collect(); // a hair off level is rounding, not a real step
-    let moved = snapped.iter().zip(b).any(|(s, m)| s.v != m.v);
-    let out = engine_once(a, &snapped, op, name, &span(step, 0.05, if moved { 0.5 } else { 1.0 }, ""));
-    if out.is_none() && moved {
-        return engine_once(a, b, op, name, &span(step, 0.5, 1.0, "Again without lining up · "));
-    }
-    out
-}
-
-fn engine_once(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step) -> Option<(Mesh, BooleanLog)> {
-    let all: Vec<&Mesh> = a.iter().chain(b).collect();
-    step(0.0, Some(&format!("Cutting {} exactly", count(all.iter().map(|m| m.f.len()).sum(), "triangle"))));
-    let (mut v, mut f, mut parts) = (Vec::new(), Vec::new(), Vec::new());
-    for (i, m) in all.iter().enumerate() {
-        let n = v.len() as u32;
-        v.extend_from_slice(&m.v);
-        f.extend(m.f.iter().map(|t| t.map(|x| x + n)));
-        parts.extend(std::iter::repeat_n(i as u32, m.f.len()));
-    }
-    let aop = match op {
-        Op::Union => arrange::Op::Union,
-        Op::Intersect => arrange::Op::Intersect,
-        Op::Subtract => arrange::Op::Subtract,
-    };
-    let (res, _) = arrange::run_parts(&v, &f, &parts, a.len() as u32, aop).ok()?;
-    // Where the result pinches to nothing (a cutter just touching a wall) four faces share an
-    // edge; give each side its own copy, so they touch instead.
-    let mut out = if res.triangles.is_empty() {
-        Mesh::new(res.vertices, res.triangles, name)
-    } else {
-        let (v, f, _) = repair::topology::repair_topology(&res.vertices, &res.triangles, Some(0.0), &mut |_| {});
-        Mesh::new(v, f, name)
-    };
-    let va: f64 = a.iter().map(signed_volume).fold(0.0, |s, x| s + x);
-    let vb: f64 = b.iter().map(signed_volume).fold(0.0, |s, x| s + x);
-    let vol = if out.f.is_empty() { 0.0 } else { signed_volume(&out) };
-    // the volume the operation allows; several meshes may overlap: their sum is only an upper bound
-    let in_bounds = |vol: f64| {
-        if a.len() != 1 || b.len() != 1 {
-            return true;
-        }
-        let slack = 1e-6 * va.max(vb) + 1e-12;
-        let (lo, hi) = match op {
-            Op::Union => (va.max(vb), va + vb),
-            Op::Intersect => (0.0, va.min(vb)),
-            Op::Subtract => (va - vb, va),
-        };
-        lo - slack <= vol && vol <= hi + slack
-    };
-    if !in_bounds(vol) {
-        return None;
-    }
-    let (alo, ahi) = bounds(a);
-    let (blo, bhi) = bounds(b);
-    let touching = (0..3).all(|k| alo[k].max(blo[k]) <= ahi[k].min(bhi[k]));
-    let mut d = None;
-    if touching && !out.f.is_empty() {
-        step(0.6, Some(&format!("Checking the result ({})", count(out.f.len(), "triangle"))));
-        let span3: P3 = std::array::from_fn(|k| ahi[k].max(bhi[k]) - alo[k].min(blo[k]));
-        let pad = 1e-6 * (span3[0] * span3[0] + span3[1] * span3[1] + span3[2] * span3[2]).sqrt();
-        let region = (std::array::from_fn(|k| alo[k].max(blo[k]) - pad), std::array::from_fn(|k| ahi[k].min(bhi[k]) + pad));
-        let mut dd = check::diagnose(&out.v, &out.f, Some(region));
-        if !dd.valid() {
-            // Rounding the exact result to floats can put a point that lay exactly on an edge a
-            // hair to the wrong side of it, so the needle closing that T-junction overlaps its
-            // neighbours; splitting needles away settles that (kept only if it does).
-            let mut fixed = without_needles(&out);
-            dd = check::diagnose(&fixed.v, &fixed.f, Some(region));
-            // Rounding also leaves exactly distinct points a few ulps apart, with slivers between
-            // them folding over their flat neighbours: weld such twins and split the needles left.
-            if !dd.valid() {
-                step(0.8, Some(&format!("Settling where rounding made faces cross ({})", count(dd.self_intersections, "crossing"))));
-                let cand = settled(&fixed);
-                let cd = check::diagnose(&cand.v, &cand.f, Some(region));
-                if (cd.valid() || faults(&cd) <= faults(&dd)) && in_bounds(if cand.f.is_empty() { 0.0 } else { signed_volume(&cand) }) {
-                    (fixed, dd) = (cand, cd);
-                }
-            }
-            // If faces still cross, resolve the rounded result exactly (cutting them apart again)
-            // and settle that: once, kept only if it leaves fewer faults, and only on a result
-            // small enough for it to be quick. On a big one it can take minutes and make things
-            // far worse (6 crossings became 25,096 in 125 s on a 27,000-triangle merge).
-            if !dd.valid() && fixed.f.len() <= RESOLVE_MAX {
-                step(0.9, Some(&format!("Cutting apart faces that still cross ({})", count(dd.self_intersections, "crossing"))));
-                if let Ok(res) = arrange::run(&fixed.v, &fixed.f, &vec![0u8; fixed.f.len()], arrange::Op::Resolve) {
-                    let (rv, rf, _) = repair::topology::repair_topology(&res.vertices, &res.triangles, Some(0.0), &mut |_| {});
-                    let cand = settled(&Mesh::new(rv, rf, out.name.clone()));
-                    let cd = check::diagnose(&cand.v, &cand.f, Some(region));
-                    if (cd.valid() || faults(&cd) < faults(&dd)) && in_bounds(if cand.f.is_empty() { 0.0 } else { signed_volume(&cand) }) {
-                        (fixed, dd) = (cand, cd);
-                    }
-                }
-            }
-            // Whatever is left is a few rounding-sized faults: the result is kept with them (its
-            // health says so; Repair can clear them), rather than refused after all that work.
-            if faults(&dd) > SETTLE_KEEP_MAX {
-                return None;
-            }
-            out = fixed;
-        }
-        d = Some(dd);
-    }
-    step(1.0, Some(&format!("Result checked · {}", count(out.f.len(), "triangle"))));
-    Some((out, BooleanLog { diagnosis: d }))
-}
-
-/// How much is wrong with a mesh, to tell a settling pass that helped from one that did not.
-fn faults(d: &check::Diagnosis) -> usize {
-    d.self_intersections + d.open_edges + d.nonmanifold_edges + d.flipped_edges + d.degenerate
 }
 
 /// Unit normal and offset (from `origin`) of each face with an area, with the faces' indices.
