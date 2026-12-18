@@ -638,10 +638,12 @@ pub struct CutLog {
 }
 
 /// Cut `mesh` with the plane through `point` facing `normal`: (the half the normal points to,
-/// the other half, log), or None if the plane misses it. Both halves are closed solids. If the
-/// outline will not close cleanly, the mesh is repaired (closing holes, merging overlaps) and
-/// cut again. Err(message, whether it is the cut's own failure (to be named after the object)).
-pub fn cut(mesh: &Mesh, point: P3, normal: P3, opts: &RepairOpts, step: &dyn Fn(f64)) -> Result<Option<(Mesh, Mesh, CutLog)>, (String, bool)> {
+/// the other half, log), or None if the plane misses it. Both halves are closed solids. A mesh
+/// known (`clean`) or checked to be a clean solid is cut by Manifold (see `manifold_ops::cut`);
+/// otherwise it is repaired first (closing holes, merging overlaps) and then cut by Manifold. The old plane
+/// cut remains the last resort. Err(message, whether it is the cut's own failure (to be named
+/// after the object)).
+pub fn cut(mesh: &Mesh, point: P3, normal: P3, clean: bool, opts: &RepairOpts, step: &dyn Fn(f64)) -> Result<Option<(Mesh, Mesh, CutLog)>, (String, bool)> {
     let len = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
     if !(len > 0.0) {
         return Err(("the cutting plane needs a direction".into(), false));
@@ -650,6 +652,29 @@ pub fn cut(mesh: &Mesh, point: P3, normal: P3, opts: &RepairOpts, step: &dyn Fn(
     if mesh.f.is_empty() {
         return Ok(None);
     }
+    // (health not known: checked now, far quicker than a repair it may not need)
+    let clean = clean || check::diagnose(&mesh.v, &mesh.f, None).valid();
+    if clean {
+        if let Ok(r) = crate::manifold_ops::cut(mesh, point, n) {
+            step(1.0);
+            return Ok(r.map(|(a, b)| (a, b, CutLog::default())));
+        }
+    }
+    if opts.before_cut {
+        step(0.1);
+        let (fixed, log) = repair_mesh(mesh, opts, &|f| step(0.1 + 0.8 * f));
+        if opts.moved_too_far(&fixed, mesh).is_none() && log.log.merges_abandoned == 0 {
+            if let Ok(r) = crate::manifold_ops::cut(&fixed, point, n) {
+                step(1.0);
+                return Ok(r.map(|(a, b)| (a, b, CutLog { repaired: true })));
+            }
+        }
+    }
+    cut_by_plane(mesh, point, n, opts, step)
+}
+
+/// The cut by `planecut` (the last resort; see [`cut`]).
+fn cut_by_plane(mesh: &Mesh, point: P3, n: P3, opts: &RepairOpts, step: &dyn Fn(f64)) -> Result<Option<(Mesh, Mesh, CutLog)>, (String, bool)> {
     let (lo, hi) = bounds(std::slice::from_ref(mesh));
     let e: P3 = std::array::from_fn(|k| hi[k] - lo[k]);
     let mut scale = (e[0] * e[0] + e[1] * e[1] + e[2] * e[2]).sqrt();

@@ -348,7 +348,7 @@ fn repair_before_a_boolean_or_a_cut_can_be_switched_off() {
     let (out, _) = boolean(&[cube(10.0)], &[tool], Op::Subtract, "", &|_, _| {}, (false, false), &off).unwrap();
     assert_approx!(volume(&out), 875.0, 1e-9);
     let open = Mesh::new(cube(10.0).v, cube(10.0).f[2..].to_vec(), "open");
-    let e = sidecar::boolean::cut(&open, [5.; 3], [0., 0., 1.], &off, &|_| {}).map(|_| ()).unwrap_err();
+    let e = sidecar::boolean::cut(&open, [5.; 3], [0., 0., 1.], false, &off, &|_| {}).map(|_| ()).unwrap_err();
     assert!(e.0.contains("switched off in Repair settings"), "{}", e.0);
 }
 

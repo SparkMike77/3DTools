@@ -810,7 +810,7 @@ fn head_mirror(e: &mut Engine, a: &mut Args, progress: &Step) -> Res {
     let normal = p3(&a.value("normal")?)?;
     let len = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
     let n = normal.map(|x| x / len);
-    let keep = boolean::cut(&m, point, n, &boolean::RepairOpts::default(), &|f| progress(f, None)).map_err(|(msg, _)| msg)?;
+    let keep = boolean::cut(&m, point, n, false, &boolean::RepairOpts::default(), &|f| progress(f, None)).map_err(|(msg, _)| msg)?;
     let Some((keep, _, _)) = keep else {
         return Err("the mirror plane does not go through the object".into());
     };
@@ -959,7 +959,10 @@ fn cut(e: &mut Engine, a: &mut Args, progress: &Step) -> Res {
     let n = items.len() as f64;
     for (i, item) in items.iter().enumerate() {
         let m = e.placed(item)?;
-        let r = boolean::cut(&m, point, normal, &opts, &|f| progress((i as f64 + f) / n, None))
+        // known clean (the app's health check, or the engine's): Manifold cuts it as it is
+        let id = item.get("id").and_then(|v| args::int(v).ok());
+        let clean = item.get("valid").is_some_and(args::truthy) || id.and_then(|k| e.is_valid(k)).unwrap_or(false);
+        let r = boolean::cut(&m, point, normal, clean, &opts, &|f| progress((i as f64 + f) / n, None))
             .map_err(|(msg, own)| if own { format!("{}: {msg}", m.name) } else { msg })?;
         let Some((above, below, log)) = r else {
             out.push(Value::Null);

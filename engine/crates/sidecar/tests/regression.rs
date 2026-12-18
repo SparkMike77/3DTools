@@ -37,6 +37,12 @@ fn regression_set() {
         for case in d["cases"].as_array().unwrap() {
             if std::env::var("CASE").is_ok_and(|c| !case["name"].as_str().unwrap().contains(&c)) { continue; }
             let name = case["name"].as_str().unwrap();
+            if case["op"] == "cut" {
+                if !cut_case(case, name) {
+                    failed.push(name.to_string());
+                }
+                continue;
+            }
             let op = Op::parse(case["op"].as_str().unwrap()).unwrap();
             let a: Vec<Mesh> = case["a"].as_array().unwrap().iter().map(placed).collect();
             let b: Vec<Mesh> = case["b"].as_array().unwrap().iter().map(placed).collect();
@@ -120,4 +126,56 @@ fn check_timing() {
             }
         }
     }
+}
+
+/// A cut case: the old plane cut and Manifold's, each half checked. True when Manifold's halves
+/// are both clean solids (or the plane misses).
+fn cut_case(case: &Value, name: &str) -> bool {
+    let m = placed(&case["a"][0]);
+    let p3 = |v: &Value| -> P3 { std::array::from_fn(|k| v[k].as_f64().unwrap()) };
+    let (point, normal) = (p3(&case["point"]), p3(&case["normal"]));
+    let len = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    let n = normal.map(|x| x / len);
+    let show = |halves: &Option<(Mesh, Mesh)>| match halves {
+        None => "missed".to_string(),
+        Some((a, b)) => [a, b].iter().map(|h| {
+            let d = check::diagnose(&h.v, &h.f, None);
+            format!("{} tris {} vol {:.1}", h.f.len(), if d.valid() { "valid".to_string() } else { sidecar::store::summary(&d) }, boolean::signed_volume(h))
+        }).collect::<Vec<_>>().join(" / "),
+    };
+    let scale = repair::diagonal(&m.v);
+    let t = std::time::Instant::now();
+    let old = planecut::cut_clean(&m.v, &m.f, point, n, scale).map(|c| c.map(|c| (Mesh::new(c.above.vertices, c.above.triangles, ""), Mesh::new(c.below.vertices, c.below.triangles, ""))));
+    let old_s = match &old { Ok(h) => format!("{:.2}s {}", t.elapsed().as_secs_f64(), show(h)), Err(e) => format!("FAILED ({})", e.0) };
+    let t = std::time::Instant::now();
+    let new = sidecar::manifold_ops::cut(&m, point, n);
+    let ok = match &new { Ok(h) => h.as_ref().is_none_or(|(a, b)| [a, b].iter().all(|h| check::diagnose(&h.v, &h.f, None).valid())), Err(_) => false };
+    let new_s = match &new { Ok(h) => format!("{:.2}s {}", t.elapsed().as_secs_f64(), show(h)), Err(e) => format!("FAILED ({e})") };
+    println!("{name}:\n  planecut {old_s}\n  manifold {new_s}");
+    if std::env::var("REFEREE").is_ok() {
+        // the exact arrangement as referee: the solid intersected with a big box above the plane
+        let (lo, hi) = (m.v.iter().fold([f64::INFINITY; 3], |a, p| std::array::from_fn(|k| a[k].min(p[k]))), m.v.iter().fold([f64::NEG_INFINITY; 3], |a, p| std::array::from_fn(|k| a[k].max(p[k]))));
+        let r = 4.0 * scale;
+        // an axis frame with n as its third axis
+        let a = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+        let cr = |x: P3, y: P3| -> P3 { [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]] };
+        let u = cr(n, a); let ul = (u[0]*u[0]+u[1]*u[1]+u[2]*u[2]).sqrt(); let u = u.map(|x| x / ul);
+        let w = cr(n, u);
+        let corner = |su: f64, sw: f64, sn: f64| -> P3 { std::array::from_fn(|k| point[k] + su * r * u[k] + sw * r * w[k] + sn * r * n[k]) };
+        let v: Vec<P3> = (0..8).map(|i| corner(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { 0.0 } else { 1.0 })).collect();
+        let f: Vec<[u32; 3]> = vec![[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
+        let bx = Mesh::new(v, f, "box");
+        let bx = if boolean::signed_volume(&bx) < 0.0 { Mesh::new(bx.v.clone(), bx.f.iter().map(|t| [t[0], t[2], t[1]]).collect(), "box") } else { bx };
+        let mut vv = m.v.clone(); let nn = vv.len() as u32; vv.extend_from_slice(&bx.v);
+        let mut ff = m.f.clone(); ff.extend(bx.f.iter().map(|t| t.map(|i| i + nn)));
+        let labels: Vec<u8> = (0..ff.len()).map(|i| (i >= m.f.len()) as u8).collect();
+        let _ = (lo, hi);
+        match arrange::run(&vv, &ff, &labels, arrange::Op::Intersect) {
+            Ok(o) => println!("  exact referee: above vol {:.1}", boolean::signed_volume(&Mesh::new(o.vertices, o.triangles, ""))),
+            Err(e) => println!("  exact referee failed: {e}"),
+        }
+        let d = check::diagnose(&m.v, &m.f, None);
+        println!("  input: {}", sidecar::store::summary(&d));
+    }
+    ok
 }

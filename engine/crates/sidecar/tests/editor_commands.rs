@@ -618,7 +618,7 @@ fn box20() -> Mesh {
 }
 
 fn halves(m: &Mesh, p: [f64; 3], n: [f64; 3]) -> Option<(Mesh, Mesh, bool)> {
-    cut(m, p, n, &sidecar::boolean::RepairOpts::default(), &|_| {}).unwrap_or_else(|(e, _)| panic!("{e}")).map(|(a, b, log)| (a, b, log.repaired))
+    cut(m, p, n, false, &sidecar::boolean::RepairOpts::default(), &|_| {}).unwrap_or_else(|(e, _)| panic!("{e}")).map(|(a, b, log)| (a, b, log.repaired))
 }
 
 #[test]

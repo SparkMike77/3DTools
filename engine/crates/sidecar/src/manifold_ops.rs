@@ -56,3 +56,21 @@ pub fn boolean(a: &[Mesh], b: &[Mesh], op: Op, name: &str) -> Result<Mesh, Strin
         e => Err(format!("the {op:?} failed: {e:?}")),
     }
 }
+
+/// `m` cut by the plane through `point` facing `normal` (a unit vector): (the half the normal
+/// points to, the other half), or None when the plane misses it. Faces lying in the plane go
+/// one consistent way, so a cut through existing corners or along a flat face adds no slivers.
+pub fn cut(m: &Mesh, point: P3, normal: P3) -> Result<Option<(Mesh, Mesh)>, String> {
+    let x = import(m)?;
+    let offset = normal[0] * point[0] + normal[1] * point[1] + normal[2] * point[2];
+    let (above, below) = x.split_by_plane(manifold::linalg::Vec3::new(normal[0], normal[1], normal[2]), offset);
+    for h in [&above, &below] {
+        if h.status() != Error::NoError {
+            return Err(format!("the cut failed: {:?}", h.status()));
+        }
+    }
+    if above.is_empty() || below.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((export(&above, &m.name), export(&below, &m.name))))
+}
