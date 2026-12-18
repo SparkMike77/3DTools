@@ -273,10 +273,57 @@ fn repaired(meshes: &[Mesh], what: &str, clean: bool, opts: &RepairOpts, step: &
     Ok(out)
 }
 
-/// `op` of solid A (the union of meshes `a`) and solid B (the union of `b`). `clean`: whether all
-/// of `a` / all of `b` are known to be valid solids already; if the quick way fails, it is tried
-/// again with repair.
+/// `op` of solid A (the union of meshes `a`) and solid B (the union of `b`), by Manifold (see
+/// `manifold_ops`): every result a closed solid, touching and flush faces decided one way.
+/// Manifold needs solids that do not cross themselves: an operand not known to be one (`clean`,
+/// what the app's health checks found) is repaired first (our exact arrangement merges its
+/// overlaps). Only if Manifold still cannot take them does the arrangement do the boolean.
 pub fn boolean(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step, clean: (bool, bool), opts: &RepairOpts) -> Result<(Mesh, BooleanLog), String> {
+    let tris = a.iter().chain(b).map(|m| m.f.len()).sum();
+    // with repair switched off, an object nobody vouched for goes as it is if it is clean
+    let sound = |ms: &[Mesh]| ms.iter().all(|m| check::diagnose(&m.v, &m.f, None).valid());
+    let clean = if opts.before_boolean { clean } else { (clean.0 || sound(a), clean.1 || sound(b)) };
+    if clean.0 && clean.1 {
+        step(0.0, Some(&format!("Combining {}", count(tris, "triangle"))));
+        match by_manifold(a, b, op, name) {
+            Ok(m) => {
+                step(1.0, Some(&format!("Combined · {}", count(m.f.len(), "triangle"))));
+                return Ok((m, BooleanLog { diagnosis: None }));
+            }
+            Err(why) if !opts.before_boolean => {
+                return Err(format!("{why}, and repairing before a Boolean is switched off in Repair settings: repair it first"));
+            }
+            Err(_) => {}
+        }
+    } else if !opts.before_boolean {
+        return Err("an object is not a clean solid, and repairing before a Boolean is switched off in Repair settings: repair it first".into());
+    }
+    // repaired (what is not known to be clean), then Manifold
+    let fix = |ms: &[Mesh], what: &str, ok: bool, lo: f64, hi: f64| repaired(ms, what, ok, opts, &span(step, lo, hi, "")).map_err(|e| e.0);
+    // (both known clean and Manifold still refused them: both are repaired)
+    let both = clean.0 && clean.1;
+    let ra = fix(a, "the first object", clean.0 && !both, 0.0, 0.4)?;
+    let rb = fix(b, "the second object", clean.1 && !both, 0.4, 0.8)?;
+    step(0.8, Some(&format!("Combining {} after repair", count(ra.iter().chain(&rb).map(|m| m.f.len()).sum(), "triangle"))));
+    if let Ok(m) = by_manifold(&ra, &rb, op, name) {
+        step(1.0, Some(&format!("Combined · {}", count(m.f.len(), "triangle"))));
+        return Ok((m, BooleanLog { diagnosis: None }));
+    }
+    let last = span(step, 0.8, 1.0, "");
+    boolean_arranged(&ra, &rb, op, name, &last, (true, true), opts)
+}
+
+/// `op` by Manifold, with faces of `b` almost flush with `a` moved level with them first (a hair
+/// off level is rounding, not a step worth keeping: see [`snap_flush`]); the objects as they
+/// were if that fails.
+fn by_manifold(a: &[Mesh], b: &[Mesh], op: Op, name: &str) -> Result<Mesh, String> {
+    let whole_a = combine(a, "");
+    let snapped: Vec<Mesh> = b.iter().map(|m| snap_flush(&whole_a, m)).collect();
+    crate::manifold_ops::boolean(a, &snapped, op, name).or_else(|_| crate::manifold_ops::boolean(a, b, op, name))
+}
+
+/// The boolean by our exact arrangement (the last resort; see [`boolean`]).
+fn boolean_arranged(a: &[Mesh], b: &[Mesh], op: Op, name: &str, step: &Step, clean: (bool, bool), opts: &RepairOpts) -> Result<(Mesh, BooleanLog), String> {
     if clean.0 || clean.1 {
         match boolean_once(a, b, op, name, step, clean, opts) {
             Ok(r) => return Ok(r),

@@ -1,0 +1,16 @@
+This crate is vendored from manifold-rust by Lars Brubaker
+  https://github.com/larsbrubaker/manifold-rust
+  commit 652657b9335ad946ba8453f3530ebd3be30d326e (2026-12-17), version 0.19.9
+a pure-Rust port of Manifold by Emmett Lalish and The Manifold Authors
+  https://github.com/elalish/manifold (v3.5.4)
+Both are licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Changes made for 3DTools:
+- Only the exact (Manifold) boolean engine is kept. Left out: the robust non-manifold engine
+  (src/robust), 2D cross-sections (and the clipper2 dependency), Minkowski sums, convex hull
+  and dilation/erosion, SDF level sets, smoothing, subdivision and smooth interpolation, the
+  sphere constructor, rayon parallelism and every test file.
+- Calls into the left-out parts are removed: the Auto/Robust engine choice always runs the
+  exact engine; soup (non-manifold) import returns NotManifold; Manifold::slice/project are
+  removed; normal normalisation in MeshGL export is inlined.
+- No third-party crates (num-traits, dashu, clipper2-rust, rustc-hash and rayon are not used).

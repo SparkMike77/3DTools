@@ -9,6 +9,7 @@
 mod classify;
 mod mesh;
 mod pairs;
+pub mod snap;
 mod triangulate;
 
 use fixedhash::HashMap;
@@ -19,6 +20,14 @@ pub use exact::P3;
 use classify::Piece;
 use mesh::Loc;
 use pairs::Found;
+
+/// A face rounding folded is collapsed along its shortest edge when that edge is at most this x
+/// the result's size, and at most SNAP_MAX mm: such faces are needles (points a few micrometres
+/// apart almost exactly in a line), so the point slides along its own line, far less than a
+/// printer resolves. At most this many rounds.
+pub const SNAP_REL: f64 = 1e-4;
+pub const SNAP_MAX: f64 = 0.005;
+pub const SNAP_ROUNDS: usize = 8;
 
 pub struct Output {
     pub vertices: Vec<P3>,
@@ -143,15 +152,20 @@ pub fn run_parts(
     let mut ids: HashMap<[u64; 3], u32> = HashMap::default();
     let mut remap: HashMap<u32, u32> = HashMap::default();
     let mut out = Output { vertices: Vec::new(), triangles: Vec::new() };
+    let mut input: Vec<bool> = Vec::new();   // per output point: one of the input's own (exact)
+    let first_built = welded.len() as u32;
     for t in kept {
         let v = t.map(|p| {
             *remap.entry(p).or_insert_with(|| {
                 let c = store.coords(p);
                 let key = c.map(|x| if x == 0.0 { 0 } else { x.to_bits() });
-                *ids.entry(key).or_insert_with(|| {
+                let at = *ids.entry(key).or_insert_with(|| {
                     out.vertices.push(c);
+                    input.push(false);
                     (out.vertices.len() - 1) as u32
-                })
+                });
+                input[at as usize] |= p < first_built;
+                at
             })
         });
         if v[0] != v[1] && v[1] != v[2] && v[0] != v[2] {
@@ -159,6 +173,33 @@ pub fn run_parts(
         }
     }
     lap("output".into(), &mut log);
+
+    // 6. Settled so rounding leaves no faces crossing (see `snap`).
+    let size = {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in &out.vertices {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+    };
+    if !out.triangles.is_empty() {
+        let s = snap::settle(&out.vertices, &mut out.triangles, &input, (SNAP_REL * size).min(SNAP_MAX), SNAP_ROUNDS);
+        lap(format!("settle rounding ({} crossings, {} left, {} holes refilled dropping {} points, {} edges collapsed, moved {:.1e}, {} rounds)", s.crossings_before, s.crossings_after, s.refilled, s.dropped, s.collapsed, s.moved, s.rounds), &mut log);
+        if s.collapsed > 0 {
+            // only the points the faces still use, in their order
+            let mut remap: HashMap<u32, u32> = HashMap::default();
+            let mut kept = Vec::new();
+            for t in &mut out.triangles {
+                *t = t.map(|i| *remap.entry(i).or_insert_with(|| { kept.push(out.vertices[i as usize]); (kept.len() - 1) as u32 }));
+            }
+            out.vertices = kept;
+        }
+    }
     Ok((out, log))
 }
 

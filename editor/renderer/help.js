@@ -227,6 +227,10 @@ const TOPICS = [
           STEP files. 3DTools' STEP reader began as a copy of it: reading the file, the exact surfaces and meshing
           them watertight are its work; 3DTools added its own triangulation, tolerance for real-world files and
           triangulated solids.</li>
+        <li><a href="https://github.com/elalish/manifold">Manifold</a> by Emmett Lalish and The Manifold Authors
+          (Apache 2.0), through <a href="https://github.com/larsbrubaker/manifold-rust">manifold-rust</a>, Lars
+          Brubaker's pure-Rust port (Apache 2.0): Merge, Subtract and Intersect. 3DTools carries its boolean engine
+          only, without the rest of the library.</li>
         <li><a href="https://github.com/iShape-Rust/iOverlay">iOverlay</a> (MIT or Apache 2.0): 2D outlines, offsets
           and booleans, in the compiled engine.</li>
         <li><a href="https://github.com/georust/earcut">earcut for Rust</a> (MIT or Apache 2.0), a port of Mapbox's

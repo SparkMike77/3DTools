@@ -15,6 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 arrange = { path = "../arrange" }
+manifold = { path = "../manifold" }
+fixedhash = { path = "../fixedhash" }
 check = { path = "../check" }
 inspect = { path = "../inspect" }
 spatial = { path = "../spatial" }

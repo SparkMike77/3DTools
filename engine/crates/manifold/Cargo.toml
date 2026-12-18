@@ -1,0 +1,15 @@
+[package]
+name = "manifold"
+version = "0.19.9"
+# Vendored from manifold-rust (Apache-2.0); see NOTICE. Its own edition, not the workspace's.
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+
+[features]
+# upstream's rayon parallelism: not vendored (sequential only, bit-identical results)
+parallel = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }

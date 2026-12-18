@@ -28,34 +28,195 @@ pub fn pairs(v: &[P3], f: &[[u32; 3]], region: Option<(P3, P3)>) -> Vec<(usize, 
             (std::array::from_fn(|k| c[0][k].min(c[1][k]).min(c[2][k])), std::array::from_fn(|k| c[0][k].max(c[1][k]).max(c[2][k])))
         })
         .collect();
-    let mut order: Vec<usize> = (0..f.len())
+    let order: Vec<usize> = (0..f.len())
         .filter(|&i| !flat(f[i].map(|k| v[k as usize])))
         .filter(|&i| region.is_none_or(|(lo, hi)| (0..3).all(|k| boxes[i].1[k] >= lo[k] && boxes[i].0[k] <= hi[k])))
         .collect();
-    order.sort_by(|&a, &b| boxes[a].0[0].total_cmp(&boxes[b].0[0]));
-    let mut active: Vec<usize> = Vec::new();
+    // every pair whose boxes meet, from a tree of the boxes (a sweep along x was quadratic on
+    // meshes with many long faces side by side: 23 s on a 60,000-triangle plate)
+    let tree = Tree::new(&boxes, order);
     let mut n = Vec::new();
-    for &i in &order {
-        let (lo, hi) = boxes[i];
-        active.retain(|&j| boxes[j].1[0] >= lo[0]);
-        for &j in &active {
-            let (lo2, hi2) = boxes[j];
-            if (1..3).all(|k| lo[k] <= hi2[k] && lo2[k] <= hi[k]) {
+    for &i in &tree.items {
+        tree.overlapping(&boxes, boxes[i], &mut |j| {
+            if j > i && !surely_fine(v, f[i], f[j]) {
                 if let Some(c) = contact(v, f[i], f[j]) {
-                    n.push((i.min(j), i.max(j), c));
+                    n.push((i, j, c));
+                }
+            }
+        });
+    }
+    n.sort_unstable_by_key(|&(i, j, _)| (i, j));
+    n
+}
+
+/// Whether two triangles certainly meet only where they share corners (or not at all), decided
+/// in floats with a safe margin (see [`surely_apart`]); false means "not sure".
+fn surely_fine(v: &[P3], ti: [u32; 3], ui: [u32; 3]) -> bool {
+    let t = ti.map(|k| v[k as usize]);
+    let u = ui.map(|k| v[k as usize]);
+    let shared: Vec<usize> = (0..3).filter(|&k| ui.contains(&ti[k])).collect();
+    match shared.len() {
+        0 => surely_apart(t, u),
+        1 | 2 => {
+            // the corners of each not shared with the other, strictly to one side of the other's
+            // plane: it reaches that plane only at the shared corners
+            let m = t.iter().chain(&u).flat_map(|p| p.iter()).fold(0.0f64, |a, x| a.max(x.abs()));
+            let e = t.iter().chain(&u).fold(0.0f64, |a, p| (0..3).fold(a, |a, k| a.max((p[k] - t[0][k]).abs())));
+            let err = 256.0 * f64::EPSILON * (m + e) * (m + e) * (m + e);
+            let off = |a: [P3; 3], b: [P3; 3], bi: [u32; 3], ai: [u32; 3]| {
+                let n = cross3(sub(a[1], a[0]), sub(a[2], a[0]));
+                let d: Vec<f64> = (0..3).filter(|&k| !ai.contains(&bi[k])).map(|k| dot(n, sub(b[k], a[0]))).collect();
+                d.iter().all(|&x| x > err) || d.iter().all(|&x| x < -err)
+            };
+            if off(t, u, ui, ti) || off(u, t, ti, ui) {
+                return true;
+            }
+            // one corner shared, both in about one plane (a fan): apart if the line through the
+            // shared corner along a side of one has the other strictly beyond it
+            if shared.len() == 1 {
+                let p = t[shared[0]];
+                let n = cross3(sub(t[1], t[0]), sub(t[2], t[0]));
+                let ax = (0..3).max_by(|&a, &b| n[a].abs().total_cmp(&n[b].abs())).unwrap();
+                let (i, j) = ((ax + 1) % 3, (ax + 2) % 3);
+                let err2 = 256.0 * f64::EPSILON * (m + e) * (m + e);
+                for (a, b) in [(t, u), (u, t)] {
+                    for q in a.iter().filter(|&&q| q != p) {
+                        let nrm = [q[j] - p[j], p[i] - q[i]];
+                        let proj = |x: &P3| nrm[0] * (x[i] - p[i]) + nrm[1] * (x[j] - p[j]);
+                        let ao: Vec<f64> = a.iter().filter(|&&x| x != p && x != *q).map(proj).collect();
+                        let bo: Vec<f64> = b.iter().filter(|&&x| x != p).map(proj).collect();
+                        if (ao.iter().all(|&x| x > err2) && bo.iter().all(|&x| x < -err2)) || (ao.iter().all(|&x| x < -err2) && bo.iter().all(|&x| x > err2)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+/// Whether two triangles with no corner in common certainly do not meet, decided in floats with
+/// a margin well above their rounding error: one lies wholly on one side of the other's plane, or
+/// (lying in about the same plane) a side of either separates them. False means "not sure": the
+/// exact test decides. Large flat faces cut into long thin fans give millions of pairs whose
+/// boxes overlap; this settles nearly all of them in a few dozen operations each.
+fn surely_apart(t: [P3; 3], u: [P3; 3]) -> bool {
+    let m = t.iter().chain(&u).flat_map(|p| p.iter()).fold(0.0f64, |a, x| a.max(x.abs()));
+    let e = t.iter().chain(&u).fold(0.0f64, |a, p| (0..3).fold(a, |a, k| a.max((p[k] - t[0][k]).abs())));
+    // rounding of a cross product of differences dotted with a difference: a few ulps of
+    // (m + e)^3, with plenty to spare
+    let err = 256.0 * f64::EPSILON * (m + e) * (m + e) * (m + e);
+    let side = |a: [P3; 3], b: [P3; 3]| {
+        let n = cross3(sub(a[1], a[0]), sub(a[2], a[0]));
+        let d = b.map(|p| dot(n, sub(p, a[0])));
+        (d.iter().all(|&x| x > err) || d.iter().all(|&x| x < -err), n)
+    };
+    let (apart, n) = side(t, u);
+    if apart || side(u, t).0 {
+        return true;
+    }
+    // in about one plane: the sides of either triangle, seen along that plane's normal
+    let ax = (0..3).max_by(|&a, &b| n[a].abs().total_cmp(&n[b].abs())).unwrap();
+    let (i, j) = ((ax + 1) % 3, (ax + 2) % 3);
+    let err2 = 256.0 * f64::EPSILON * (m + e) * (m + e);
+    for (a, b) in [(t, u), (u, t)] {
+        for k in 0..3 {
+            let (p, q) = (a[k], a[(k + 1) % 3]);
+            let nrm = [q[j] - p[j], p[i] - q[i]];
+            let proj = |x: P3| nrm[0] * (x[i] - p[i]) + nrm[1] * (x[j] - p[j]);
+            let (alo, ahi) = a.iter().map(|&x| proj(x)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
+            let (blo, bhi) = b.iter().map(|&x| proj(x)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
+            if ahi < blo - err2 || bhi < alo - err2 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn cross3(a: P3, b: P3) -> P3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// A tree of boxes (each node the box around its two halves, split across the longest side),
+/// for finding the boxes that meet a given one.
+struct Tree {
+    items: Vec<usize>,
+    /// (box, first item, count, children): a leaf has no children.
+    nodes: Vec<((P3, P3), usize, usize, Option<(usize, usize)>)>,
+}
+
+impl Tree {
+    const LEAF: usize = 8;
+
+    fn new(boxes: &[(P3, P3)], mut items: Vec<usize>) -> Tree {
+        let mut nodes = Vec::new();
+        if !items.is_empty() {
+            let n = items.len();
+            Self::build(boxes, &mut items, 0, n, &mut nodes);
+        }
+        Tree { items, nodes }
+    }
+
+    fn build(boxes: &[(P3, P3)], items: &mut [usize], from: usize, count: usize, nodes: &mut Vec<((P3, P3), usize, usize, Option<(usize, usize)>)>) -> usize {
+        let here = &mut items[from..from + count];
+        let mut b = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for &i in here.iter() {
+            for k in 0..3 {
+                b.0[k] = b.0[k].min(boxes[i].0[k]);
+                b.1[k] = b.1[k].max(boxes[i].1[k]);
+            }
+        }
+        let at = nodes.len();
+        nodes.push((b, from, count, None));
+        if count > Self::LEAF {
+            let axis = (0..3).max_by(|&x, &y| (b.1[x] - b.0[x]).total_cmp(&(b.1[y] - b.0[y]))).unwrap();
+            let centre = |i: usize| boxes[i].0[axis] + boxes[i].1[axis];
+            let half = count / 2;
+            here.select_nth_unstable_by(half, |&p, &q| centre(p).total_cmp(&centre(q)));
+            let l = Self::build(boxes, items, from, half, nodes);
+            let r = Self::build(boxes, items, from + half, count - half, nodes);
+            nodes[at].3 = Some((l, r));
+        }
+        at
+    }
+
+    /// Calls `found` with each item whose box meets `q`.
+    fn overlapping(&self, boxes: &[(P3, P3)], q: (P3, P3), found: &mut dyn FnMut(usize)) {
+        let meets = |b: &(P3, P3)| (0..3).all(|k| b.0[k] <= q.1[k] && q.0[k] <= b.1[k]);
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stack = vec![0];
+        while let Some(n) = stack.pop() {
+            let (b, from, count, kids) = &self.nodes[n];
+            if !meets(b) {
+                continue;
+            }
+            match kids {
+                Some((l, r)) => {
+                    stack.push(*l);
+                    stack.push(*r);
+                }
+                None => {
+                    for &i in &self.items[*from..*from + *count] {
+                        if meets(&boxes[i]) {
+                            found(i);
+                        }
+                    }
                 }
             }
         }
-        active.push(i);
     }
-    n
 }
 
 /// A triangle whose corners lie on one line: it bounds nothing, and every point would count as
 /// "in its plane", so it is left out. Also one thinner than float rounding can tell from that
 /// (height under 1e-12 of its longest edge): three points that were on a line before their
 /// coordinates were rounded, as a plane cut's cap can have.
-fn flat(t: [P3; 3]) -> bool {
+pub fn flat(t: [P3; 3]) -> bool {
     if (0..3).all(|ax| o2(ax, t[0], t[1], t[2]) == E) {
         return true;
     }

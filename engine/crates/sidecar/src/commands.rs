@@ -892,9 +892,8 @@ fn boolean_cmd(e: &mut Engine, a: &mut Args, progress: &Step) -> Res {
     let opts = boolean::RepairOpts::from_value(a.take("repair"))?;
     let ma: Vec<Mesh> = ia.iter().map(|x| e.placed(x)).collect::<Result<_, _>>()?;
     let mb: Vec<Mesh> = ib.iter().map(|x| e.placed(x)).collect::<Result<_, _>>()?;
-    // An operand nobody has checked yet is checked now (a check, or waiting for one already
-    // running, is far quicker than the repair given to a mesh of unknown health, and a sound
-    // mesh is then used as it is).
+    // An operand nobody has checked yet is checked now: Manifold needs solids that do not cross
+    // themselves, and a mesh that does is repaired first (see boolean::boolean).
     for x in ia.iter().chain(&ib) {
         if x.get("valid").is_some_and(args::truthy) {
             continue;
@@ -906,7 +905,7 @@ fn boolean_cmd(e: &mut Engine, a: &mut Args, progress: &Step) -> Res {
             e.valid.insert(k, ok);
         }
     }
-    // Clean operands skip the repair (the slow part); the app passes what its health checks found.
+    // Clean operands go to Manifold as they are; the app passes what its health checks found.
     let known = |items: &[Value]| {
         items.iter().all(|x| {
             let id = x.get("id").and_then(|v| args::int(v).ok());

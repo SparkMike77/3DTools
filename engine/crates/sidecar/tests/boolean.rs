@@ -318,8 +318,8 @@ fn a_boolean_reports_its_steps_with_counts() {
     boolean(&[a], &[b], Op::Subtract, "", &step, (true, true), &RepairOpts::default()).unwrap();
     let log = log.into_inner();
     let details: Vec<&String> = log.iter().filter_map(|(_, d)| d.as_ref()).collect();
-    assert!(details.iter().any(|d| d.starts_with("Cutting") && d.contains("triangles exactly")));
-    assert!(details.iter().any(|d| d.starts_with("Result checked")));
+    assert!(details.iter().any(|d| d.starts_with("Combining") && d.contains("triangles")));
+    assert!(details.iter().any(|d| d.starts_with("Combined ·")));
     assert!(log.windows(2).all(|w| w[0].0 <= w[1].0)); // nothing retried: only forward
     assert_eq!(log.last().unwrap().0, 1.0);
 }

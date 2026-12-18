@@ -9,6 +9,4 @@ publish.workspace = true
 [dependencies]
 fixedhash = { path = "../fixedhash" }
 exact = { path = "../exact" }
-
-[dev-dependencies]
 check = { path = "../check" }

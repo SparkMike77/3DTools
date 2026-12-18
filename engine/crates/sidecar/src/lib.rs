@@ -19,6 +19,7 @@ pub mod b64;
 pub mod boolean;
 pub mod commands;
 pub mod inspect_cmds;
+pub mod manifold_ops;
 pub mod memory;
 pub mod progress;
 pub mod pyfmt;

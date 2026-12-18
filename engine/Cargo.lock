@@ -2439,6 +2439,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "manifold"
+version = "0.19.9"
+
+[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3891,12 +3895,14 @@ version = "1.0.0"
 dependencies = [
  "arrange",
  "check",
+ "fixedhash",
  "flat",
  "fonts",
  "forms",
  "headscan",
  "inspect",
  "makers",
+ "manifold",
  "meshio",
  "pictures",
  "planecut",
