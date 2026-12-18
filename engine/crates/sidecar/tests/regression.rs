@@ -37,6 +37,12 @@ fn regression_set() {
         for case in d["cases"].as_array().unwrap() {
             if std::env::var("CASE").is_ok_and(|c| !case["name"].as_str().unwrap().contains(&c)) { continue; }
             let name = case["name"].as_str().unwrap();
+            if case["op"] == "repair" {
+                if !repair_case(case, name) {
+                    failed.push(name.to_string());
+                }
+                continue;
+            }
             if case["op"] == "cut" {
                 if !cut_case(case, name) {
                     failed.push(name.to_string());
@@ -178,4 +184,33 @@ fn cut_case(case: &Value, name: &str) -> bool {
         println!("  input: {}", sidecar::store::summary(&d));
     }
     ok
+}
+
+/// A repair case: the meshes of "a" as one mesh, repaired as the editor repairs. True when the
+/// result is a clean solid.
+fn repair_case(case: &Value, name: &str) -> bool {
+    let parts: Vec<Mesh> = case["a"].as_array().unwrap().iter().map(placed).collect();
+    let m = boolean::combine(&parts, name);
+    let before = check::diagnose(&m.v, &m.f, None);
+    let t = std::time::Instant::now();
+    let (fixed, log) = boolean::repair_mesh(&m, &RepairOpts::default(), &|_| {});
+    let secs = t.elapsed().as_secs_f64();
+    let d = check::diagnose(&fixed.v, &fixed.f, None);
+    let dev = sidecar::inspect_cmds::deviation_summary(&fixed, &m).get("hausdorff").and_then(|x| x.as_f64()).unwrap_or(f64::NAN);
+    println!("{name}:\n  input {}\n  repair {secs:.2}s: {}, vol {:.1} (input {:.1}), moved up to {dev:.2e} mm; {}",
+        sidecar::store::summary(&before), sidecar::store::summary(&d), boolean::signed_volume(&fixed), boolean::signed_volume(&m), log.lines().join(", "));
+    d.valid()
+}
+
+/// Repair of an STL file named by REPAIR_STL, as the app reads it.
+#[test]
+#[ignore]
+fn repair_stl() {
+    let path = std::env::var("REPAIR_STL").expect("REPAIR_STL");
+    let ms = meshio::read_mesh(std::path::Path::new(&path)).unwrap();
+    let m = Mesh::new(ms[0].vertices.clone(), ms[0].triangles.clone(), "stl");
+    let t = std::time::Instant::now();
+    let (fixed, log) = boolean::repair_mesh(&m, &RepairOpts::default(), &|_| {});
+    let d = check::diagnose(&fixed.v, &fixed.f, None);
+    println!("stl repair {:.2}s: {}; {}", t.elapsed().as_secs_f64(), sidecar::store::summary(&d), log.lines().join(", "));
 }

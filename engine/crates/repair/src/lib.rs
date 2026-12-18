@@ -9,6 +9,8 @@
 //!  6. turn closed shells outward; a nested shell keeps its orientation relative to the shell
 //!     around it, so cavities stay cavities
 //!  7. drop zero-volume debris such as detached fins and internal sheets
+//! Pieces that are each a clean solid already (overlapping, touching or flush with each other) are
+//! instead unioned by Manifold at once (`manifold_merge`), with nothing welded or moved first.
 //!  8. remove needles, then resolve overlapping and self-crossing shells exactly (the `arrange`
 //!     crate) and re-run 1-7 on the result; a result that does not validate is not used, and
 //!     the merge is logged as abandoned
@@ -21,6 +23,7 @@
 //! (`layers`) and it is tried again.
 
 pub mod layers;
+pub mod manifold_merge;
 pub mod topology;
 
 #[cfg(test)]
@@ -230,6 +233,18 @@ pub fn repair(v: &[P3], f: &[Tri], weld_tolerance: Option<f64>, merge: bool, pro
 /// [`repair`] as `settings` say. A merged result is used only if `accept` takes it too (a limit
 /// on how far the surface may move, say); otherwise the retries go on.
 pub fn repair_with(v: &[P3], f: &[Tri], settings: &Settings, merge: bool, progress: &mut dyn FnMut(f64), accept: &dyn Fn(&[P3], &[Tri]) -> bool) -> Repaired {
+    // pieces that are each a clean solid (overlapping, touching or flush with each other):
+    // unioned by Manifold as they are (see `manifold_merge`), before anything moves them
+    if merge {
+        if let Some((mv, mf, joined)) = manifold_merge::merge(v, f, progress) {
+            if accept(&mv, &mf) {
+                let mut log = Log::default();
+                log.overlapping_shells_joined = joined;
+                progress(1.0);
+                return Repaired { vertices: mv, triangles: mf, log, merged: true, retries: 0, refused: 0 };
+            }
+        }
+    }
     let first = repair_once(v, f, settings.weld, merge, progress);
     let rejected = first.merged && !accept(&first.vertices, &first.triangles);
     if !merge || (first.log.merges_abandoned == 0 && !rejected) {
@@ -318,6 +333,7 @@ fn repair_once(v: &[P3], f: &[Tri], weld_tolerance: Option<f64>, merge: bool, pr
     // gives back must pass the full check below.
     if d.self_intersections > 0 || d.touching > 0 || d.shells > 1 {
         progress(0.8);
+        // a shell crossing itself: the exact arrangement resolves it
         if let Ok(out) = arrange::run(&v, &f, &vec![0u8; f.len()], arrange::Op::Resolve) {
             if !out.triangles.is_empty() {
                 let (mv, mut mf, mut cleanup) = topology::repair_topology(&out.vertices, &out.triangles, Some(1e-9 * diag), &mut |_| {});

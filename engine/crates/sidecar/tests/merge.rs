@@ -35,8 +35,7 @@ fn merge_gives_exact_union() {
         assert!(d0.self_intersections > 0 || d0.touching > 0 || name.starts_with("stacked") || name.starts_with("solid buried"), "{name}");
         let (fixed, log) = repair(&mesh, true);
         assert_eq!(log.merges_abandoned, 0, "{name}");
-        // Stacked cubes are one shell once welded: nothing to join.
-        assert_eq!(log.overlapping_shells_joined > 0 || log.intersecting_pairs_resolved > 0, !name.contains("stacked"), "{name}");
+        assert!(log.overlapping_shells_joined > 0 || log.intersecting_pairs_resolved > 0, "{name}");
         let d = diagnose(&fixed);
         assert!(d.valid(), "{name}: {d:?}");
         assert!(d.shells == 1 || name.starts_with("bar through"), "{name}"); // a cavity stays a shell of its own

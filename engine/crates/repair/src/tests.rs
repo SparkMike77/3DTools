@@ -134,11 +134,10 @@ fn retry_ladders() {
 #[test]
 fn retries_can_be_switched_off_and_results_refused() {
     let (v, f) = layered();
-    // no retries: exactly the plain repair
+    // no retries: its pieces are each clean solids, so Manifold joins them, with no retry needed
     let off = Settings { coarse_weld: false, flatten: false, ..Settings::default() };
     let r = repair_with(&v, &f, &off, true, &mut |_| {}, &|_, _| true);
-    let plain = repair_once(&v, &f, None, true, &mut |_| {});
-    assert_eq!((r.merged, r.triangles.len()), (plain.merged, plain.triangles.len()));
+    assert!(r.merged && r.retries == 0 && check::diagnose(&r.vertices, &r.triangles, None).valid(), "{:?}", r.log);
     // refusing every result: nothing merged however hard it tries
     let r = repair_with(&v, &f, &Settings::default(), true, &mut |_| {}, &|_, _| false);
     assert!(!r.merged && r.log.merges_abandoned == 1);

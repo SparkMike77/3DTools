@@ -12,3 +12,4 @@ spatial = { path = "../spatial" }
 robust.workspace = true
 check = { path = "../check" }
 arrange = { path = "../arrange" }
+manifold = { path = "../manifold" }
