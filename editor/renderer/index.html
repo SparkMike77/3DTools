@@ -546,6 +546,11 @@
           <button data-action="intersect" data-needs="2" title="Keep only the volume all the selected objects share">Intersect</button>
         </div>
         <div class="row"><button data-action="hull" data-needs="1" title="Wrap the selected objects (or 2D shapes) in the smallest convex shape around them, like shrink-wrap">Hull</button></div>
+        <div class="xyz two">
+          <label title="How thick the shell's wall is (mm)">Thickness <input id="shell-thick" type="number" min="0.1" step="0.1" value="2"></label>
+          <label title="The least gap between the objects and the inside of the shell (mm)">Standoff <input id="shell-standoff" type="number" min="0" step="0.1" value="1"></label>
+        </div>
+        <div class="row"><button data-action="shell" data-needs="1" title="Like Hull, but hollow: a closed shell around the selected objects, with the gap and wall thickness set above. The objects are kept.">Shell</button></div>
         <div class="row" id="sub-target-row" hidden>
           <label for="sub-target">Cut from</label>
           <select id="sub-target" title="The object that is kept; every other selected object is cut out of it"></select>

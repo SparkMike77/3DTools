@@ -738,3 +738,48 @@ fn step_round_sizes() {
     }
 }
 
+
+/// Distance from `p` inside convex `m` to its nearest face plane.
+fn depth_inside(m: &Mesh, p: [f64; 3]) -> f64 {
+    m.f.iter().map(|t| {
+        let [a, b, c] = t.map(|i| m.v[i as usize]);
+        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        -((p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] + (p[2] - a[2]) * n[2]) / l
+    }).fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn shell_keeps_its_standoff_and_thickness() {
+    // two cubes apart: the shell wraps both, hollow, with the clearances asked for
+    let mut pts = Vec::new();
+    for o in [0.0, 30.0] {
+        for i in 0..8 {
+            pts.push([o + 10.0 * (i & 1) as f64, 10.0 * ((i >> 1) & 1) as f64, 10.0 * ((i >> 2) & 1) as f64]);
+        }
+    }
+    for (thick, stand) in [(2.0, 1.5), (1.2, 0.0), (0.8, 5.0)] {
+        let shell = sidecar::commands::hollow_hull(&pts, thick, stand, "Shell").unwrap();
+        assert!(check::diagnose(&shell.v, &shell.f, None).valid(), "shell {thick}/{stand} is not a clean solid");
+        // every cube corner sits at least `stand` inside the inside wall: the inside wall is the
+        // hull grown by `stand`, so check it on its own
+        let inner = sidecar::commands::grown(&pts, stand).unwrap();
+        for p in &pts {
+            assert!(depth_inside(&inner, *p) >= stand - 1e-9, "a corner is {} from the inside wall, want {stand}", depth_inside(&inner, *p));
+        }
+        let outer = sidecar::commands::grown(&pts, sidecar::commands::reach(stand) + thick).unwrap();
+        for p in &inner.v {
+            assert!(depth_inside(&outer, *p) >= thick - 1e-9, "the wall is {} thick, want {thick}", depth_inside(&outer, *p));
+        }
+        // and the shell is the space between them
+        let vol = |m: &Mesh| m.f.iter().map(|t| {
+            let [a, b, c] = t.map(|i| m.v[i as usize]);
+            (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0
+        }).sum::<f64>();
+        let want = vol(&outer) - vol(&inner);
+        assert!((vol(&shell) - want).abs() < 1e-6 * want.max(1.0), "shell volume {} vs {want}", vol(&shell));
+        eprintln!("shell {thick}/{stand}: {} triangles, {:.1} mm3", shell.f.len(), vol(&shell));
+    }
+}

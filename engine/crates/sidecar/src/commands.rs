@@ -29,6 +29,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "sweep" => sweep(e, &mut a),
         "revolve" => revolve(e, &mut a),
         "hull" => hull(e, &mut a),
+        "shell" => shell(e, &mut a),
         "hull2d" => hull2d(&mut a),
         "gear" => gear(e, &mut a),
         "thread" => thread(e, &mut a),
@@ -469,6 +470,91 @@ fn hull(e: &mut Engine, a: &mut Args) -> Res {
     }
     let m = forms::shapes::convex_hull(&pts, if name.is_empty() { "Hull" } else { &name })?;
     Ok(checked(e, mesh_of(m)))
+}
+
+fn shell(e: &mut Engine, a: &mut Args) -> Res {
+    // a hollow hull around the placed objects: the inside wall at least `standoff` from them,
+    // the wall at least `thickness` thick
+    let items = list(a.value("items")?)?;
+    let thickness = a.f("thickness")?;
+    let standoff = a.f_or("standoff", 0.0)?;
+    let name = a.s_or("name", "");
+    let name = if name.is_empty() { "Shell" } else { &name };
+    let mut pts = Vec::new();
+    for x in &items {
+        pts.extend(e.placed(x)?.v);
+    }
+    let m = hollow_hull(&pts, thickness, standoff, name)?;
+    Ok(checked(e, m))
+}
+
+/// Unit directions spread evenly over the sphere (a Fibonacci spiral).
+fn sphere_dirs(n: usize) -> Vec<P3> {
+    let g = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+    (0..n).map(|i| {
+        let z = 1.0 - 2.0 * (i as f64 + 0.5) / n as f64;
+        let r = (1.0 - z * z).sqrt();
+        let t = g * i as f64;
+        [r * t.cos(), r * t.sin(), z]
+    }).collect()
+}
+
+/// The sphere directions grown hulls use, and how far out the polyhedron they make reaches at
+/// its faces (1 at its corners).
+fn grow_dirs() -> &'static (Vec<P3>, f64) {
+    static DIRS: std::sync::OnceLock<(Vec<P3>, f64)> = std::sync::OnceLock::new();
+    DIRS.get_or_init(|| {
+        let dirs = sphere_dirs(162);
+        let unit = forms::shapes::convex_hull(&dirs, "").expect("sphere directions have a hull");
+        let inradius = unit.f.iter().map(|t| {
+            let [a, b, c] = t.map(|i| unit.v[i as usize]);
+            let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+            let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            ((n[0] * a[0] + n[1] * a[1] + n[2] * a[2]) / l).abs()
+        }).fold(f64::INFINITY, f64::min);
+        (dirs, inradius)
+    })
+}
+
+/// The hull of `pts` grown by `d` in every direction, never less: the hull of every hull corner
+/// moved out along each sphere direction, scaled so the polyhedron those directions make holds
+/// a ball of radius `d`. The hull of A + B is hull A + hull B, so the result holds the hull grown
+/// by a ball of `d`, and reaches at most `reach(d)` out.
+pub fn grown(pts: &[P3], d: f64) -> Result<Mesh, String> {
+    let corners = forms::shapes::convex_hull(pts, "")?.v;
+    if d <= 0.0 {
+        return Ok(mesh_of(forms::shapes::convex_hull(&corners, "")?));
+    }
+    let (dirs, inradius) = grow_dirs();
+    let s = d / inradius;
+    let mut out = Vec::with_capacity(corners.len() * dirs.len());
+    for c in &corners {
+        for u in dirs {
+            out.push([c[0] + s * u[0], c[1] + s * u[1], c[2] + s * u[2]]);
+        }
+    }
+    Ok(mesh_of(forms::shapes::convex_hull(&out, "")?))
+}
+
+/// The furthest a hull grown by `d` reaches out from the hull.
+pub fn reach(d: f64) -> f64 {
+    if d > 0.0 { d / grow_dirs().1 } else { 0.0 }
+}
+
+/// A closed hollow shell around `pts`: everything between the hull grown by `standoff` (the
+/// inside wall) and the hull grown far enough that the wall is at least `thickness` thick.
+pub fn hollow_hull(pts: &[P3], thickness: f64, standoff: f64, name: &str) -> Result<Mesh, String> {
+    if !(thickness > 0.0) {
+        return Err("the thickness must be more than 0".into());
+    }
+    if !(standoff >= 0.0) {
+        return Err("the internal standoff can't be negative".into());
+    }
+    let inner = grown(pts, standoff)?;
+    let outer = grown(pts, reach(standoff) + thickness)?;
+    crate::manifold_ops::boolean(&[outer], &[inner], crate::boolean::Op::Subtract, name)
 }
 
 fn hull2d(a: &mut Args) -> Res {

@@ -937,6 +937,22 @@ async function hull(parts = [...selection]) {
   });
 }
 
+/** A hollow hull around the selection: a closed shell, its inside wall at least the standoff
+ *  from the objects and its wall the thickness thick. The objects stay. */
+async function shell(parts = [...selection]) {
+  if (!parts.length || editing) return;
+  if (parts.some((p) => p.sketch)) { toast('Shell wraps solids: extrude 2D shapes first', { error: true }); return; }
+  const thickness = parseFloat($('#shell-thick').value), standoff = parseFloat($('#shell-standoff').value) || 0;
+  if (!(thickness > 0)) { toast('Set a shell thickness above 0', { error: true }); return; }
+  if (standoff < 0) { toast('The standoff can\'t be negative', { error: true }); return; }
+  await editOp(async () => {
+    const r = await engine.run(`Shell: ${parts.length} object${parts.length > 1 ? 's' : ''}`, 'shell',
+      { items: parts.map((p) => p.item()), thickness, standoff, name: `${parts[0].name} shell` });
+    const result = Part.fromEngine(r, { matrix: translation(...r.center), color: parts[0].color });
+    doCmd(replaceCmd(`Shell ${fmt(thickness)} mm`, [], [result]));
+  });
+}
+
 // --- 2D shapes into solids: extrude and revolve ---------------------------------------
 
 const revolve = { axis: 'y', key: null };   // key: the selection the axis position was set for
@@ -3909,6 +3925,7 @@ const actions = {
   separate: () => separate([...selection]),
   simplify: () => simplify([...selection], Number(ratioInput.value) / 100),
   hull: () => hull(),
+  shell: () => shell(),
   grow2d: () => offset2d(num('#off-delta')),
   shrink2d: () => offset2d(-num('#off-delta')),
   round2d: () => offset2d(0, num('#round-r')),
