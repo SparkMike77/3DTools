@@ -761,7 +761,7 @@ fn shell_keeps_its_standoff_and_thickness() {
         }
     }
     for (thick, stand) in [(2.0, 1.5), (1.2, 0.0), (0.8, 5.0)] {
-        let shell = sidecar::commands::hollow_hull(&pts, thick, stand, "Shell").unwrap();
+        let shell = sidecar::commands::hollow_hull(&pts, thick, stand, sidecar::commands::Bottom::Rounded, "Shell").unwrap();
         assert!(check::diagnose(&shell.v, &shell.f, None).valid(), "shell {thick}/{stand} is not a clean solid");
         // every cube corner sits at least `stand` inside the inside wall: the inside wall is the
         // hull grown by `stand`, so check it on its own
@@ -782,4 +782,29 @@ fn shell_keeps_its_standoff_and_thickness() {
         assert!((vol(&shell) - want).abs() < 1e-6 * want.max(1.0), "shell volume {} vs {want}", vol(&shell));
         eprintln!("shell {thick}/{stand}: {} triangles, {:.1} mm3", shell.f.len(), vol(&shell));
     }
+}
+
+#[test]
+fn shell_bottoms_are_flat_or_open() {
+    use sidecar::commands::{hollow_hull, Bottom};
+    let pts: Vec<[f64; 3]> = (0..8).map(|i| [20.0 * (i & 1) as f64, 10.0 * ((i >> 1) & 1) as f64, 5.0 + 8.0 * ((i >> 2) & 1) as f64]).collect();
+    let low = |m: &Mesh| m.v.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    let (thick, stand) = (1.5, 2.0);
+    let round = hollow_hull(&pts, thick, stand, Bottom::Rounded, "s").unwrap();
+    let flat = hollow_hull(&pts, thick, stand, Bottom::Flat, "s").unwrap();
+    let open = hollow_hull(&pts, thick, stand, Bottom::Open, "s").unwrap();
+    for (what, m) in [("rounded", &round), ("flat", &flat), ("open", &open)] {
+        assert!(check::diagnose(&m.v, &m.f, None).valid(), "{what} shell is not a clean solid");
+    }
+    // flat: a floor underneath, its underside level and at least the thickness below the inside wall
+    let under = sidecar::commands::reach(stand) + thick;
+    assert!((low(&flat) - (5.0 - under)).abs() < 1e-6, "flat bottom at {}", low(&flat));
+    assert!(low(&round) < low(&flat), "the rounded shell should reach lower than the flat cut");
+    let inner_low = sidecar::commands::grown(&pts, stand).unwrap();
+    assert!(low(&inner_low) - low(&flat) >= thick - 1e-9, "the floor is {} thick", low(&inner_low) - low(&flat));
+    // open: cut level with the objects' underside, one piece, its inside open to the plate
+    assert!((low(&open) - 5.0).abs() < 1e-6, "open bottom at {}", low(&open));
+    let shells = |m: &Mesh| check::diagnose(&m.v, &m.f, None).shells;
+    assert_eq!(shells(&open), 1, "an open shell is one surface, not an inside and an outside");
+    assert_eq!(shells(&flat), 2);
 }

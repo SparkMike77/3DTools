@@ -478,13 +478,19 @@ fn shell(e: &mut Engine, a: &mut Args) -> Res {
     let items = list(a.value("items")?)?;
     let thickness = a.f("thickness")?;
     let standoff = a.f_or("standoff", 0.0)?;
+    let bottom = match a.s_or("bottom", "rounded").as_str() {
+        "rounded" => Bottom::Rounded,
+        "flat" => Bottom::Flat,
+        "open" => Bottom::Open,
+        b => return Err(format!("unknown bottom {b:?}: rounded, flat or open")),
+    };
     let name = a.s_or("name", "");
     let name = if name.is_empty() { "Shell" } else { &name };
     let mut pts = Vec::new();
     for x in &items {
         pts.extend(e.placed(x)?.v);
     }
-    let m = hollow_hull(&pts, thickness, standoff, name)?;
+    let m = hollow_hull(&pts, thickness, standoff, bottom, name)?;
     Ok(checked(e, m))
 }
 
@@ -543,9 +549,21 @@ pub fn reach(d: f64) -> f64 {
     if d > 0.0 { d / grow_dirs().1 } else { 0.0 }
 }
 
-/// A closed hollow shell around `pts`: everything between the hull grown by `standoff` (the
-/// inside wall) and the hull grown far enough that the wall is at least `thickness` thick.
-pub fn hollow_hull(pts: &[P3], thickness: f64, standoff: f64, name: &str) -> Result<Mesh, String> {
+/// How a shell ends underneath.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Bottom {
+    /// Closed and rounded like the rest of the shell.
+    Rounded,
+    /// Closed, cut flat below the inside wall so the floor is still at least the thickness.
+    Flat,
+    /// Cut off level with the objects' lowest point: a cover that sits over them on the plate.
+    Open,
+}
+
+/// A hollow shell around `pts`: everything between the hull grown by `standoff` (the inside
+/// wall) and the hull grown far enough that the wall is at least `thickness` thick, ending
+/// underneath as `bottom` says.
+pub fn hollow_hull(pts: &[P3], thickness: f64, standoff: f64, bottom: Bottom, name: &str) -> Result<Mesh, String> {
     if !(thickness > 0.0) {
         return Err("the thickness must be more than 0".into());
     }
@@ -554,7 +572,18 @@ pub fn hollow_hull(pts: &[P3], thickness: f64, standoff: f64, name: &str) -> Res
     }
     let inner = grown(pts, standoff)?;
     let outer = grown(pts, reach(standoff) + thickness)?;
-    crate::manifold_ops::boolean(&[outer], &[inner], crate::boolean::Op::Subtract, name)
+    let shell = crate::manifold_ops::boolean(&[outer], &[inner], crate::boolean::Op::Subtract, name)?;
+    let low = pts.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    let level = match bottom {
+        Bottom::Rounded => return Ok(shell),
+        // the inside wall reaches at most reach(standoff) below the objects
+        Bottom::Flat => low - reach(standoff) - thickness,
+        Bottom::Open => low,
+    };
+    match crate::manifold_ops::cut(&shell, [0.0, 0.0, level], [0.0, 0.0, 1.0])? {
+        Some((above, _)) => Ok(Mesh::new(above.v, above.f, name)),
+        None => Ok(shell),
+    }
 }
 
 fn hull2d(a: &mut Args) -> Res {

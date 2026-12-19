@@ -947,7 +947,7 @@ async function shell(parts = [...selection]) {
   if (standoff < 0) { toast('The standoff can\'t be negative', { error: true }); return; }
   await editOp(async () => {
     const r = await engine.run(`Shell: ${parts.length} object${parts.length > 1 ? 's' : ''}`, 'shell',
-      { items: parts.map((p) => p.item()), thickness, standoff, name: `${parts[0].name} shell` });
+      { items: parts.map((p) => p.item()), thickness, standoff, bottom: $('#shell-bottom').value, name: `${parts[0].name} shell` });
     const result = Part.fromEngine(r, { matrix: translation(...r.center), color: parts[0].color });
     doCmd(replaceCmd(`Shell ${fmt(thickness)} mm`, [], [result]));
   });

@@ -550,7 +550,15 @@
           <label title="How thick the shell's wall is (mm)">Thickness <input id="shell-thick" type="number" min="0.1" step="0.1" value="2"></label>
           <label title="The least gap between the objects and the inside of the shell (mm)">Standoff <input id="shell-standoff" type="number" min="0" step="0.1" value="1"></label>
         </div>
-        <div class="row"><button data-action="shell" data-needs="1" title="Like Hull, but hollow: a closed shell around the selected objects, with the gap and wall thickness set above. The objects are kept.">Shell</button></div>
+        <div class="row">
+          <label for="shell-bottom">Bottom</label>
+          <select id="shell-bottom" title="How the shell ends underneath">
+            <option value="rounded" title="Closed and rounded like the rest of the shell">Closed, rounded</option>
+            <option value="flat" title="Closed, cut flat underneath with a floor at least the thickness, so it sits flat on the plate">Closed, flat</option>
+            <option value="open" title="Cut off level with the bottom of the objects: a cover that sits over them on the plate">Open</option>
+          </select>
+        </div>
+        <div class="row"><button data-action="shell" data-needs="1" title="Like Hull, but hollow: a shell around the selected objects, with the gap, wall thickness and bottom set above. The objects are kept.">Shell</button></div>
         <div class="row" id="sub-target-row" hidden>
           <label for="sub-target">Cut from</label>
           <select id="sub-target" title="The object that is kept; every other selected object is cut out of it"></select>
