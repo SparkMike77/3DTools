@@ -18,6 +18,7 @@ pub mod args;
 pub mod b64;
 pub mod boolean;
 pub mod commands;
+pub mod hinge;
 pub mod inspect_cmds;
 pub mod manifold_ops;
 pub mod memory;

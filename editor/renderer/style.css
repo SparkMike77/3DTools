@@ -402,3 +402,5 @@ html.working, html.working * { cursor: wait !important; }
   color: var(--accent); background: var(--bg); border-bottom: 1px solid var(--border);
 }
 #panel .panel-group[hidden] { display: none; }
+
+.hinge-swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: -0.05em; }

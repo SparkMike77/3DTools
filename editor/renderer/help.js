@@ -165,6 +165,31 @@ const TOPICS = [
       </ul>`,
   },
   {
+    title: 'Wrap objects in a hollow shell',
+    body: `
+      <p><b>Shell</b> (in Change the shape › Combine, under Hull) works like Hull but makes the wrapping hollow: a shell
+      with walls of an even thickness around everything selected. Your objects are kept, and the shell is added around
+      them in one piece. Use it for covers, cases and enclosures.</p>
+      <ul>
+        <li><b>Thickness</b> is how thick the wall is (mm). The wall is never thinner than this. Where it curves it can
+          come out a little thicker, up to about 2% of the standoff.</li>
+        <li><b>Standoff</b> is the least gap between the objects and the inside of the shell (mm). Nothing is ever closer
+          to the wall than this. 0 makes the inside touch the objects' outermost points.</li>
+        <li><b>Bottom</b> says how the shell ends underneath:
+          <ul>
+            <li><b>Closed, rounded</b>: sealed all round, rounded underneath like the rest.</li>
+            <li><b>Closed, flat</b>: sealed, with the underside cut flat so it sits on the plate. The floor is still at
+              least the thickness.</li>
+            <li><b>Open</b>: cut off level with the bottom of the objects, leaving a cover that sits over them on the
+              plate, open underneath.</li>
+          </ul></li>
+        <li>Like Hull, the shell is convex: it goes straight across hollows and gaps between the objects. Its corners
+          and edges come out rounded, as if a ball had been rolled around the objects, and its flat faces stay flat.</li>
+        <li>A closed shell has the objects sealed inside it. To open one up, cut it (for example along a lid line), or
+          choose an open bottom.</li>
+      </ul>`,
+  },
+  {
     title: 'Sources',
     body: `
       <p><b>3DTools would like to thank the following sources for licensing their work so that we can incorporate it:</b></p>

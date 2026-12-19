@@ -30,6 +30,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "revolve" => revolve(e, &mut a),
         "hull" => hull(e, &mut a),
         "shell" => shell(e, &mut a),
+        "edge_partners" => edge_partners(e, &mut a),
         "hull2d" => hull2d(&mut a),
         "gear" => gear(e, &mut a),
         "thread" => thread(e, &mut a),
@@ -470,6 +471,20 @@ fn hull(e: &mut Engine, a: &mut Args) -> Res {
     }
     let m = forms::shapes::convex_hull(&pts, if name.is_empty() { "Hull" } else { &name })?;
     Ok(checked(e, mesh_of(m)))
+}
+
+fn edge_partners(e: &mut Engine, a: &mut Args) -> Res {
+    // which of the placed objects lie along the edge from a to b, and over what stretch of it
+    let (pa, pb) = (p3(&a.value("a")?)?, p3(&a.value("b")?)?);
+    let tol = a.f_or("tol", 0.05)?;
+    let items = list(a.value("items")?)?;
+    let mut out = Vec::new();
+    for (i, x) in items.iter().enumerate() {
+        if let Some((t0, t1, gap)) = crate::hinge::shared_run(&e.placed(x)?, pa, pb, tol) {
+            out.push(json!({"index": i, "t0": t0, "t1": t1, "gap": gap}));
+        }
+    }
+    Ok(json!(out))
 }
 
 fn shell(e: &mut Engine, a: &mut Args) -> Res {

@@ -35,6 +35,11 @@ export class Viewport extends EventTarget {
 
     this.plate = new THREE.Group();
     this.scene.add(this.plate);
+    // markers drawn over everything (hinge edges): parts with userData.px keep that many pixels
+    // thick at any zoom, see scaleOverlay
+    this.overlay = new THREE.Group();
+    this.scene.add(this.overlay);
+    this.edgePick = null;
     this.parts = new THREE.Group();
     this.scene.add(this.parts);
 
@@ -154,9 +159,46 @@ export class Viewport extends EventTarget {
     const moved = this.orbit.update();
     if (moved || this.dirty) {
       this.dirty = false;
+      this.scaleOverlay();
       this.renderer.render(this.scene, this.camera);
       this.placeMeasureLabel();
     }
+  }
+
+  /** World size of one screen pixel at `p`. */
+  worldPerPixel(p) {
+    const h = this.renderer.domElement.clientHeight || 1;
+    return 2 * this.camera.position.distanceTo(p) * Math.tan(THREE.MathUtils.DEG2RAD * this.camera.fov / 2) / h;
+  }
+
+  /** `p` (world) in client pixels, or null when it is behind the camera. */
+  toScreen(p) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const q = p.clone().project(this.camera);
+    if (q.z > 1) return null;
+    return [(q.x + 1) / 2 * r.width + r.left, (1 - q.y) / 2 * r.height + r.top];
+  }
+
+  /** Overlay markers that keep a pixel size: each has userData.rescale(worldPerPixel). */
+  scaleOverlay() {
+    this.overlay.traverse((o) => { if (o.userData.rescale) o.userData.rescale((p) => this.worldPerPixel(p)); });
+  }
+
+  /** Edge picking: `onMove(e)` as the pointer moves (no button held), `onPick(e)` on a click
+   * (a drag still orbits). Ends with cancelPickEdge. */
+  pickEdge(handlers) {
+    this.cancelPickSurface();
+    this.edgePick = handlers;
+    this.gizmo.detach();
+    this.renderer.domElement.style.cursor = 'crosshair';
+  }
+
+  cancelPickEdge() {
+    if (!this.edgePick) return;
+    this.edgePick = null;
+    this.edgePress = null;
+    this.renderer.domElement.style.cursor = '';
+    this.refreshSelection();
   }
 
   // --- parts and selection -------------------------------------------------
@@ -179,7 +221,7 @@ export class Viewport extends EventTarget {
     this.pivot.scale.set(1, 1, 1);
     this.pivot.updateMatrixWorld(true);
     this.fitGizmo();
-    if (this.locked || this.surfacePick) this.gizmo.detach();
+    if (this.locked || this.surfacePick || this.edgePick) this.gizmo.detach();
     else if (this.cutPlane) this.gizmo.attach(this.cutPlane);
     else if (this.selection.length) this.gizmo.attach(this.pivot);
     else this.gizmo.detach();
@@ -495,6 +537,10 @@ export class Viewport extends EventTarget {
   }
 
   onPointerDown(e) {
+    if (this.edgePick) {
+      if (e.button === 0) this.edgePress = { x: e.clientX, y: e.clientY };
+      return;
+    }
     if (this.surfacePick?.points) {
       // Measuring points are taken on release, so a drag still orbits (even from the plate).
       if (e.button === 0) this.pointPress = { x: e.clientX, y: e.clientY };
@@ -523,6 +569,10 @@ export class Viewport extends EventTarget {
   }
 
   onPointerMove(e) {
+    if (this.edgePick) {
+      if (!e.buttons) this.edgePick.onMove(e);
+      return;
+    }
     if (this.surfacePick?.onMove && !e.buttons) {
       const hit = this.surfacePick.plate ? this.platePoint(e) : this.pickPoint(e, this.surfacePick.exclude);
       if (hit) this.surfacePick.onMove(hit, e);
@@ -544,6 +594,12 @@ export class Viewport extends EventTarget {
   }
 
   onPointerUp(e) {
+    const ep = this.edgePress;
+    this.edgePress = null;
+    if (ep && this.edgePick && Math.hypot(e.clientX - ep.x, e.clientY - ep.y) < CLICK_SLOP) {
+      this.edgePick.onPick(e);
+      return;
+    }
     const pp = this.pointPress;
     this.pointPress = null;
     if (pp && this.surfacePick?.points && Math.hypot(e.clientX - pp.x, e.clientY - pp.y) < CLICK_SLOP) {

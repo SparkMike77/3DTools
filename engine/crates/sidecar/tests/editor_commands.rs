@@ -808,3 +808,26 @@ fn shell_bottoms_are_flat_or_open() {
     assert_eq!(shells(&open), 1, "an open shell is one surface, not an inside and an outside");
     assert_eq!(shells(&flat), 2);
 }
+
+fn block(lo: [f64; 3], hi: [f64; 3]) -> Mesh {
+    let pts: Vec<[f64; 3]> = (0..8).map(|i| [if i & 1 == 0 { lo[0] } else { hi[0] }, if i & 2 == 0 { lo[1] } else { hi[1] }, if i & 4 == 0 { lo[2] } else { hi[2] }]).collect();
+    let s = forms::shapes::convex_hull(&pts, "block").unwrap();
+    Mesh::new(s.v, s.f, "block")
+}
+
+#[test]
+fn edge_partners_find_the_stretch_two_walls_share() {
+    use sidecar::hinge::shared_run;
+    // wall A along X, wall B along Y standing against A's inside face, 10 mm shorter
+    let b = block([0.0, 3.0, 0.0], [3.0, 60.0, 40.0]);
+    // A's inside corner edge, 50 mm tall: B lies along the bottom 40 mm of it
+    let (t0, t1, gap) = shared_run(&b, [0.0, 3.0, 0.0], [0.0, 3.0, 50.0], 0.05).unwrap();
+    assert!(t0.abs() < 1e-9 && (t1 - 0.8).abs() < 1e-6 && gap < 1e-9, "shared {t0}..{t1} gap {gap}");
+    // A's outside corner edge is A's thickness (3 mm) from B: found within a wall's reach only
+    assert!(shared_run(&b, [0.0, 0.0, 0.0], [0.0, 0.0, 50.0], 0.05).is_none());
+    let (t0, t1, gap) = shared_run(&b, [0.0, 0.0, 0.0], [0.0, 0.0, 50.0], 10.0).unwrap();
+    assert!(t0.abs() < 1e-9 && (t1 - 0.8).abs() < 1e-6 && (gap - 3.0).abs() < 1e-9, "outside corner {t0}..{t1} gap {gap}");
+    // a hair off (0.03 mm) still counts, 0.2 mm off doesn't
+    assert!(shared_run(&b, [-0.03, 3.0, 0.0], [-0.03, 3.0, 50.0], 0.05).is_some());
+    assert!(shared_run(&b, [-0.2, 3.0, 0.0], [-0.2, 3.0, 50.0], 0.05).is_none());
+}

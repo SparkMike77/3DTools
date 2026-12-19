@@ -9,6 +9,7 @@ import { setupInspect, inspectActions, refreshInspect, inspectEscape, stopFittin
 import { setupAgent } from './agent.js';
 import * as figureFile from './figurefile.js';
 import { openPoseEditor, closePoseEditor, poseEditorProbe } from './poseeditor.js';
+import { setupHinge, hingeEscape, hingeSelectionChanged, hingePartsChanged, hingePicking } from './hinge.js';
 
 const host = window.host;
 const $ = (sel) => document.querySelector(sel);
@@ -178,6 +179,7 @@ class Part {
   setMatrix(m) {
     this.mesh.matrix.copy(m);
     this.mesh.matrixWorldNeedsUpdate = true;
+    hingePartsChanged([this]);
   }
 
   /** Exact world-space bounding box (cached until the transform changes). */
@@ -327,6 +329,7 @@ function removeFromScene(part) {
   selection = selection.filter((p) => p !== part);
   part.setHighlight(false);
   vp.remove(part);
+  hingePartsChanged([part]);
 }
 
 function setSelection(parts) {
@@ -336,6 +339,7 @@ function setSelection(parts) {
   for (const p of selection) p.setHighlight(true);
   vp.flat = selection.some((p) => p.sketch);   // 2D shapes only move, turn and stretch on the plate
   vp.setSelection(selection);
+  hingeSelectionChanged(selection);
   refresh();
 }
 
@@ -3240,6 +3244,7 @@ vp.addEventListener('pick-empty', () => setSelection([]));
 vp.addEventListener('transforming', () => refreshSelectionFields());
 vp.addEventListener('transformed', (e) => {
   const { parts, before, kind, startBox } = e.detail;
+  hingePartsChanged(parts);
   if (kind !== 'move' && kind !== 'translate') {
     const fix = settle(parts, startBox);
     if (fix) parts.forEach((p) => p.setMatrix(new THREE.Matrix4().multiplyMatrices(fix, p.mesh.matrix)));
@@ -3457,7 +3462,7 @@ function refresh() {
   // 2D shapes: their own section; solid-only tools hidden, and nothing that lifts or tilts them.
   const anyFlat = selection.some((p) => p.sketch);
   const allFlat = n > 0 && selection.every((p) => p.sketch);
-  for (const id of ['#mesh-section', '#cut-section', '#place-section', '#texture-section', '#inspect-section', '#simplify-section', '#cad-section']) $(id).hidden = anyFlat;
+  for (const id of ['#mesh-section', '#cut-section', '#place-section', '#texture-section', '#inspect-section', '#simplify-section', '#cad-section', '#hinge-section']) $(id).hidden = anyFlat;
   const headPart = n === 1 && selection[0] === head.part;
   if (head.mirroring && !headPart) { head.mirroring = false; vp.hideCutPlane(); }
   if (head.profiling && !headPart) { head.profiling = false; $('#hd-front').replaceChildren(); $('#hd-side').replaceChildren(); }
@@ -4028,6 +4033,7 @@ document.addEventListener('keydown', (e) => {
     else if (inspectEscape()) { /* fitting or tracing ended */ }
     else if (measure.on) stopMeasure();
     else if (vp.surfacePick) cancelPlace();
+    else if (hingeEscape()) { /* edge picking or the picked hinge line ended */ }
     else if (cut.active) endCut();
     else if (!$('#gen-dialog').hidden) hideGenerator();
     else if (head.mirroring) endHeadMirror();
@@ -4079,6 +4085,13 @@ setupInspect({
   vp, engine, host, toast, fail, editOp, doCmd, replaceCmd, sketchPart, placeOnPlate, localResult, refresh, showPickHint,
   selection: () => selection, inScene: (p) => sceneParts.includes(p), measuring: () => measure.on,
   stopOthers: () => { stopMeasure(); cancelPlace(); }, headPart: oneSolid,
+});
+
+setupHinge({
+  vp, engine, toast, $, setSelection,
+  parts: () => sceneParts,
+  crease: (p) => edgeCache.get(p.geometry) || creaseGeometry(p.geometry),
+  showHint: showPickHint, hideHint: () => { $('#pick-hint').hidden = true; },
 });
 
 loadPlate();
