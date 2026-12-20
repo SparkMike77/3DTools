@@ -613,8 +613,16 @@
           <button id="hinge-cancel" hidden title="Stop picking and clear the marks (Esc)">Cancel</button>
         </div>
         <div class="small" id="hinge-info" hidden></div>
+        <div class="row" id="hinge-place-row" hidden>
+          <label for="hinge-place">Knuckles</label>
+          <select id="hinge-place" title="Where the hinge's barrel goes">
+            <option value="corner" title="Round the corner itself, half in each wall">On the corner</option>
+            <option value="outside" title="Outside the box, touching both outer faces: the inside stays clean, the walls lie flat with the knuckles between them">Outside</option>
+            <option value="inside" title="In the inside corner, touching both inner faces: the barrel is hidden inside, but the outer corner is cut back to the axis so the walls can unfold">Inside</option>
+          </select>
+        </div>
         <div class="row"><button id="hinge-make" class="primary" hidden title="Add knuckles along the hinge line, alternating between the two walls, with a hole for a 1.75 mm filament pin">Make hinge</button></div>
-        <p class="muted small">Pick the edge where two walls of a box meet: it lights up as you point at it, and once picked the stretch the walls share is marked as the hinge line. Make hinge then adds knuckles round the corner, alternating between the walls, with a hole for a 1.75 mm filament pin (settings come later).</p>
+        <p class="muted small">Pick the edge where two walls of a box meet: it lights up as you point at it, and once picked the stretch the walls share is marked as the hinge line. Choose where the knuckles go, then Make hinge adds them, alternating between the walls, with a hole for a 1.75 mm filament pin (more settings come later).</p>
       </section>
 
       <section class="needs-selection collapsible" id="texture-section">

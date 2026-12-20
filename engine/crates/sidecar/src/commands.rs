@@ -490,6 +490,7 @@ fn hinge_make(e: &mut Engine, a: &mut Args) -> Res {
         count: a.f_blank("count")?.map(|n| n.round().max(0.0) as usize),
         gap: a.f_or("gap", d.gap)?,
         clearance: a.f_or("clearance", d.clearance)?,
+        placement: crate::hinge::Placement::parse(&a.s_or("placement", "corner"))?,
     };
     let (ma, mb) = (e.placed(&wa)?, e.placed(&wb)?);
     let names = (a.s_or("name_a", &ma.name), a.s_or("name_b", &mb.name));

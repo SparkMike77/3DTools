@@ -39,12 +39,14 @@ async function makeHinge() {
     await ctx.editOp(async () => {
       const r = await ctx.engine.run(`Hinge: ${a.name} + ${b.name}`, 'hinge_make', {
         a: a.item(), b: b.item(), edge: edge.map((p) => p.toArray()), name_a: a.name, name_b: b.name,
+        placement: ctx.$('#hinge-place').value,
       });
       const na = ctx.Part.fromEngine(r.a, { matrix: ctx.translation(...r.a.center), color: a.color });
       const nb = ctx.Part.fromEngine(r.b, { matrix: ctx.translation(...r.b.center), color: b.color });
       ctx.doCmd(ctx.replaceCmd('Hinge', [a, b], [na, nb]));
       const i = r.hinge;
-      ctx.toast(`Hinge made: ${i.count} knuckles, ${i.knuckle.toFixed(1)} mm across, ${(i.to - i.from).toFixed(1)} mm long. Push a 1.75 mm filament pin through after printing.`);
+      const where = { corner: 'on the corner', outside: 'outside the corner', inside: 'in the inside corner' }[ctx.$('#hinge-place').value];
+      ctx.toast(`Hinge made ${where}: ${i.count} knuckles, ${i.knuckle.toFixed(1)} mm across, ${(i.to - i.from).toFixed(1)} mm long. Push a 1.75 mm filament pin through after printing.`);
     });
   } finally {
     hinge.busy = false;
@@ -96,6 +98,7 @@ function cancelHinge() {
   ctx.$('#hinge-pick').textContent = 'Pick an edge…';
   ctx.$('#hinge-info').hidden = true;
   ctx.$('#hinge-make').hidden = true;
+  ctx.$('#hinge-place-row').hidden = true;
   ctx.vp.dirty = true;
 }
 
@@ -249,6 +252,7 @@ async function pickAt(e) {
   line(COLOR.line, ` Hinge line ${len.toFixed(1)} mm${full - len > 0.05 ? ` of the ${full.toFixed(1)} mm edge (dashed: not shared)` : ''}`);
   info.hidden = false;
   ctx.$('#hinge-make').hidden = false;
+  ctx.$('#hinge-place-row').hidden = false;
   ctx.vp.dirty = true;
 }
 

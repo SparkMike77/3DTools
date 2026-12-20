@@ -1,7 +1,7 @@
 //! Folding hinges: the walls a hinge is made between keep clear of each other through the swing.
 
 use sidecar::boolean::Op;
-use sidecar::hinge::{make, Made, Spec};
+use sidecar::hinge::{make, Made, Placement, Spec};
 use sidecar::manifold_ops::boolean;
 use sidecar::store::Mesh;
 
@@ -88,10 +88,14 @@ fn check_hinge(h: &Made, spec: &Spec, what: &str) {
         let overlap = volume(&boolean(&[h.a.clone()], &[b], Op::Intersect, "overlap").unwrap());
         assert!(overlap < 1e-3, "{what}: the walls overlap by {overlap:.4} mm3 at {deg:.1} degrees of the swing");
     }
-    // and the check can tell: turned the wrong way, into A, they do overlap
-    let wrong = turned(&h.b, h.point, h.dir, -h.open.signum() * h.angle);
-    let overlap = volume(&boolean(&[h.a.clone()], &[wrong], Op::Intersect, "overlap").unwrap());
-    assert!(overlap > 1.0, "{what}: turning B onto A should overlap, got {overlap:.4} mm3");
+    // and the check can tell: turned the wrong way, into A, they do overlap somewhere (with the
+    // axis outside the corner B can fold right under A, so try part of the way too)
+    // (and an inside hinge folds flat onto A the wrong way, so past flat too)
+    let overlap = [-1.0 / 3.0, -0.5, -1.0, 1.25, 1.5].iter().map(|f| {
+        let wrong = turned(&h.b, h.point, h.dir, if *f < 0.0 { -h.open.signum() * h.angle * -f } else { h.open * f });
+        volume(&boolean(&[h.a.clone()], &[wrong], Op::Intersect, "overlap").unwrap())
+    }).fold(0.0, f64::max);
+    assert!(overlap > 1.0, "{what}: turning B into A should overlap, got {overlap:.4} mm3");
 }
 
 #[test]
@@ -144,3 +148,51 @@ fn hinges_that_cannot_be_made_say_why() {
     let e = make(&a, &c, [0.0, 3.0, 0.0], [0.0, 3.0, 50.0], &Spec::default(), ("A", "C")).err().unwrap();
     assert!(e.contains("parallel"), "{e}");
 }
+
+/// How much of the walls' material near the hinge is gone, and whether the box still closes:
+/// `probes` are points that must still be solid (in A or B) with the hinge folded as made.
+fn still_closed(h: &Made, probes: &[P3], what: &str) {
+    for p in probes {
+        assert!(inside(&h.a, *p) || inside(&h.b, *p), "{what}: {p:?} should still be wall");
+    }
+}
+
+#[test]
+fn inside_and_outside_hinges_swing_clear() {
+    let a = block([0.0, 0.0, 0.0], [100.0, 3.0, 50.0], "A");
+    let b = block([0.0, 3.0, 0.0], [3.0, 60.0, 40.0], "B");
+    for placement in [Placement::Outside, Placement::Inside] {
+        let spec = Spec { placement, ..Spec::default() };
+        let t = std::time::Instant::now();
+        let h = make(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 50.0], &spec, ("A", "B")).unwrap();
+        let r = h.knuckle / 2.0;
+        eprintln!("{placement:?}: axis {:?}, {} knuckles of {:.2} mm, {:.2} s, volumes A {:.0} -> {:.0}, B {:.0} -> {:.0}",
+            h.point, h.count, h.knuckle, t.elapsed().as_secs_f64(), volume(&a), volume(&h.a), volume(&b), volume(&h.b));
+        let want = if placement == Placement::Outside { -r } else { 3.0 + r };
+        assert!((h.point[0] - want).abs() < 1e-9 && (h.point[1] - want).abs() < 1e-9, "{placement:?} axis at {:?}", h.point);
+        check_hinge(&h, &spec, &format!("{placement:?} square corner"));
+        // folded, the walls still meet: the floor and the side wall are whole away from the knuckles,
+        // and outside the knuckles the corner stays closed
+        // (in the middle of each knuckle, not in the gaps between them)
+        let mid = |i: usize| h.from + (h.to - h.from) * (i as f64 + 0.5) / h.count as f64;
+        let probes: Vec<P3> = (0..h.count).flat_map(|i| {
+            let z = mid(i);
+            if placement == Placement::Outside { vec![[1.5, 1.5, z], [10.0, 1.5, z], [1.5, 10.0, z]] } else { vec![[12.0, 1.5, z], [1.5, 12.0, z]] }
+        }).collect();
+        still_closed(&h, &probes, &format!("{placement:?}"));
+    }
+}
+
+#[test]
+fn offset_hinges_at_other_angles_swing_clear() {
+    let a = plate([0.0, 0.0], 0.0, 80.0, 4.0, 30.0, "A");
+    for (deg, placement) in [(120.0, Placement::Outside), (120.0, Placement::Inside), (70.0, Placement::Outside), (70.0, Placement::Inside)] {
+        let b = plate([0.0, 0.0], deg, 60.0, -4.0, 30.0, "B");
+        let spec = Spec { placement, pin: 3.0, pin_clearance: 0.3, ..Spec::default() };
+        let h = make(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0], &spec, ("A", "B")).unwrap();
+        assert!((h.angle - deg).abs() < 1e-6, "angle {}", h.angle);
+        check_hinge(&h, &spec, &format!("{placement:?} {deg} degree corner"));
+    }
+}
+
+

@@ -140,11 +140,35 @@ pub struct Spec {
     pub gap: f64,
     /// Gap round the other wall's knuckles.
     pub clearance: f64,
+    /// Where the axis goes: through the corner, in the inside corner, or outside it.
+    pub placement: Placement,
+}
+
+/// Where the hinge's axis sits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Placement {
+    /// Through the middle of the corner where the walls cross; the knuckles round the corner.
+    Corner,
+    /// In the inside corner, the knuckles touching both inner faces.
+    Inside,
+    /// Outside the corner, the knuckles touching both outer faces (extended).
+    Outside,
+}
+
+impl Placement {
+    pub fn parse(s: &str) -> Result<Placement, String> {
+        match s {
+            "corner" | "" => Ok(Placement::Corner),
+            "inside" => Ok(Placement::Inside),
+            "outside" => Ok(Placement::Outside),
+            _ => Err(format!("unknown hinge placement '{s}': corner, inside or outside")),
+        }
+    }
 }
 
 impl Default for Spec {
     fn default() -> Self {
-        Spec { pin: 1.75, pin_clearance: 0.25, knuckle: None, count: None, gap: 0.4, clearance: 0.4 }
+        Spec { pin: 1.75, pin_clearance: 0.25, knuckle: None, count: None, gap: 0.4, clearance: 0.4, placement: Placement::Corner }
     }
 }
 
@@ -290,6 +314,14 @@ pub fn make(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&st
     if angle > 175.0 {
         return Err("the walls are already flat, in line with each other".into());
     }
+    // which way B turns to lie flat: away from A, opening the corner
+    let turn = |v: V2, deg: f64| { let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin()); [c * v[0] - s * v[1], s * v[0] + c * v[1]] };
+    let opened = |deg: f64| { let w = turn(vb, deg); (va[0] * w[0] + va[1] * w[1]).clamp(-1.0, 1.0).acos().to_degrees() };
+    let open = if opened(1.0) > angle { 180.0 - angle } else { -(180.0 - angle) };
+    if spec.placement != Placement::Corner {
+        let frame = Frame { edge_a, dir, e1, e2, from, to };
+        return offset_hinge(a, b, &frame, (&sa, &sb), (va, vb), angle, open, spec, names);
+    }
     // the knuckles: big enough round the pin, to reach into both walls, and to take in the whole
     // corner block (so nothing of either wall is left inside the other's swing)
     let half_diag = {
@@ -316,21 +348,7 @@ pub fn make(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&st
         return Err("the pin must be thicker than 0 and the gaps can't be negative".into());
     }
     let length = to - from;
-    let count = match spec.count {
-        Some(n) => {
-            if n < 3 || n % 2 == 0 {
-                return Err("the number of knuckles must be odd, 3 or more".into());
-            }
-            n
-        }
-        None => {
-            let n = ((length / 10.0).round() as usize).max(3);
-            if n % 2 == 0 { n + 1 } else { n }
-        }
-    };
-    if length / count as f64 <= spec.gap + 1.0 {
-        return Err(format!("the shared edge ({length:.1} mm) is too short for {count} knuckles: use fewer or a smaller gap"));
-    }
+    let count = knuckle_count(spec, length)?;
     // the knuckles and the cuts round them
     let seg = |i: usize| from + length * i as f64 / count as f64;
     let (mut knuck_a, mut knuck_b, mut cut_a, mut cut_b) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -355,10 +373,225 @@ pub fn make(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&st
     use crate::manifold_ops::boolean;
     let a2 = boolean(&[boolean(&[a.clone()], &knuck_a, Op::Union, names.0)?], &cut_a, Op::Subtract, names.0)?;
     let b2 = boolean(&[boolean(&[b.clone()], &knuck_b, Op::Union, names.1)?], &cut_b, Op::Subtract, names.1)?;
-    // which way B turns to lie flat: away from A, opening the corner
-    let turn = |v: V2, deg: f64| { let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin()); [c * v[0] - s * v[1], s * v[0] + c * v[1]] };
-    let opened = |deg: f64| { let w = turn(vb, deg); (va[0] * w[0] + va[1] * w[1]).clamp(-1.0, 1.0).acos().to_degrees() };
-    let open = if opened(1.0) > angle { 180.0 - angle } else { -(180.0 - angle) };
     let point = [0, 1, 2].map(|i| edge_a[i] + e1[i] * centre[0] + e2[i] * centre[1]);
     Ok(Made { a: a2, b: b2, point, dir, from, to, angle, knuckle: 2.0 * r, count, open })
+}
+
+/// How many knuckles: as asked (odd, 3 or more), or odd and about 10 mm each.
+fn knuckle_count(spec: &Spec, length: f64) -> Result<usize, String> {
+    let count = match spec.count {
+        Some(n) => {
+            if n < 3 || n % 2 == 0 {
+                return Err("the number of knuckles must be odd, 3 or more".into());
+            }
+            n
+        }
+        None => {
+            let n = ((length / 10.0).round() as usize).max(3);
+            if n % 2 == 0 { n + 1 } else { n }
+        }
+    };
+    if length / count as f64 <= spec.gap + 1.0 {
+        return Err(format!("the shared edge ({length:.1} mm) is too short for {count} knuckles: use fewer or a smaller gap"));
+    }
+    Ok(count)
+}
+
+/// The view along the hinge: 2D points (e1, e2) across the axis, `s` along it from `edge_a`.
+struct Frame {
+    edge_a: P3,
+    dir: P3,
+    e1: P3,
+    e2: P3,
+    from: f64,
+    to: f64,
+}
+
+impl Frame {
+    fn at(&self, q: V2, s: f64) -> P3 {
+        [0, 1, 2].map(|i| self.edge_a[i] + self.dir[i] * s + self.e1[i] * q[0] + self.e2[i] * q[1])
+    }
+    /// The convex outline `poly` stood up along the axis from `s0` to `s1`.
+    fn prism(&self, poly: &[V2], s0: f64, s1: f64) -> Result<Mesh, String> {
+        let pts: Vec<P3> = [s0, s1].iter().flat_map(|&s| poly.iter().map(move |&q| (q, s))).map(|(q, s)| self.at(q, s)).collect();
+        let m = forms::shapes::convex_hull(&pts, "")?;
+        Ok(Mesh::new(m.v, m.f, ""))
+    }
+}
+
+/// How far the inside and outside hinges' cuts run beyond the hinge's ends.
+const PAST: f64 = 0.05;
+
+fn dot2(a: V2, b: V2) -> f64 { a[0] * b[0] + a[1] * b[1] }
+fn sub2(a: V2, b: V2) -> V2 { [a[0] - b[0], a[1] - b[1]] }
+
+/// `p` turned `deg` degrees about `c` (e1 towards e2, which is the right-hand turn about the axis).
+fn rot2(p: V2, c: V2, deg: f64) -> V2 {
+    let (co, si) = (deg.to_radians().cos(), deg.to_radians().sin());
+    let (x, y) = (p[0] - c[0], p[1] - c[1]);
+    [c[0] + co * x - si * y, c[1] + si * x + co * y]
+}
+
+/// The part of convex `poly` where `n . p >= k`.
+fn clip(poly: &[V2], n: V2, k: f64) -> Vec<V2> {
+    let mut out = Vec::new();
+    for i in 0..poly.len() {
+        let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
+        let (dp, dq) = (dot2(n, p) - k, dot2(n, q) - k);
+        if dp >= 0.0 {
+            out.push(p);
+        }
+        if (dp >= 0.0) != (dq >= 0.0) {
+            let t = dp / (dp - dq);
+            out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+        }
+    }
+    out
+}
+
+fn area2(poly: &[V2]) -> f64 {
+    (0..poly.len()).map(|i| { let (p, q) = (poly[i], poly[(i + 1) % poly.len()]); p[0] * q[1] - p[1] * q[0] }).sum::<f64>().abs() / 2.0
+}
+
+/// A `sides`-gon round `c`: its corners on radius `r`, or (`outside`) its flats on it.
+fn disc(c: V2, r: f64, sides: usize, outside: bool) -> Vec<V2> {
+    let rr = if outside { r / (std::f64::consts::PI / sides as f64).cos() } else { r };
+    (0..sides).map(|k| { let t = 2.0 * std::f64::consts::PI * k as f64 / sides as f64; [c[0] + rr * t.cos(), c[1] + rr * t.sin()] }).collect()
+}
+
+/// Convex `poly` grown by `d` all round (its corners rounded, the result holds the true offset).
+fn grow(poly: &[V2], d: f64) -> Result<Vec<V2>, String> {
+    if d <= 0.0 {
+        return Ok(poly.to_vec());
+    }
+    let pts: Vec<V2> = poly.iter().flat_map(|&p| disc(p, d, 16, true)).collect();
+    forms::shapes::convex_hull_2d(&pts)
+}
+
+/// Inside or outside: the axis moved off the corner so the knuckles touch both walls' inner (or
+/// outer) faces. Each wall is cut back to the axis (nothing of it beyond the axis, which would
+/// swing into the other wall), gets a leaf joining it to its knuckles, and over the other wall's
+/// knuckles is cut by everything the other wall sweeps through while folding flat.
+#[allow(clippy::too_many_arguments)]
+fn offset_hinge(a: &Mesh, b: &Mesh, f: &Frame, (sa, sb): (&Strip, &Strip), (va, vb): (V2, V2), angle: f64, open: f64, spec: &Spec, names: (&str, &str)) -> Result<Made, String> {
+    if spec.pin <= 0.0 || spec.gap < 0.0 || spec.clearance < 0.0 {
+        return Err("the pin must be thicker than 0 and the gaps can't be negative".into());
+    }
+    let hole = spec.pin + spec.pin_clearance;
+    let need = hole / 2.0 + 1.2;
+    let r = match spec.knuckle {
+        Some(d) if d / 2.0 + 1e-9 < need => {
+            return Err(format!("the knuckles need to be at least {:.2} mm across for this pin", 2.0 * need));
+        }
+        Some(d) => d / 2.0,
+        None => need.max(spec.pin / 2.0 + 1.6),
+    };
+    // each wall's faces: the inner one is on the other wall's side
+    let side = |s: &Strip, towards: V2| if dot2(s.n, towards) >= 0.0 { 1.0 } else { -1.0 };
+    let (ka, kb) = (side(sa, vb), side(sb, va));
+    let face = |s: &Strip, k: f64, inner: bool| if (k > 0.0) == inner { s.hi } else { s.lo };
+    // the axis: r in from both inner faces, or r out from both outer faces
+    let (inner, off) = if spec.placement == Placement::Inside { (true, r) } else { (false, -r) };
+    let (ma, mb) = (face(sa, ka, inner) + ka * off, face(sb, kb, inner) + kb * off);
+    let det = sa.n[0] * sb.n[1] - sa.n[1] * sb.n[0];
+    let c = [(ma * sb.n[1] - mb * sa.n[1]) / det, (sa.n[0] * mb - sb.n[0] * ma) / det];
+    // each wall cut back to the plane through the axis across it, and its leaf: a web from its end
+    // to the knuckle
+    let wall = |s: &Strip, v: V2| -> Result<(Vec<V2>, Vec<Vec<V2>>, Vec<V2>), String> {
+        let kept = clip(&s.outline, v, dot2(v, c));
+        if kept.len() < 3 || area2(&kept) < 1e-6 {
+            return Err("a wall doesn't reach past the hinge's axis".into());
+        }
+        let near = kept.iter().map(|&p| dot2(v, p)).fold(f64::INFINITY, f64::min);
+        let thick = s.hi - s.lo;
+        let end = clip(&kept, [-v[0], -v[1]], -(near + thick.max(r)));
+        let mut pts = disc(c, r, 64, false);
+        pts.extend(end.iter().copied());
+        let leaf = forms::shapes::convex_hull_2d(&pts)?;
+        // everything of the wall's that swings: the wall itself and its leaf
+        let body = vec![kept, leaf.clone()];
+        // what is cut off: past the axis plane, grown a little so the cut goes clean through
+        let stub = clip(&grow(&s.outline, 1.0)?, [-v[0], -v[1]], -dot2(v, c));
+        Ok((leaf, body, stub))
+    };
+    let (leaf_a, body_a, stub_a) = wall(sa, va)?;
+    let (leaf_b, body_b, stub_b) = wall(sb, vb)?;
+    let (from, to) = (f.from, f.to);
+    let length = to - from;
+    let count = knuckle_count(spec, length)?;
+    // what `body` sweeps through turning about the axis from 0 to `deg`, grown by the clearance:
+    // hulls of neighbouring turned copies, 3 degrees apart (the chord error is far under the clearance)
+    // Only what lands on the other wall matters, so each piece is clipped to that wall's outline
+    // (grown a little) and dropped when nothing is left.
+    let sweep = |body: &[Vec<V2>], deg: f64, other: &Strip| -> Result<Vec<Vec<V2>>, String> {
+        let n = ((deg.abs() / 3.0).ceil() as usize).max(1);
+        let target = grow(&other.outline, 0.5)?;
+        let mut out = Vec::new();
+        for part in body {
+            let grown = grow(part, spec.clearance)?;
+            for k in 0..n {
+                let (d0, d1) = (deg * k as f64 / n as f64, deg * (k + 1) as f64 / n as f64);
+                let pts: Vec<V2> = grown.iter().flat_map(|&p| [rot2(p, c, d0), rot2(p, c, d1)]).collect();
+                let mut piece = forms::shapes::convex_hull_2d(&pts)?;
+                for i in 0..target.len() {
+                    if piece.len() < 3 {
+                        break;
+                    }
+                    let (p, q) = (target[i], target[(i + 1) % target.len()]);
+                    let inward = [-(q[1] - p[1]), q[0] - p[0]];
+                    let inward = if dot2(inward, sub2(other.middle, p)) >= 0.0 { inward } else { [-inward[0], -inward[1]] };
+                    piece = clip(&piece, inward, dot2(inward, p));
+                }
+                if piece.len() >= 3 && area2(&piece) > 1e-6 {
+                    out.push(piece);
+                }
+            }
+        }
+        Ok(out)
+    };
+    // B turns +open from A's point of view; A turns -open from B's
+    let (sweep_b, sweep_a) = (sweep(&body_b, open, sa)?, sweep(&body_a, -open, sb)?);
+    let seg = |i: usize| from + length * i as f64 / count as f64;
+    let (mut add_a, mut add_b) = (Vec::new(), Vec::new());
+    // the stubs past the axis (none when the axis is outside)
+    // (cuts run a little past the hinge's ends, so a wall ending flush with the hinge is cut
+    // clean through rather than left with a skin where the faces lie flush)
+    let stub = |p: &[V2]| -> Result<Vec<Mesh>, String> { if p.len() >= 3 && area2(p) > 1e-6 { Ok(vec![f.prism(p, from - PAST, to + PAST)?]) } else { Ok(vec![]) } };
+    let (trim_a, trim_b) = (stub(&stub_a)?, stub(&stub_b)?);
+    // the swept pieces stood up along the whole hinge, then kept only over the owner's knuckles
+    use crate::boolean::Op;
+    use crate::manifold_ops::boolean;
+    let (mut slabs_a, mut slabs_b) = (Vec::new(), Vec::new());
+    let big = disc(c, 1e4, 4, true);
+    for i in 0..count {
+        let (s0, s1) = (seg(i), seg(i + 1));
+        let k0 = if i > 0 { s0 + spec.gap / 2.0 } else { s0 };
+        let k1 = if i + 1 < count { s1 - spec.gap / 2.0 } else { s1 };
+        let (leaf, add, slabs) = if i % 2 == 0 { (&leaf_a, &mut add_a, &mut slabs_a) } else { (&leaf_b, &mut add_b, &mut slabs_b) };
+        add.push(f.prism(leaf, k0, k1)?);
+        // (the other wall is cut over the whole segment and the gaps either side, so where the
+        // walls first overlapped the pieces end up a gap apart too, like the knuckles)
+        slabs.push(f.prism(&big, if i == 0 { s0 - PAST } else { s0 - spec.gap / 2.0 }, if i + 1 == count { s1 + PAST } else { s1 + spec.gap / 2.0 })?);
+    }
+    let swept = |pieces: &[Vec<V2>], slabs: &[Mesh], name: &str| -> Result<Vec<Mesh>, String> {
+        if pieces.is_empty() {
+            return Ok(vec![]);
+        }
+        let solids = pieces.iter().map(|p| f.prism(p, from - 1.0, to + 1.0)).collect::<Result<Vec<_>, _>>()?;
+        Ok(vec![boolean(&solids, slabs, Op::Intersect, name)?])
+    };
+    // A is cut where B sweeps over B's knuckles, and the other way round
+    let mut cut_a = swept(&sweep_b, &slabs_b, names.0)?;
+    let mut cut_b = swept(&sweep_a, &slabs_a, names.1)?;
+    let pin = f.prism(&disc(c, hole / 2.0, 64, true), from - 1.0, to + 1.0)?;
+    cut_a.push(pin.clone());
+    cut_b.push(pin);
+    // cut back first, then the leaves, then the other wall's swing and the pin hole
+    let finish = |w: &Mesh, trim: &[Mesh], add: &[Mesh], cut: &[Mesh], name: &str| -> Result<Mesh, String> {
+        let w = if trim.is_empty() { w.clone() } else { boolean(&[w.clone()], trim, Op::Subtract, name)? };
+        boolean(&[boolean(&[w], add, Op::Union, name)?], cut, Op::Subtract, name)
+    };
+    let a2 = finish(a, &trim_a, &add_a, &cut_a, names.0)?;
+    let b2 = finish(b, &trim_b, &add_b, &cut_b, names.1)?;
+    Ok(Made { a: a2, b: b2, point: f.at(c, 0.0), dir: f.dir, from, to, angle, knuckle: 2.0 * r, count, open })
 }
