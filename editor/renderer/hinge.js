@@ -17,7 +17,8 @@ const hinge = { picking: false, hover: null, picked: null, busy: false };
 let hoverMarks = null, pickMarks = null;
 
 /** Wire up the Hinge section. `c`: { vp, engine, parts() (scene parts), crease(part) (Promise of
- *  its crease line geometry), toast, setSelection, showHint, hideHint, $ }. */
+ *  its crease line geometry), toast, setSelection, showHint, hideHint, $, editOp, doCmd,
+ *  replaceCmd, Part, translation }. */
 export function setupHinge(c) {
   ctx = c;
   hoverMarks = new THREE.Group();
@@ -25,6 +26,29 @@ export function setupHinge(c) {
   c.vp.overlay.add(hoverMarks, pickMarks);
   c.$('#hinge-pick').addEventListener('click', startEdgePick);
   c.$('#hinge-cancel').addEventListener('click', cancelHinge);
+  c.$('#hinge-make').addEventListener('click', makeHinge);
+}
+
+/** Knuckles along the picked hinge line: both walls replaced by their hinged versions, one undo. */
+async function makeHinge() {
+  const h = hinge.picked;
+  if (!h || hinge.busy) return;
+  const { a, b, edge } = h;
+  hinge.busy = true;
+  try {
+    await ctx.editOp(async () => {
+      const r = await ctx.engine.run(`Hinge: ${a.name} + ${b.name}`, 'hinge_make', {
+        a: a.item(), b: b.item(), edge: edge.map((p) => p.toArray()), name_a: a.name, name_b: b.name,
+      });
+      const na = ctx.Part.fromEngine(r.a, { matrix: ctx.translation(...r.a.center), color: a.color });
+      const nb = ctx.Part.fromEngine(r.b, { matrix: ctx.translation(...r.b.center), color: b.color });
+      ctx.doCmd(ctx.replaceCmd('Hinge', [a, b], [na, nb]));
+      const i = r.hinge;
+      ctx.toast(`Hinge made: ${i.count} knuckles, ${i.knuckle.toFixed(1)} mm across, ${(i.to - i.from).toFixed(1)} mm long. Push a 1.75 mm filament pin through after printing.`);
+    });
+  } finally {
+    hinge.busy = false;
+  }
 }
 
 export const hingePicking = () => hinge.picking;
@@ -71,6 +95,7 @@ function cancelHinge() {
   ctx.$('#hinge-cancel').hidden = true;
   ctx.$('#hinge-pick').textContent = 'Pick an edge…';
   ctx.$('#hinge-info').hidden = true;
+  ctx.$('#hinge-make').hidden = true;
   ctx.vp.dirty = true;
 }
 
@@ -223,6 +248,7 @@ async function pickAt(e) {
   line(COLOR.b, ` ${other.name}`);
   line(COLOR.line, ` Hinge line ${len.toFixed(1)} mm${full - len > 0.05 ? ` of the ${full.toFixed(1)} mm edge (dashed: not shared)` : ''}`);
   info.hidden = false;
+  ctx.$('#hinge-make').hidden = false;
   ctx.vp.dirty = true;
 }
 

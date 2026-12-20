@@ -4088,7 +4088,7 @@ setupInspect({
 });
 
 setupHinge({
-  vp, engine, toast, $, setSelection,
+  vp, engine, toast, $, setSelection, editOp, doCmd, replaceCmd, Part, translation,
   parts: () => sceneParts,
   crease: (p) => edgeCache.get(p.geometry) || creaseGeometry(p.geometry),
   showHint: showPickHint, hideHint: () => { $('#pick-hint').hidden = true; },

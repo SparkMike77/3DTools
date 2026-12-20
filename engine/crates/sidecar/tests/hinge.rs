@@ -1,0 +1,146 @@
+//! Folding hinges: the walls a hinge is made between keep clear of each other through the swing.
+
+use sidecar::boolean::Op;
+use sidecar::hinge::{make, Made, Spec};
+use sidecar::manifold_ops::boolean;
+use sidecar::store::Mesh;
+
+type P3 = [f64; 3];
+
+/// The convex solid round `pts`.
+fn solid(pts: &[P3], name: &str) -> Mesh {
+    let s = forms::shapes::convex_hull(pts, name).unwrap();
+    Mesh::new(s.v, s.f, name)
+}
+
+fn block(lo: P3, hi: P3, name: &str) -> Mesh {
+    let pts: Vec<P3> = (0..8).map(|i| [if i & 1 == 0 { lo[0] } else { hi[0] }, if i & 2 == 0 { lo[1] } else { hi[1] }, if i & 4 == 0 { lo[2] } else { hi[2] }]).collect();
+    solid(&pts, name)
+}
+
+/// A plate `thick` thick standing on the plate, from `origin` along angle `deg` (in XY) for
+/// `long`, `tall` high; its thickness to the left of that direction.
+fn plate(origin: [f64; 2], deg: f64, long: f64, thick: f64, tall: f64, name: &str) -> Mesh {
+    let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin());
+    let mut pts = Vec::new();
+    for (al, ac) in [(0.0, 0.0), (long, 0.0), (0.0, thick), (long, thick)] {
+        for z in [0.0, tall] {
+            pts.push([origin[0] + al * c - ac * s, origin[1] + al * s + ac * c, z]);
+        }
+    }
+    solid(&pts, name)
+}
+
+fn volume(m: &Mesh) -> f64 {
+    m.f.iter().map(|t| {
+        let [a, b, c] = t.map(|i| m.v[i as usize]);
+        (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0
+    }).sum()
+}
+
+fn inside(m: &Mesh, p: P3) -> bool {
+    let tris: Vec<[P3; 3]> = m.f.iter().map(|t| t.map(|i| m.v[i as usize])).collect();
+    repair::topology::winding_number(p, &tris).abs() > 0.5
+}
+
+/// `m` turned `deg` degrees about the axis through `point` along unit `dir` (right-hand rule).
+fn turned(m: &Mesh, point: P3, dir: P3, deg: f64) -> Mesh {
+    let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin());
+    let v = m.v.iter().map(|p| {
+        let w = [p[0] - point[0], p[1] - point[1], p[2] - point[2]];
+        let d = w[0] * dir[0] + w[1] * dir[1] + w[2] * dir[2];
+        let x = [dir[1] * w[2] - dir[2] * w[1], dir[2] * w[0] - dir[0] * w[2], dir[0] * w[1] - dir[1] * w[0]];
+        [0, 1, 2].map(|i| point[i] + w[i] * c + x[i] * s + dir[i] * d * (1.0 - c))
+    }).collect();
+    Mesh::new(v, m.f.clone(), &m.name)
+}
+
+/// Every check a made hinge must pass.
+fn check_hinge(h: &Made, spec: &Spec, what: &str) {
+    for (m, w) in [(&h.a, "A"), (&h.b, "B")] {
+        assert!(check::diagnose(&m.v, &m.f, None).valid(), "{what}: wall {w} is not a clean solid");
+    }
+    assert!(h.count >= 3 && h.count % 2 == 1, "{what}: {} knuckles", h.count);
+    let at = |s: f64, off: [f64; 2], e1: P3, e2: P3| -> P3 { [0, 1, 2].map(|i| h.point[i] + h.dir[i] * s + e1[i] * off[0] + e2[i] * off[1]) };
+    let seed = if h.dir[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+    let e1 = { let c = [h.dir[1] * seed[2] - h.dir[2] * seed[1], h.dir[2] * seed[0] - h.dir[0] * seed[2], h.dir[0] * seed[1] - h.dir[1] * seed[0]]; let l = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt(); [c[0] / l, c[1] / l, c[2] / l] };
+    let e2 = [h.dir[1] * e1[2] - h.dir[2] * e1[1], h.dir[2] * e1[0] - h.dir[0] * e1[2], h.dir[0] * e1[1] - h.dir[1] * e1[0]];
+    let hole = (spec.pin + spec.pin_clearance) / 2.0;
+    let ring = (hole + h.knuckle / 2.0) / 2.0;
+    for i in 0..h.count {
+        let s = h.from + (h.to - h.from) * (i as f64 + 0.5) / h.count as f64;
+        // the pin hole runs through every knuckle
+        assert!(!inside(&h.a, at(s, [0.0, 0.0], e1, e2)) && !inside(&h.b, at(s, [0.0, 0.0], e1, e2)), "{what}: knuckle {i} has no pin hole");
+        // the knuckle's ring round the hole belongs to one wall, alternately (A at the ends)
+        let mine_a = (0..8).filter(|k| { let t = std::f64::consts::PI * *k as f64 / 4.0; inside(&h.a, at(s, [ring * t.cos(), ring * t.sin()], e1, e2)) }).count();
+        let mine_b = (0..8).filter(|k| { let t = std::f64::consts::PI * *k as f64 / 4.0; inside(&h.b, at(s, [ring * t.cos(), ring * t.sin()], e1, e2)) }).count();
+        if i % 2 == 0 {
+            assert!(mine_a == 8 && mine_b == 0, "{what}: knuckle {i} should be A's ({mine_a}/8 A, {mine_b}/8 B)");
+        } else {
+            assert!(mine_b == 8 && mine_a == 0, "{what}: knuckle {i} should be B's ({mine_a}/8 A, {mine_b}/8 B)");
+        }
+    }
+    // B swings from where it stands to flat without ever overlapping A
+    let steps = ((h.open.abs() / 5.0).ceil() as usize).max(1);
+    for k in 0..=steps {
+        let deg = h.open * k as f64 / steps as f64;
+        let b = turned(&h.b, h.point, h.dir, deg);
+        let overlap = volume(&boolean(&[h.a.clone()], &[b], Op::Intersect, "overlap").unwrap());
+        assert!(overlap < 1e-3, "{what}: the walls overlap by {overlap:.4} mm3 at {deg:.1} degrees of the swing");
+    }
+    // and the check can tell: turned the wrong way, into A, they do overlap
+    let wrong = turned(&h.b, h.point, h.dir, -h.open.signum() * h.angle);
+    let overlap = volume(&boolean(&[h.a.clone()], &[wrong], Op::Intersect, "overlap").unwrap());
+    assert!(overlap > 1.0, "{what}: turning B onto A should overlap, got {overlap:.4} mm3");
+}
+
+#[test]
+fn square_corner_hinge_alternates_and_swings_clear() {
+    // A along X, B standing against A's inside face, 10 mm shorter: picked on A's outside corner
+    let a = block([0.0, 0.0, 0.0], [100.0, 3.0, 50.0], "A");
+    let b = block([0.0, 3.0, 0.0], [3.0, 60.0, 40.0], "B");
+    let spec = Spec::default();
+    let h = make(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 50.0], &spec, ("A", "B")).unwrap();
+    assert!((h.angle - 90.0).abs() < 1e-6, "angle {}", h.angle);
+    assert!((h.to - h.from - 40.0).abs() < 1e-6, "hinge length {}", h.to - h.from);
+    // the axis is the middle of the corner block, whichever edge of the corner was picked
+    assert!((h.point[0] - 1.5).abs() < 1e-9 && (h.point[1] - 1.5).abs() < 1e-9, "axis at {:?}", h.point);
+    let h2 = make(&a, &b, [3.0, 3.0, 0.0], [3.0, 3.0, 50.0], &spec, ("A", "B")).unwrap();
+    assert!((h2.point[0] - 1.5).abs() < 1e-9 && (h2.point[1] - 1.5).abs() < 1e-9, "axis from the inside corner at {:?}", h2.point);
+    assert!((h.open.abs() - 90.0).abs() < 1e-6);
+    eprintln!("square: {} knuckles of {:.2} mm, A {} triangles, B {}", h.count, h.knuckle, h.a.f.len(), h.b.f.len());
+    check_hinge(&h, &spec, "square corner");
+}
+
+#[test]
+fn hinges_at_other_angles_and_sizes_swing_clear() {
+    // a 120 degree corner (the walls overlapping at the corner), thicker walls and a 3 mm rod
+    let a = plate([0.0, 0.0], 0.0, 80.0, 4.0, 30.0, "A");
+    let b = plate([0.0, 0.0], 120.0, 60.0, -4.0, 30.0, "B");
+    let spec = Spec { pin: 3.0, pin_clearance: 0.3, ..Spec::default() };
+    let h = make(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0], &spec, ("A", "B")).unwrap();
+    assert!((h.angle - 120.0).abs() < 1e-6, "angle {}", h.angle);
+    eprintln!("120: {} knuckles of {:.2} mm", h.count, h.knuckle);
+    check_hinge(&h, &spec, "120 degree corner");
+    // an acute 70 degree corner, and a fixed count and knuckle size
+    let b = plate([0.0, 0.0], 70.0, 60.0, -4.0, 30.0, "B");
+    let spec = Spec { count: Some(5), knuckle: Some(9.0), ..Spec::default() };
+    let h = make(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0], &spec, ("A", "B")).unwrap();
+    assert_eq!(h.count, 5);
+    assert!((h.knuckle - 9.0).abs() < 1e-9);
+    check_hinge(&h, &spec, "70 degree corner");
+}
+
+#[test]
+fn hinges_that_cannot_be_made_say_why() {
+    let a = block([0.0, 0.0, 0.0], [100.0, 3.0, 50.0], "A");
+    let b = block([0.0, 3.0, 0.0], [3.0, 60.0, 40.0], "B");
+    let err = |spec: Spec| make(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 50.0], &spec, ("A", "B")).err().unwrap();
+    assert!(err(Spec { knuckle: Some(3.0), ..Spec::default() }).contains("at least"));
+    assert!(err(Spec { count: Some(4), ..Spec::default() }).contains("odd"));
+    assert!(err(Spec { count: Some(41), ..Spec::default() }).contains("too short"));
+    // parallel walls
+    let c = block([0.0, 3.0, 0.0], [100.0, 6.0, 50.0], "C");
+    let e = make(&a, &c, [0.0, 3.0, 0.0], [0.0, 3.0, 50.0], &Spec::default(), ("A", "C")).err().unwrap();
+    assert!(e.contains("parallel"), "{e}");
+}

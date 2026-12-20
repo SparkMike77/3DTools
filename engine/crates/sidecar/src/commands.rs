@@ -31,6 +31,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "hull" => hull(e, &mut a),
         "shell" => shell(e, &mut a),
         "edge_partners" => edge_partners(e, &mut a),
+        "hinge_make" => hinge_make(e, &mut a),
         "hull2d" => hull2d(&mut a),
         "gear" => gear(e, &mut a),
         "thread" => thread(e, &mut a),
@@ -471,6 +472,33 @@ fn hull(e: &mut Engine, a: &mut Args) -> Res {
     }
     let m = forms::shapes::convex_hull(&pts, if name.is_empty() { "Hull" } else { &name })?;
     Ok(checked(e, mesh_of(m)))
+}
+
+fn hinge_make(e: &mut Engine, a: &mut Args) -> Res {
+    // a pinned hinge between two walls along an edge: both walls back with their knuckles
+    let (wa, wb) = (a.value("a")?, a.value("b")?);
+    let edge = list(a.value("edge")?)?;
+    if edge.len() != 2 {
+        return Err("the edge needs its two ends".into());
+    }
+    let (ea, eb) = (p3(&edge[0])?, p3(&edge[1])?);
+    let d = crate::hinge::Spec::default();
+    let spec = crate::hinge::Spec {
+        pin: a.f_or("pin", d.pin)?,
+        pin_clearance: a.f_or("pin_clearance", d.pin_clearance)?,
+        knuckle: a.f_blank("knuckle")?,
+        count: a.f_blank("count")?.map(|n| n.round().max(0.0) as usize),
+        gap: a.f_or("gap", d.gap)?,
+        clearance: a.f_or("clearance", d.clearance)?,
+    };
+    let (ma, mb) = (e.placed(&wa)?, e.placed(&wb)?);
+    let names = (a.s_or("name_a", &ma.name), a.s_or("name_b", &mb.name));
+    let h = crate::hinge::make(&ma, &mb, ea, eb, &spec, (&names.0, &names.1))?;
+    let info = json!({
+        "point": h.point, "dir": h.dir, "from": h.from, "to": h.to, "angle": h.angle,
+        "knuckle": h.knuckle, "count": h.count, "open": h.open,
+    });
+    Ok(json!({"a": checked(e, h.a), "b": checked(e, h.b), "hinge": info}))
 }
 
 fn edge_partners(e: &mut Engine, a: &mut Args) -> Res {
