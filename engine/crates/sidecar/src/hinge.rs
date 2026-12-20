@@ -172,11 +172,25 @@ impl Default for Spec {
     }
 }
 
-/// A made hinge: the two walls with their knuckles, and where the hinge is.
+/// A made hinge: the two walls with their knuckles, and where the hinge is (`h.point` etc.
+/// reach the layout).
 #[derive(Clone)]
 pub struct Made {
     pub a: Mesh,
     pub b: Mesh,
+    pub layout: Layout,
+}
+
+impl std::ops::Deref for Made {
+    type Target = Layout;
+    fn deref(&self) -> &Layout {
+        &self.layout
+    }
+}
+
+/// Where a hinge goes and how it is divided, worked out without making it (for the preview).
+#[derive(Clone, Debug)]
+pub struct Layout {
     /// A point on the axis and its direction (unit).
     pub point: P3,
     pub dir: P3,
@@ -189,6 +203,21 @@ pub struct Made {
     pub count: usize,
     /// Turning B about `dir` by +`open` degrees lays it flat, in line with A (right-hand rule).
     pub open: f64,
+    /// The smallest knuckle diameter these walls and pin allow.
+    pub min_knuckle: f64,
+    /// Each knuckle's extent along the axis (from `point`); A has the even ones.
+    pub knuckles: Vec<[f64; 2]>,
+}
+
+/// The knuckles' extents: `count` equal segments of from..to less half the gap at inner ends.
+fn extents(from: f64, to: f64, count: usize, gap: f64) -> Vec<[f64; 2]> {
+    let seg = |i: usize| from + (to - from) * i as f64 / count as f64;
+    (0..count).map(|i| [if i > 0 { seg(i) + gap / 2.0 } else { seg(i) }, if i + 1 < count { seg(i + 1) - gap / 2.0 } else { seg(i + 1) }]).collect()
+}
+
+/// Where the hinge would go and its knuckles, without making it: fast, for the preview.
+pub fn plan(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&str, &str)) -> Result<Layout, String> {
+    Ok(hinge(a, b, edge_a, edge_b, spec, names, false)?.0)
 }
 
 type V2 = [f64; 2];
@@ -274,6 +303,15 @@ fn bar(point: P3, dir: P3, e1: P3, e2: P3, centre: V2, r: f64, s0: f64, s1: f64,
 /// between the walls (A takes both ends), each wall cut back round the other's knuckles so B can
 /// swing from where it stands to flat, and the pin hole through them all.
 pub fn make(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&str, &str)) -> Result<Made, String> {
+    let (layout, made) = hinge(a, b, edge_a, edge_b, spec, names, true)?;
+    let (a, b) = made.expect("built");
+    Ok(Made { a, b, layout })
+}
+
+type Walls = Option<(Mesh, Mesh)>;
+
+/// The hinge's layout, and (`build`) the two walls made with it.
+fn hinge(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&str, &str), build: bool) -> Result<(Layout, Walls), String> {
     let dir = unit3(sub3(edge_b, edge_a));
     let len = dot3(sub3(edge_b, edge_a), dir);
     // the stretch both walls share: B beside the edge (within a wall's reach) and A on it or beside it
@@ -320,7 +358,7 @@ pub fn make(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&st
     let open = if opened(1.0) > angle { 180.0 - angle } else { -(180.0 - angle) };
     if spec.placement != Placement::Corner {
         let frame = Frame { edge_a, dir, e1, e2, from, to };
-        return offset_hinge(a, b, &frame, (&sa, &sb), (va, vb), angle, open, spec, names);
+        return offset_hinge(a, b, &frame, (&sa, &sb), (va, vb), angle, open, spec, names, build);
     }
     // the knuckles: big enough round the pin, to reach into both walls, and to take in the whole
     // corner block (so nothing of either wall is left inside the other's swing)
@@ -349,6 +387,11 @@ pub fn make(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&st
     }
     let length = to - from;
     let count = knuckle_count(spec, length)?;
+    let point = [0, 1, 2].map(|i| edge_a[i] + e1[i] * centre[0] + e2[i] * centre[1]);
+    let layout = Layout { point, dir, from, to, angle, knuckle: 2.0 * r, count, open, min_knuckle: 2.0 * need, knuckles: extents(from, to, count, spec.gap) };
+    if !build {
+        return Ok((layout, None));
+    }
     // the knuckles and the cuts round them
     let seg = |i: usize| from + length * i as f64 / count as f64;
     let (mut knuck_a, mut knuck_b, mut cut_a, mut cut_b) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -373,8 +416,7 @@ pub fn make(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&st
     use crate::manifold_ops::boolean;
     let a2 = boolean(&[boolean(&[a.clone()], &knuck_a, Op::Union, names.0)?], &cut_a, Op::Subtract, names.0)?;
     let b2 = boolean(&[boolean(&[b.clone()], &knuck_b, Op::Union, names.1)?], &cut_b, Op::Subtract, names.1)?;
-    let point = [0, 1, 2].map(|i| edge_a[i] + e1[i] * centre[0] + e2[i] * centre[1]);
-    Ok(Made { a: a2, b: b2, point, dir, from, to, angle, knuckle: 2.0 * r, count, open })
+    Ok((layout, Some((a2, b2))))
 }
 
 /// How many knuckles: as asked (odd, 3 or more), or odd and about 10 mm each.
@@ -473,7 +515,7 @@ fn grow(poly: &[V2], d: f64) -> Result<Vec<V2>, String> {
 /// swing into the other wall), gets a leaf joining it to its knuckles, and over the other wall's
 /// knuckles is cut by everything the other wall sweeps through while folding flat.
 #[allow(clippy::too_many_arguments)]
-fn offset_hinge(a: &Mesh, b: &Mesh, f: &Frame, (sa, sb): (&Strip, &Strip), (va, vb): (V2, V2), angle: f64, open: f64, spec: &Spec, names: (&str, &str)) -> Result<Made, String> {
+fn offset_hinge(a: &Mesh, b: &Mesh, f: &Frame, (sa, sb): (&Strip, &Strip), (va, vb): (V2, V2), angle: f64, open: f64, spec: &Spec, names: (&str, &str), build: bool) -> Result<(Layout, Walls), String> {
     if spec.pin <= 0.0 || spec.gap < 0.0 || spec.clearance < 0.0 {
         return Err("the pin must be thicker than 0 and the gaps can't be negative".into());
     }
@@ -519,6 +561,10 @@ fn offset_hinge(a: &Mesh, b: &Mesh, f: &Frame, (sa, sb): (&Strip, &Strip), (va, 
     let (from, to) = (f.from, f.to);
     let length = to - from;
     let count = knuckle_count(spec, length)?;
+    let layout = Layout { point: f.at(c, 0.0), dir: f.dir, from, to, angle, knuckle: 2.0 * r, count, open, min_knuckle: 2.0 * need, knuckles: extents(from, to, count, spec.gap) };
+    if !build {
+        return Ok((layout, None));
+    }
     // what `body` sweeps through turning about the axis from 0 to `deg`, grown by the clearance:
     // hulls of neighbouring turned copies, 3 degrees apart (the chord error is far under the clearance)
     // Only what lands on the other wall matters, so each piece is clipped to that wall's outline
@@ -593,5 +639,5 @@ fn offset_hinge(a: &Mesh, b: &Mesh, f: &Frame, (sa, sb): (&Strip, &Strip), (va, 
     };
     let a2 = finish(a, &trim_a, &add_a, &cut_a, names.0)?;
     let b2 = finish(b, &trim_b, &add_b, &cut_b, names.1)?;
-    Ok(Made { a: a2, b: b2, point: f.at(c, 0.0), dir: f.dir, from, to, angle, knuckle: 2.0 * r, count, open })
+    Ok((layout, Some((a2, b2))))
 }

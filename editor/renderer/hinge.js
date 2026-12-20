@@ -1,6 +1,7 @@
-// Folding hinges (docs/folding-hinges), phase 0: picking the edge where two walls meet, with
-// markers that always show where it is. Hover an edge: it lights up. Click it: the other wall
-// along it is found and the stretch the two share is marked as the hinge line.
+// Folding hinges (docs/folding-hinges): picking the edge where two walls meet, with markers that
+// always show where it is (hover an edge: it lights up; click it: the other wall along it is found
+// and the stretch the two share is marked as the hinge line), the hinge's settings with a live
+// preview of its knuckles, and Make hinge.
 
 import * as THREE from 'three';
 
@@ -14,7 +15,9 @@ const REACH = 10;        // mm: how far beside the edge the other wall may lie (
 let ctx = null;
 const edgesCache = new WeakMap();   // geometry -> Promise of straight edges in its own frame
 const hinge = { picking: false, hover: null, picked: null, busy: false };
-let hoverMarks = null, pickMarks = null;
+let hoverMarks = null, pickMarks = null, previewMarks = null;
+let planSeq = 0, planTimer = 0;
+const PLAN_WAIT = 120;   // ms after the last change before the preview is worked out again
 
 /** Wire up the Hinge section. `c`: { vp, engine, parts() (scene parts), crease(part) (Promise of
  *  its crease line geometry), toast, setSelection, showHint, hideHint, $, editOp, doCmd,
@@ -23,30 +26,125 @@ export function setupHinge(c) {
   ctx = c;
   hoverMarks = new THREE.Group();
   pickMarks = new THREE.Group();
-  c.vp.overlay.add(hoverMarks, pickMarks);
+  previewMarks = new THREE.Group();
+  c.vp.overlay.add(hoverMarks, pickMarks, previewMarks);
   c.$('#hinge-pick').addEventListener('click', startEdgePick);
   c.$('#hinge-cancel').addEventListener('click', cancelHinge);
   c.$('#hinge-make').addEventListener('click', makeHinge);
+  for (const id of ['#hinge-place', '#hinge-pin', '#hinge-pin-clear', '#hinge-count', '#hinge-knuckle', '#hinge-gap', '#hinge-clear']) {
+    c.$(id).addEventListener('input', schedulePlan);
+  }
+}
+
+// --- settings and the preview ---------------------------------------------------------------
+
+/** The hinge's settings from the panel, for the engine; blank Count and Size mean automatic. */
+function settings() {
+  const num = (id, fallback) => { const v = parseFloat(ctx.$(id).value); return Number.isFinite(v) ? v : fallback; };
+  const blank = (id) => { const v = parseFloat(ctx.$(id).value); return Number.isFinite(v) ? v : ''; };
+  return {
+    placement: ctx.$('#hinge-place').value,
+    pin: num('#hinge-pin', 1.75), pin_clearance: num('#hinge-pin-clear', 0.25),
+    count: blank('#hinge-count'), knuckle: blank('#hinge-knuckle'),
+    gap: num('#hinge-gap', 0.4), clearance: num('#hinge-clear', 0.4),
+  };
+}
+
+function hingeArgs() {
+  const { a, b, edge } = hinge.picked;
+  return { a: a.item(), b: b.item(), edge: edge.map((p) => p.toArray()), name_a: a.name, name_b: b.name, ...settings() };
+}
+
+/** A setting changed: say so at once, and work the preview out again once typing pauses. */
+function schedulePlan() {
+  if (!hinge.picked) return;
+  planSeq++;
+  const msg = ctx.$('#hinge-plan');
+  msg.classList.remove('warn-text');
+  msg.textContent = 'Working out the knuckles…';
+  clearTimeout(planTimer);
+  planTimer = setTimeout(updatePlan, PLAN_WAIT);
+}
+
+/** Ask the engine where the knuckles go (fast, nothing made) and draw them in place. */
+async function updatePlan() {
+  if (!hinge.picked) return;
+  const seq = ++planSeq;
+  const msg = ctx.$('#hinge-plan'), make = ctx.$('#hinge-make');
+  let p;
+  try {
+    p = await ctx.engine.run('Hinge preview', 'hinge_plan', hingeArgs(), { background: true });
+  } catch (err) {
+    if (seq !== planSeq || !hinge.picked) return;
+    dispose(previewMarks);
+    msg.classList.add('warn-text');
+    msg.textContent = `Can't make this hinge: ${err.message || err}`;
+    make.disabled = true;
+    make.title = 'Change the settings above: the reason is shown under them';
+    ctx.vp.dirty = true;
+    return;
+  }
+  if (seq !== planSeq || !hinge.picked) return;   // a newer change or the pick went away
+  hinge.plan = p;
+  ctx.$('#hinge-count').placeholder = `auto (${p.count})`;
+  ctx.$('#hinge-knuckle').placeholder = `auto (${p.knuckle.toFixed(2)})`;
+  msg.classList.remove('warn-text');
+  msg.textContent = `${p.count} knuckles, ${p.knuckle.toFixed(2)} mm across (at least ${p.min_knuckle.toFixed(2)}), ` +
+    `${(p.to - p.from).toFixed(1)} mm long; the walls meet at ${p.angle.toFixed(0)}°`;
+  make.disabled = false;
+  make.title = 'Add the knuckles shown, alternating between the two walls, with the hole for the pin';
+  drawPreview(p);
+}
+
+/** Translucent knuckles round the axis, each in its wall's colour, gaps showing between them. */
+function drawPreview(p) {
+  dispose(previewMarks);
+  const point = new THREE.Vector3(...p.point), dir = new THREE.Vector3(...p.dir);
+  const r = p.knuckle / 2;
+  const hole = (settings().pin + settings().pin_clearance) / 2;
+  p.knuckles.forEach(([k0, k1], i) => {
+    const color = i % 2 === 0 ? COLOR.a : COLOR.b;
+    const a = point.clone().addScaledVector(dir, k0), b = point.clone().addScaledVector(dir, k1);
+    const len = k1 - k0, mid = a.clone().add(b).multiplyScalar(0.5);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 40, 1, false), overMaterial(color, 0.5));
+    body.position.copy(mid);
+    body.quaternion.copy(q);
+    body.renderOrder = 1002;
+    // its ends outlined, with the pin hole, so neighbouring knuckles read apart
+    const rims = new THREE.Group();
+    for (const at of [-len / 2, len / 2]) {
+      for (const rr of [r, hole]) {
+        const pts = [];
+        for (let k = 0; k <= 40; k++) { const t = (k / 40) * Math.PI * 2; pts.push(new THREE.Vector3(rr * Math.cos(t), at, rr * Math.sin(t))); }
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
+        l.renderOrder = 1003;
+        rims.add(l);
+      }
+    }
+    rims.position.copy(mid);
+    rims.quaternion.copy(q);
+    previewMarks.add(body, rims);
+  });
+  ctx.vp.dirty = true;
 }
 
 /** Knuckles along the picked hinge line: both walls replaced by their hinged versions, one undo. */
 async function makeHinge() {
   const h = hinge.picked;
   if (!h || hinge.busy) return;
-  const { a, b, edge } = h;
+  const { a, b } = h;
+  const args = hingeArgs();
   hinge.busy = true;
   try {
     await ctx.editOp(async () => {
-      const r = await ctx.engine.run(`Hinge: ${a.name} + ${b.name}`, 'hinge_make', {
-        a: a.item(), b: b.item(), edge: edge.map((p) => p.toArray()), name_a: a.name, name_b: b.name,
-        placement: ctx.$('#hinge-place').value,
-      });
+      const r = await ctx.engine.run(`Hinge: ${a.name} + ${b.name}`, 'hinge_make', args);
       const na = ctx.Part.fromEngine(r.a, { matrix: ctx.translation(...r.a.center), color: a.color });
       const nb = ctx.Part.fromEngine(r.b, { matrix: ctx.translation(...r.b.center), color: b.color });
       ctx.doCmd(ctx.replaceCmd('Hinge', [a, b], [na, nb]));
       const i = r.hinge;
-      const where = { corner: 'on the corner', outside: 'outside the corner', inside: 'in the inside corner' }[ctx.$('#hinge-place').value];
-      ctx.toast(`Hinge made ${where}: ${i.count} knuckles, ${i.knuckle.toFixed(1)} mm across, ${(i.to - i.from).toFixed(1)} mm long. Push a 1.75 mm filament pin through after printing.`);
+      const where = { corner: 'on the corner', outside: 'outside the corner', inside: 'in the inside corner' }[args.placement];
+      ctx.toast(`Hinge made ${where}: ${i.count} knuckles, ${i.knuckle.toFixed(1)} mm across, ${(i.to - i.from).toFixed(1)} mm long. Push a ${args.pin} mm pin through after printing.`);
     });
   } finally {
     hinge.busy = false;
@@ -98,7 +196,11 @@ function cancelHinge() {
   ctx.$('#hinge-pick').textContent = 'Pick an edge…';
   ctx.$('#hinge-info').hidden = true;
   ctx.$('#hinge-make').hidden = true;
-  ctx.$('#hinge-place-row').hidden = true;
+  ctx.$('#hinge-settings').hidden = true;
+  clearTimeout(planTimer);
+  planSeq++;
+  hinge.plan = null;
+  dispose(previewMarks);
   ctx.vp.dirty = true;
 }
 
@@ -252,7 +354,9 @@ async function pickAt(e) {
   line(COLOR.line, ` Hinge line ${len.toFixed(1)} mm${full - len > 0.05 ? ` of the ${full.toFixed(1)} mm edge (dashed: not shared)` : ''}`);
   info.hidden = false;
   ctx.$('#hinge-make').hidden = false;
-  ctx.$('#hinge-place-row').hidden = false;
+  ctx.$('#hinge-settings').hidden = false;
+  ctx.$('#hinge-count').placeholder = ctx.$('#hinge-knuckle').placeholder = 'auto';
+  schedulePlan();
   ctx.vp.dirty = true;
 }
 

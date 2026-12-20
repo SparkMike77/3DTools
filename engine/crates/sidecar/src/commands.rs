@@ -32,6 +32,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "shell" => shell(e, &mut a),
         "edge_partners" => edge_partners(e, &mut a),
         "hinge_make" => hinge_make(e, &mut a),
+        "hinge_plan" => hinge_plan(e, &mut a),
         "hull2d" => hull2d(&mut a),
         "gear" => gear(e, &mut a),
         "thread" => thread(e, &mut a),
@@ -474,8 +475,8 @@ fn hull(e: &mut Engine, a: &mut Args) -> Res {
     Ok(checked(e, mesh_of(m)))
 }
 
-fn hinge_make(e: &mut Engine, a: &mut Args) -> Res {
-    // a pinned hinge between two walls along an edge: both walls back with their knuckles
+/// The two walls, the edge and the settings a hinge is asked for with.
+fn hinge_args(e: &mut Engine, a: &mut Args) -> Result<(Mesh, Mesh, P3, P3, crate::hinge::Spec, (String, String)), String> {
     let (wa, wb) = (a.value("a")?, a.value("b")?);
     let edge = list(a.value("edge")?)?;
     if edge.len() != 2 {
@@ -494,11 +495,28 @@ fn hinge_make(e: &mut Engine, a: &mut Args) -> Res {
     };
     let (ma, mb) = (e.placed(&wa)?, e.placed(&wb)?);
     let names = (a.s_or("name_a", &ma.name), a.s_or("name_b", &mb.name));
-    let h = crate::hinge::make(&ma, &mb, ea, eb, &spec, (&names.0, &names.1))?;
-    let info = json!({
+    Ok((ma, mb, ea, eb, spec, names))
+}
+
+fn layout_json(h: &crate::hinge::Layout) -> Value {
+    json!({
         "point": h.point, "dir": h.dir, "from": h.from, "to": h.to, "angle": h.angle,
-        "knuckle": h.knuckle, "count": h.count, "open": h.open,
-    });
+        "knuckle": h.knuckle, "count": h.count, "open": h.open, "min_knuckle": h.min_knuckle,
+        "knuckles": h.knuckles,
+    })
+}
+
+fn hinge_plan(e: &mut Engine, a: &mut Args) -> Res {
+    // where the hinge would go and its knuckles, without making it (for the preview)
+    let (ma, mb, ea, eb, spec, names) = hinge_args(e, a)?;
+    Ok(layout_json(&crate::hinge::plan(&ma, &mb, ea, eb, &spec, (&names.0, &names.1))?))
+}
+
+fn hinge_make(e: &mut Engine, a: &mut Args) -> Res {
+    // a pinned hinge between two walls along an edge: both walls back with their knuckles
+    let (ma, mb, ea, eb, spec, names) = hinge_args(e, a)?;
+    let h = crate::hinge::make(&ma, &mb, ea, eb, &spec, (&names.0, &names.1))?;
+    let info = layout_json(&h.layout);
     Ok(json!({"a": checked(e, h.a), "b": checked(e, h.b), "hinge": info}))
 }
 

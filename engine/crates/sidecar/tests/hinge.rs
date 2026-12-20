@@ -196,3 +196,31 @@ fn offset_hinges_at_other_angles_swing_clear() {
 }
 
 
+
+#[test]
+fn the_plan_is_what_gets_made() {
+    let a = block([0.0, 0.0, 0.0], [100.0, 3.0, 50.0], "A");
+    let b = block([0.0, 3.0, 0.0], [3.0, 60.0, 40.0], "B");
+    for placement in [Placement::Corner, Placement::Outside, Placement::Inside] {
+        let spec = Spec { placement, ..Spec::default() };
+        let t = std::time::Instant::now();
+        let p = sidecar::hinge::plan(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 50.0], &spec, ("A", "B")).unwrap();
+        let planned = t.elapsed().as_secs_f64();
+        let h = make(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 50.0], &spec, ("A", "B")).unwrap();
+        assert!(planned < 0.05, "{placement:?}: planning took {planned:.3} s");
+        assert_eq!(p.count, h.count);
+        assert_eq!(p.knuckles, h.knuckles);
+        assert!((p.knuckle - h.knuckle).abs() < 1e-12 && (p.min_knuckle - h.min_knuckle).abs() < 1e-12);
+        assert!((0..3).all(|i| (p.point[i] - h.point[i]).abs() < 1e-12));
+        assert!(p.min_knuckle <= p.knuckle + 1e-12, "{placement:?}: auto knuckle {} under the minimum {}", p.knuckle, p.min_knuckle);
+        // knuckles: count of them, inside the hinge, a gap apart
+        assert_eq!(p.knuckles.len(), p.count);
+        assert!((p.knuckles[0][0] - p.from).abs() < 1e-12 && (p.knuckles[p.count - 1][1] - p.to).abs() < 1e-12);
+        for w in p.knuckles.windows(2) {
+            assert!((w[1][0] - w[0][1] - spec.gap).abs() < 1e-9);
+        }
+    }
+    // too small a knuckle is refused by the plan too, naming the minimum
+    let e = sidecar::hinge::plan(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 50.0], &Spec { knuckle: Some(2.0), ..Spec::default() }, ("A", "B")).err().unwrap();
+    assert!(e.contains("at least"), "{e}");
+}

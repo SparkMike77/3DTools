@@ -613,16 +613,27 @@
           <button id="hinge-cancel" hidden title="Stop picking and clear the marks (Esc)">Cancel</button>
         </div>
         <div class="small" id="hinge-info" hidden></div>
-        <div class="row" id="hinge-place-row" hidden>
-          <label for="hinge-place">Knuckles</label>
-          <select id="hinge-place" title="Where the hinge's barrel goes">
-            <option value="corner" title="Round the corner itself, half in each wall">On the corner</option>
-            <option value="outside" title="Outside the box, touching both outer faces: the inside stays clean, the walls lie flat with the knuckles between them">Outside</option>
-            <option value="inside" title="In the inside corner, touching both inner faces: the barrel is hidden inside, but the outer corner is cut back to the axis so the walls can unfold">Inside</option>
-          </select>
+        <div id="hinge-settings" hidden>
+          <div class="row">
+            <label for="hinge-place">Knuckles</label>
+            <select id="hinge-place" title="Where the hinge's barrel goes">
+              <option value="corner" title="Round the corner itself, half in each wall">On the corner</option>
+              <option value="outside" title="Outside the box, touching both outer faces: the inside stays clean, the walls lie flat with the knuckles between them">Outside</option>
+              <option value="inside" title="In the inside corner, touching both inner faces: the barrel is hidden inside, but the outer corner is cut back to the axis so the walls can unfold">Inside</option>
+            </select>
+          </div>
+          <div class="xyz two">
+            <label title="Diameter of the rod or filament pushed through the knuckles (mm)">Pin <input id="hinge-pin" type="number" min="0.5" step="0.05" value="1.75"></label>
+            <label title="Added to the pin's diameter for its hole, so the pin slides in (mm)">Play <input id="hinge-pin-clear" type="number" min="0" step="0.05" value="0.25"></label>
+            <label title="How many knuckles (odd: the orange wall takes both ends). Blank: about one every 10 mm">Count <input id="hinge-count" type="number" min="3" step="2" placeholder="auto"></label>
+            <label title="Outer diameter of the knuckles (mm). Blank: the smallest that is strong round the pin and clears both walls">Size <input id="hinge-knuckle" type="number" min="1" step="0.1" placeholder="auto"></label>
+            <label title="Gap between neighbouring knuckles along the pin (mm)">Gap <input id="hinge-gap" type="number" min="0" step="0.05" value="0.4"></label>
+            <label title="Gap round the other wall's knuckles as it turns (mm)">Clearance <input id="hinge-clear" type="number" min="0" step="0.05" value="0.4"></label>
+          </div>
+          <div class="small" id="hinge-plan"></div>
         </div>
-        <div class="row"><button id="hinge-make" class="primary" hidden title="Add knuckles along the hinge line, alternating between the two walls, with a hole for a 1.75 mm filament pin">Make hinge</button></div>
-        <p class="muted small">Pick the edge where two walls of a box meet: it lights up as you point at it, and once picked the stretch the walls share is marked as the hinge line. Choose where the knuckles go, then Make hinge adds them, alternating between the walls, with a hole for a 1.75 mm filament pin (more settings come later).</p>
+        <div class="row"><button id="hinge-make" class="primary" hidden title="Add the knuckles shown, alternating between the two walls, with the hole for the pin">Make hinge</button></div>
+        <p class="muted small">Pick the edge where two walls of a box meet: it lights up as you point at it, and once picked the stretch the walls share is marked as the hinge line. Choose where the knuckles go and their sizes (blank boxes are worked out for you): the knuckles show in place, in their walls' colours, as you change them. Make hinge then adds them, with a hole for the pin.</p>
       </section>
 
       <section class="needs-selection collapsible" id="texture-section">
