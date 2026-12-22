@@ -9,7 +9,7 @@ import { setupInspect, inspectActions, refreshInspect, inspectEscape, stopFittin
 import { setupAgent } from './agent.js';
 import * as figureFile from './figurefile.js';
 import { openPoseEditor, closePoseEditor, poseEditorProbe } from './poseeditor.js';
-import { setupHinge, hingeEscape, hingeSelectionChanged, hingePartsChanged, hingePicking } from './hinge.js';
+import { setupHinge, hingeEscape, hingeSelectionChanged, hingePartsChanged, hingePicking, hingeRefresh, hingeData, setHinges, hingeCarry } from './hinge.js';
 
 const host = window.host;
 const $ = (sel) => document.querySelector(sel);
@@ -345,12 +345,15 @@ function setSelection(parts) {
 
 // --- commands -----------------------------------------------------------------
 
-function replaceCmd(label, removed, added) {
+function replaceCmd(label, removed, added, from = removed) {
+  // one object for one, in order (a hole cut in each, a repair; `from`: the removed objects that
+  // `added` stand in for, when others go too): hinges go to the new objects
+  const carry = from.length && from.length === added.length ? hingeCarry(from, added) : null;
   return {
     label,
     parts: [...removed, ...added],   // what undo and redo may bring back (see sweepEngine)
-    redo() { removed.forEach(removeFromScene); added.forEach(addToScene); setSelection(added); },
-    undo() { added.forEach(removeFromScene); removed.forEach(addToScene); setSelection(removed); },
+    redo() { carry?.redo(); removed.forEach(removeFromScene); added.forEach(addToScene); setSelection(added); },
+    undo() { carry?.undo(); added.forEach(removeFromScene); removed.forEach(addToScene); setSelection(removed); },
   };
 }
 
@@ -834,7 +837,7 @@ async function combine(op, parts = [...selection], keepTools = op === 'subtract'
       op, a: [parts[0].item()], b: parts.slice(1).map((p) => p.item()), name: parts[0].name, repair: repairSettings(),
     });
     const result = Part.fromEngine(r, { matrix: translation(...r.center), name: parts[0].name, color: parts[0].color });
-    doCmd(replaceCmd(OP_LABEL[op], keepTools ? [parts[0]] : parts, [result]));
+    doCmd(replaceCmd(OP_LABEL[op], keepTools ? [parts[0]] : parts, [result], [parts[0]]));   // its hinges stay
     toast(`${OP_LABEL[op]}: ${result.triangles.toLocaleString()} triangles${r.note ? ` (${r.note})` : ''}`, { ms: r.note ? 10000 : 6000 });
   });
 }
@@ -860,7 +863,7 @@ async function subtract(parts, keepTools) {
       results.push(part);
       if (r.note) notes.add(r.note);
     }
-    doCmd(replaceCmd(OP_LABEL.subtract, keepTools ? targets : [...targets, ...cutters], results));
+    doCmd(replaceCmd(OP_LABEL.subtract, keepTools ? targets : [...targets, ...cutters], results, targets));
     const tris = results.reduce((n, p) => n + p.triangles, 0);
     const note = [...notes].join('; ');
     toast(`Subtract: ${results.length > 1 ? `${results.length} objects, ` : ''}${tris.toLocaleString()} triangles${note ? ` (${note})` : ''}`,
@@ -3021,7 +3024,8 @@ function projectData() {
     const key = p.recipe?.kind === 'step' ? p.recipe.source : null;
     if (key && stepSources.has(key)) steps[key] = stepSources.get(key);
   }
-  return { format: '3dtools-project', version: 2, plate: vp.plateSize, parts, meshes, ...(Object.keys(steps).length ? { steps } : {}) };
+  const hinges = hingeData(sceneParts);
+  return { format: '3dtools-project', version: 2, plate: vp.plateSize, parts, meshes, ...(hinges.length ? { hinges } : {}), ...(Object.keys(steps).length ? { steps } : {}) };
 }
 
 const hostError = (err) => new Error(String(err?.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
@@ -3069,6 +3073,7 @@ function resetScene(parts, path) {
   lastDup = null;
   history.reset();
   parts.forEach(addToScene);
+  setHinges(parts.hinges, parts);
   project.path = path;
   project.saved = history.at;
   forgetRecovery();
@@ -3127,6 +3132,7 @@ async function loadProject(file) {
   }
   nextGroup = Math.max(0, ...parts.map((p) => p.group || 0));
   parts.recovery = data.recovery;
+  parts.hinges = data.hinges;
   return parts;
 }
 
@@ -3423,6 +3429,7 @@ function refresh() {
   refreshPattern();
   refreshSubtract();
   refreshTbar();
+  hingeRefresh(editing);
   for (const b of $$('[data-align-to^="z:"], [data-spread="z"]')) b.disabled ||= selection.some((p) => p.sketch);
   $('#export-sel').disabled = !selection.some((p) => !p.sketch);
   $('#export-all').disabled = !sceneParts.some((p) => !p.sketch && !p.hidden);
@@ -4088,7 +4095,8 @@ setupInspect({
 });
 
 setupHinge({
-  vp, engine, toast, $, setSelection, editOp, doCmd, replaceCmd, Part, translation,
+  vp, engine, toast, $, setSelection, editOp, doCmd, replaceCmd, transformCmd, Part, translation,
+  selection: () => selection,
   parts: () => sceneParts,
   crease: (p) => edgeCache.get(p.geometry) || creaseGeometry(p.geometry),
   showHint: showPickHint, hideHint: () => { $('#pick-hint').hidden = true; },

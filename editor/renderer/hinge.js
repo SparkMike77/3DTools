@@ -1,7 +1,8 @@
 // Folding hinges (docs/folding-hinges): picking the edge where two walls meet, with markers that
 // always show where it is (hover an edge: it lights up; click it: the other wall along it is found
 // and the stretch the two share is marked as the hinge line), the hinge's settings with a live
-// preview of its knuckles, and Make hinge.
+// preview of its knuckles, and Make hinge. Every hinge made is recorded (saved with the project) so
+// Unfold can swing the walls flat round their hinges for printing and Fold can put them back.
 
 import * as THREE from 'three';
 
@@ -17,11 +18,17 @@ const edgesCache = new WeakMap();   // geometry -> Promise of straight edges in 
 const hinge = { picking: false, hover: null, picked: null, busy: false };
 let hoverMarks = null, pickMarks = null, previewMarks = null;
 let planSeq = 0, planTimer = 0;
+// The hinges made: { a, b (Parts), point, dir (the axis in a's own frame), open (degrees B turns
+// about dir to lie flat), unfolded, root (the wall that stayed put when it was unfolded), lift
+// (how far Unfold raised the walls to set them on the plate) }. Kept
+// even when a wall leaves the scene, so undo brings it back with its wall; only hinges whose two
+// walls are both in the scene count.
+let records = [];
 const PLAN_WAIT = 120;   // ms after the last change before the preview is worked out again
 
 /** Wire up the Hinge section. `c`: { vp, engine, parts() (scene parts), crease(part) (Promise of
  *  its crease line geometry), toast, setSelection, showHint, hideHint, $, editOp, doCmd,
- *  replaceCmd, Part, translation }. */
+ *  replaceCmd, transformCmd, Part, translation, selection() }. */
 export function setupHinge(c) {
   ctx = c;
   hoverMarks = new THREE.Group();
@@ -31,6 +38,8 @@ export function setupHinge(c) {
   c.$('#hinge-pick').addEventListener('click', startEdgePick);
   c.$('#hinge-cancel').addEventListener('click', cancelHinge);
   c.$('#hinge-make').addEventListener('click', makeHinge);
+  c.$('#hinge-unfold').addEventListener('click', () => swing(true));
+  c.$('#hinge-fold').addEventListener('click', () => swing(false));
   for (const id of ['#hinge-place', '#hinge-pin', '#hinge-pin-clear', '#hinge-count', '#hinge-knuckle', '#hinge-gap', '#hinge-clear']) {
     c.$(id).addEventListener('input', schedulePlan);
   }
@@ -141,8 +150,18 @@ async function makeHinge() {
       const r = await ctx.engine.run(`Hinge: ${a.name} + ${b.name}`, 'hinge_make', args);
       const na = ctx.Part.fromEngine(r.a, { matrix: ctx.translation(...r.a.center), color: a.color });
       const nb = ctx.Part.fromEngine(r.b, { matrix: ctx.translation(...r.b.center), color: b.color });
-      ctx.doCmd(ctx.replaceCmd('Hinge', [a, b], [na, nb]));
       const i = r.hinge;
+      const local = new THREE.Matrix4().copy(na.mesh.matrix).invert();
+      const rec = {
+        a: na, b: nb, open: i.open, unfolded: false, root: null, lift: 0,
+        point: new THREE.Vector3(...i.point).applyMatrix4(local).toArray(),
+        dir: new THREE.Vector3(...i.dir).transformDirection(local).toArray(),
+      };
+      const cmd = ctx.replaceCmd('Hinge', [a, b], [na, nb]);
+      const redo = cmd.redo, undo = cmd.undo;
+      cmd.redo = () => { records.push(rec); redo(); };
+      cmd.undo = () => { records = records.filter((x) => x !== rec); undo(); };
+      ctx.doCmd(cmd);
       const where = { corner: 'on the corner', outside: 'outside the corner', inside: 'in the inside corner' }[args.placement];
       ctx.toast(`Hinge made ${where}: ${i.count} knuckles, ${i.knuckle.toFixed(1)} mm across, ${(i.to - i.from).toFixed(1)} mm long. Push a ${args.pin} mm pin through after printing.`);
     });
@@ -446,4 +465,171 @@ function clearPicked(forget = true) {
   dispose(pickMarks);
   if (forget) hinge.picked = null;
   ctx.vp.dirty = true;
+}
+
+// --- hinge records, Unfold and Fold ---------------------------------------------------------
+
+const live = () => { const inScene = new Set(ctx.parts()); return records.filter((r) => inScene.has(r.a) && inScene.has(r.b)); };
+
+/** The hinge's axis in the world, from wall a's matrix `ma` (the axis turns with both walls). */
+function axisOf(rec, ma) {
+  const point = new THREE.Vector3(...rec.point).applyMatrix4(ma);
+  const dir = new THREE.Vector3(...rec.dir).transformDirection(ma);
+  return { point, dir };
+}
+
+/** The walls joined to `start` by hinges (all of them, folded or not). */
+function component(start, recs) {
+  const seen = new Set([start]), queue = [start];
+  while (queue.length) {
+    const p = queue.shift();
+    for (const r of recs) {
+      const q = r.a === p ? r.b : r.b === p ? r.a : null;
+      if (q && !seen.has(q)) { seen.add(q); queue.push(q); }
+    }
+  }
+  return seen;
+}
+
+/** Lowest world z of `part` under matrix `m`. */
+function zMin(part, m) {
+  const e = m.elements, p = part.geometry.attributes.position.array;
+  let z = Infinity;
+  for (let i = 0; i < p.length; i += 3) z = Math.min(z, e[2] * p[i] + e[6] * p[i + 1] + e[10] * p[i + 2] + e[14]);
+  return z;
+}
+
+/** Lowest and highest world z of a part (as it stands): flattest means least tall. */
+const height = (p) => { const b = p.worldBox(); return b.max.z - b.min.z; };
+
+/** What Unfold or Fold would act on for this selection: the hinged walls selected, their hinges. */
+function swingTarget(unfold) {
+  const recs = live();
+  const sel = ctx.selection().filter((p) => recs.some((r) => r.a === p || r.b === p));
+  if (!sel.length) return null;
+  const walls = component(sel[0], recs);
+  const mine = recs.filter((r) => walls.has(r.a));
+  const todo = mine.filter((r) => r.unfolded !== unfold);
+  return { sel, walls, mine, todo };
+}
+
+/** Enable Unfold / Fold for the selection (called whenever the selection or scene changes). */
+export function hingeRefresh(editing) {
+  if (!ctx) return;
+  const un = ctx.$('#hinge-unfold'), fo = ctx.$('#hinge-fold'), info = ctx.$('#hinge-walls');
+  const t = live().length ? swingTarget(true) : null;
+  const n = t ? t.mine.length : 0, flat = t ? t.mine.filter((r) => r.unfolded).length : 0;
+  un.disabled = editing > 0 || !t || flat === n;
+  fo.disabled = editing > 0 || !t || flat === 0;
+  info.hidden = !t;
+  if (t) info.textContent = `${t.walls.size} walls joined by ${n} hinge${n === 1 ? '' : 's'}${flat === n ? ', laid flat' : flat ? `, ${flat} unfolded` : ''}.`;
+}
+
+/** Unfold (lay the hinged walls flat round their hinges) or Fold (swing them back), one undoable
+ *  step. Unfold keeps the selected wall (if one) or else the flattest in place, then sets the walls
+ *  down on the plate; Fold swings the others back round the wall Unfold kept and lowers them by
+ *  what Unfold raised them, so the box stands exactly where it was. */
+function swing(unfold) {
+  const t = swingTarget(unfold);
+  if (!t || !t.todo.length) {
+    ctx.toast(unfold ? 'Select a hinged wall that is still folded.' : 'Select a hinged wall that has been unfolded.');
+    return;
+  }
+  const walls = [...t.walls];
+  const kept = !unfold && t.todo.find((r) => r.root && t.walls.has(r.root));
+  const root = kept ? kept.root : t.sel.length === 1 ? t.sel[0] : walls.reduce((m, p) => (height(p) < height(m) ? p : m));
+  const ms = new Map(walls.map((p) => [p, p.mesh.matrix.clone()]));
+  // walk the hinges out from the root; each one turns everything beyond it
+  const done = new Set([root]), used = [], queue = [root];
+  while (queue.length) {
+    const p = queue.shift();
+    for (const r of t.todo) {
+      const child = r.a === p ? r.b : r.b === p ? r.a : null;
+      if (!child || done.has(child)) continue;
+      done.add(child);
+      used.push(r);
+      queue.push(child);
+      // B turns +open (A -open) to unfold; folding turns back
+      const deg = (child === r.b ? r.open : -r.open) * (unfold ? 1 : -1);
+      const { point, dir } = axisOf(r, ms.get(r.a));
+      const turn = new THREE.Matrix4().makeTranslation(point.x, point.y, point.z)
+        .multiply(new THREE.Matrix4().makeRotationAxis(dir, THREE.MathUtils.degToRad(deg)))
+        .multiply(new THREE.Matrix4().makeTranslation(-point.x, -point.y, -point.z));
+      for (const q of beyond(child, p, t.todo)) ms.set(q, new THREE.Matrix4().multiplyMatrices(turn, ms.get(q)));
+    }
+  }
+  const moved = walls.filter((p) => !p.mesh.matrix.equals(ms.get(p)));
+  const drop = kept ? kept.lift : Math.min(...walls.map((p) => zMin(p, ms.get(p))));
+  if (Math.abs(drop) > 1e-9) for (const p of walls) ms.set(p, new THREE.Matrix4().makeTranslation(0, 0, -drop).multiply(ms.get(p)));
+  const before = walls.map((p) => p.mesh.matrix.clone()), after = walls.map((p) => ms.get(p));
+  const was = used.map((r) => [r.unfolded, r.root, r.lift]);
+  const cmd = ctx.transformCmd(unfold ? 'Unfold' : 'Fold', walls, before, after);
+  const redo = cmd.redo, undo = cmd.undo;
+  cmd.redo = () => { used.forEach((r) => { r.unfolded = unfold; r.root = unfold ? root : null; r.lift = unfold ? -drop : 0; }); redo(); };
+  cmd.undo = () => { used.forEach((r, i) => { [r.unfolded, r.root, r.lift] = was[i]; }); undo(); };
+  ctx.doCmd(cmd);
+  const left = t.todo.length - used.length;
+  const n = moved.length;
+  ctx.toast(`${unfold ? 'Unfolded' : 'Folded'} ${n} wall${n === 1 ? '' : 's'} round ${used.length} hinge${used.length === 1 ? '' : 's'}`
+    + (unfold ? `, ${root.name} kept in place` : '') + '.'
+    + (left ? ` ${left} hinge${left === 1 ? '' : 's'} close${left === 1 ? 's' : ''} a ring of walls and stayed as ${left === 1 ? 'it was' : 'they were'}: a ring can't ${unfold ? 'unfold' : 'fold'} in one piece.` : ''));
+}
+
+/** `start` and every wall reached from it through `recs` without going back through `from`. */
+function beyond(start, from, recs) {
+  const seen = new Set([start, from]), out = [start], queue = [start];
+  while (queue.length) {
+    const p = queue.shift();
+    for (const r of recs) {
+      const q = r.a === p ? r.b : r.b === p ? r.a : null;
+      if (q && !seen.has(q)) { seen.add(q); out.push(q); queue.push(q); }
+    }
+  }
+  return out;
+}
+
+/** For the project file: the hinges between parts in `parts`, the axis in the world. */
+export function hingeData(parts) {
+  return live().map((r) => {
+    const { point, dir } = axisOf(r, r.a.mesh.matrix);
+    return { a: parts.indexOf(r.a), b: parts.indexOf(r.b), point: point.toArray(), dir: dir.toArray(), open: r.open, unfolded: r.unfolded, root: r.root ? parts.indexOf(r.root) : -1, lift: r.lift || 0 };
+  });
+}
+
+/** A project was opened (or a new one started): its hinges, as hingeData wrote them. */
+export function setHinges(list, parts) {
+  records = (list || []).filter((h) => parts[h.a] && parts[h.b]).map((h) => {
+    const a = parts[h.a], local = a.mesh.matrix.clone().invert();
+    return {
+      a, b: parts[h.b], open: h.open, unfolded: !!h.unfolded, root: parts[h.root] ?? null, lift: h.lift || 0,
+      point: new THREE.Vector3(...h.point).applyMatrix4(local).toArray(),
+      dir: new THREE.Vector3(...h.dir).transformDirection(local).toArray(),
+    };
+  });
+}
+
+/** An operation replaced `removed[i]` by `added[i]` (same place in the world, e.g. a hole cut in a
+ *  wall, or the walls of the next hinge): their hinges move to the new objects. Returns the
+ *  { redo, undo } that make and unmake the move, worked out when first done. */
+export function hingeCarry(removed, added) {
+  let olds = null, news = null;
+  return {
+    redo() {
+      if (!olds) {
+        const map = new Map(removed.map((p, i) => [p, added[i]]));
+        olds = records.filter((r) => map.has(r.a) || map.has(r.b));
+        news = olds.map((r) => {
+          const a = map.get(r.a) ?? r.a;
+          const { point, dir } = axisOf(r, r.a.mesh.matrix);
+          const local = a.mesh.matrix.clone().invert();
+          return {
+            ...r, a, b: map.get(r.b) ?? r.b, root: map.get(r.root) ?? r.root,
+            point: point.applyMatrix4(local).toArray(), dir: dir.transformDirection(local).toArray(),
+          };
+        });
+      }
+      if (olds.length) records = records.filter((r) => !olds.includes(r)).concat(news);
+    },
+    undo() { if (olds?.length) records = records.filter((r) => !news.includes(r)).concat(olds); },
+  };
 }

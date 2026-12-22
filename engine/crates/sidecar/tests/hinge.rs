@@ -224,3 +224,22 @@ fn the_plan_is_what_gets_made() {
     let e = sidecar::hinge::plan(&a, &b, [0.0, 0.0, 0.0], [0.0, 0.0, 50.0], &Spec { knuckle: Some(2.0), ..Spec::default() }, ("A", "B")).err().unwrap();
     assert!(e.contains("at least"), "{e}");
 }
+
+#[test]
+fn a_wall_with_hinges_already_meets_the_next_wall_square() {
+    // a box base with walls standing on it: the base's first hinge puts knuckles along one edge,
+    // which must not tilt the base for the hinges on the edges across from it
+    let base = block([0.0, 0.0, 0.0], [100.0, 60.0, 3.0], "base");
+    let front = block([0.0, 0.0, 3.0], [100.0, 3.0, 43.0], "front");
+    let back = block([0.0, 57.0, 3.0], [100.0, 60.0, 43.0], "back");
+    let left = block([0.0, 4.0, 3.0], [3.0, 56.0, 43.0], "left");
+    for placement in [Placement::Corner, Placement::Outside, Placement::Inside] {
+        let spec = Spec { placement, ..Spec::default() };
+        let h1 = make(&base, &front, [0.0, 0.0, 3.0], [100.0, 0.0, 3.0], &spec, ("base", "front")).unwrap();
+        assert!((h1.angle - 90.0).abs() < 1e-9, "{placement:?}: first hinge at {}", h1.angle);
+        let h2 = make(&h1.a, &back, [0.0, 60.0, 3.0], [100.0, 60.0, 3.0], &spec, ("base", "back")).unwrap();
+        assert!((h2.angle - 90.0).abs() < 1e-9 && (h2.open.abs() - 90.0).abs() < 1e-9, "{placement:?}: across from a hinge at {} (open {})", h2.angle, h2.open);
+        let h3 = make(&h2.a, &left, [0.0, 4.0, 3.0], [0.0, 56.0, 3.0], &spec, ("base", "left")).unwrap();
+        assert!((h3.angle - 90.0).abs() < 1e-9, "{placement:?}: beside two hinges at {}", h3.angle);
+    }
+}

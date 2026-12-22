@@ -633,7 +633,12 @@
           <div class="small" id="hinge-plan"></div>
         </div>
         <div class="row"><button id="hinge-make" class="primary" hidden title="Add the knuckles shown, alternating between the two walls, with the hole for the pin">Make hinge</button></div>
-        <p class="muted small">Pick the edge where two walls of a box meet: it lights up as you point at it, and once picked the stretch the walls share is marked as the hinge line. Choose where the knuckles go and their sizes (blank boxes are worked out for you): the knuckles show in place, in their walls' colours, as you change them. Make hinge then adds them, with a hole for the pin.</p>
+        <div class="small" id="hinge-walls" hidden></div>
+        <div class="row">
+          <button id="hinge-unfold" disabled title="Swing the walls joined by hinges round them until they lie flat for printing (select the wall to keep in place, or the flattest stays)">Unfold</button>
+          <button id="hinge-fold" disabled title="Swing unfolded walls back round their hinges to how they were assembled">Fold</button>
+        </div>
+        <p class="muted small">Pick the edge where two walls of a box meet: it lights up as you point at it, and once picked the stretch the walls share is marked as the hinge line. Choose where the knuckles go and their sizes (blank boxes are worked out for you): the knuckles show in place, in their walls' colours, as you change them. Make hinge then adds them, with a hole for the pin. Unfold lays hinged walls flat for printing; Fold puts them back.</p>
       </section>
 
       <section class="needs-selection collapsible" id="texture-section">

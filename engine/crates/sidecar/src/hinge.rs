@@ -238,8 +238,12 @@ struct Strip {
     middle: V2,
 }
 
-fn strip(pts: &[V2], what: &str) -> Result<Strip, String> {
+fn strip(pts: &[V2], flat: Option<(V2, f64, f64)>, what: &str) -> Result<Strip, String> {
     let outline = forms::shapes::convex_hull_2d(pts).map_err(|_| format!("{what} is flat when seen along the edge"))?;
+    if let Some((n, lo, hi)) = flat {
+        let middle = [outline.iter().map(|r| r[0]).sum::<f64>() / outline.len() as f64, outline.iter().map(|r| r[1]).sum::<f64>() / outline.len() as f64];
+        return Ok(Strip { n, lo, hi, outline, middle });
+    }
     // the thinnest way across the outline is the wall's thickness (rotating calipers over its edges)
     let mut best: Option<(f64, V2)> = None;
     for i in 0..outline.len() {
@@ -260,6 +264,56 @@ fn strip(pts: &[V2], what: &str) -> Result<Strip, String> {
     let (lo, hi) = (along.iter().copied().fold(f64::INFINITY, f64::min), along.iter().copied().fold(f64::NEG_INFINITY, f64::max));
     let middle = [outline.iter().map(|r| r[0]).sum::<f64>() / outline.len() as f64, outline.iter().map(|r| r[1]).sum::<f64>() / outline.len() as f64];
     Ok(Strip { n, lo, hi, outline, middle })
+}
+
+/// The wall's broad faces seen along the axis: the direction across them (its thickness) and
+/// where they lie along it. Taken from the flat faces level with the hinge that run along the
+/// axis, by area, so knuckles of other hinges on the wall (round, small) don't tilt it as they
+/// would its outline. None when it has no such faces.
+fn broad_faces(m: &Mesh, origin: P3, dir: P3, e1: P3, e2: P3, from: f64, to: f64) -> Option<(V2, f64, f64)> {
+    const BINS: usize = 720;   // quarter degrees over half a turn (a face and its back are one way)
+    let mut area = vec![0.0f64; BINS];
+    let mut faces: Vec<(usize, V2, f64, [V2; 3])> = Vec::new();
+    for f in &m.f {
+        let [p, q, r] = [m.v[f[0] as usize], m.v[f[1] as usize], m.v[f[2] as usize]];
+        let s = [p, q, r].map(|x| dot3(sub3(x, origin), dir));
+        if s.iter().copied().fold(f64::INFINITY, f64::min) > to + 1e-6 || s.iter().copied().fold(f64::NEG_INFINITY, f64::max) < from - 1e-6 {
+            continue;
+        }
+        let c = cross3(sub3(q, p), sub3(r, p));
+        let a2 = dot3(c, c).sqrt();
+        if a2 == 0.0 || (dot3(c, dir) / a2).abs() > 0.01 {
+            continue;   // not running along the axis
+        }
+        let mut n = [dot3(c, e1) / a2, dot3(c, e2) / a2];
+        let l = (n[0] * n[0] + n[1] * n[1]).sqrt();
+        n = [n[0] / l, n[1] / l];
+        let mut t = n[1].atan2(n[0]);
+        if t < 0.0 { t += std::f64::consts::PI; }
+        if t >= std::f64::consts::PI { t -= std::f64::consts::PI; }
+        if t < 0.0 || t >= std::f64::consts::PI { t = 0.0; }
+        let bin = ((t / std::f64::consts::PI * BINS as f64) as usize).min(BINS - 1);
+        area[bin] += a2;
+        let flat = [p, q, r].map(|x| { let w = sub3(x, origin); [dot3(w, e1), dot3(w, e2)] });
+        faces.push((bin, n, a2, flat));
+    }
+    let (best, &most) = area.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))?;
+    if most <= 0.0 {
+        return None;
+    }
+    // the faces within a degree of it, averaged by area (backs turned round to face the same way)
+    let near = |b: usize| { let d = (b as i64 - best as i64).rem_euclid(BINS as i64); d <= 4 || d >= BINS as i64 - 4 };
+    let lead = faces.iter().find(|f| f.0 == best)?.1;
+    let mut n = [0.0, 0.0];
+    for (_, fnl, a2, _) in faces.iter().filter(|f| near(f.0)) {
+        let sgn = if fnl[0] * lead[0] + fnl[1] * lead[1] >= 0.0 { 1.0 } else { -1.0 };
+        n = [n[0] + sgn * fnl[0] * a2, n[1] + sgn * fnl[1] * a2];
+    }
+    let l = (n[0] * n[0] + n[1] * n[1]).sqrt();
+    let n = [n[0] / l, n[1] / l];
+    let along = faces.iter().filter(|f| near(f.0)).flat_map(|f| f.3.iter().map(|r| r[0] * n[0] + r[1] * n[1]).collect::<Vec<_>>());
+    let (lo, hi) = along.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    (hi - lo > 1e-6).then_some((n, lo, hi))
 }
 
 /// Distance from `p` to the convex `outline` (0 inside).
@@ -326,15 +380,32 @@ fn hinge(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&str, 
     let seed = if dir[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
     let e1 = unit3(cross3(dir, seed));
     let e2 = cross3(dir, e1);
+    // the wall seen along the axis, only the part level with the hinge: each face cut to that
+    // stretch (its corners inside it and where its sides cross the stretch's ends), so a big face
+    // with no corner level with the hinge still counts
     let view = |m: &Mesh| -> Vec<V2> {
-        m.v.iter().filter_map(|p| {
-            let w = sub3(*p, edge_a);
-            let s = dot3(w, dir);
-            // only the part of the wall level with the hinge
-            (s >= from - 1e-6 && s <= to + 1e-6).then(|| [dot3(w, e1), dot3(w, e2)])
-        }).collect()
+        let mut out = Vec::new();
+        let flat = |w: P3| [dot3(w, e1), dot3(w, e2)];
+        for f in &m.f {
+            let w = [0, 1, 2].map(|i| sub3(m.v[f[i] as usize], edge_a));
+            let s = w.map(|x| dot3(x, dir));
+            for i in 0..3 {
+                if s[i] >= from - 1e-6 && s[i] <= to + 1e-6 {
+                    out.push(flat(w[i]));
+                }
+                let j = (i + 1) % 3;
+                for cut in [from, to] {
+                    if (s[i] - cut) * (s[j] - cut) < 0.0 {
+                        let t = (cut - s[i]) / (s[j] - s[i]);
+                        out.push(flat([0, 1, 2].map(|k| w[i][k] + t * (w[j][k] - w[i][k]))));
+                    }
+                }
+            }
+        }
+        out
     };
-    let (sa, sb) = (strip(&view(a), names.0)?, strip(&view(b), names.1)?);
+    let flat = |m: &Mesh| broad_faces(m, edge_a, dir, e1, e2, from, to);
+    let (sa, sb) = (strip(&view(a), flat(a), names.0)?, strip(&view(b), flat(b), names.1)?);
     // the axis: the middle of the block where the two walls' strips cross
     let det = sa.n[0] * sb.n[1] - sa.n[1] * sb.n[0];
     if det.abs() < (5f64).to_radians().sin() {
@@ -465,7 +536,6 @@ impl Frame {
 const PAST: f64 = 0.05;
 
 fn dot2(a: V2, b: V2) -> f64 { a[0] * b[0] + a[1] * b[1] }
-fn sub2(a: V2, b: V2) -> V2 { [a[0] - b[0], a[1] - b[1]] }
 
 /// `p` turned `deg` degrees about `c` (e1 towards e2, which is the right-hand turn about the axis).
 fn rot2(p: V2, c: V2, deg: f64) -> V2 {
@@ -567,11 +637,14 @@ fn offset_hinge(a: &Mesh, b: &Mesh, f: &Frame, (sa, sb): (&Strip, &Strip), (va, 
     }
     // what `body` sweeps through turning about the axis from 0 to `deg`, grown by the clearance:
     // hulls of neighbouring turned copies, 3 degrees apart (the chord error is far under the clearance)
-    // Only what lands on the other wall matters, so each piece is clipped to that wall's outline
-    // (grown a little) and dropped when nothing is left.
+    // Only what lands on the other wall matters, so each piece is clipped to the slab that wall's
+    // outline fills across its thickness (and a little more) and dropped when nothing is left.
+    // (Just the slab's two sides: clipping to the outline itself, once that wall has knuckles of
+    // another hinge, left pieces full of tiny edges that the union then choked on.)
     let sweep = |body: &[Vec<V2>], deg: f64, other: &Strip| -> Result<Vec<Vec<V2>>, String> {
         let n = ((deg.abs() / 3.0).ceil() as usize).max(1);
-        let target = grow(&other.outline, 0.5)?;
+        let along = other.outline.iter().map(|&p| dot2(other.n, p));
+        let (lo, hi) = along.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
         let mut out = Vec::new();
         for part in body {
             let grown = grow(part, spec.clearance)?;
@@ -579,14 +652,9 @@ fn offset_hinge(a: &Mesh, b: &Mesh, f: &Frame, (sa, sb): (&Strip, &Strip), (va, 
                 let (d0, d1) = (deg * k as f64 / n as f64, deg * (k + 1) as f64 / n as f64);
                 let pts: Vec<V2> = grown.iter().flat_map(|&p| [rot2(p, c, d0), rot2(p, c, d1)]).collect();
                 let mut piece = forms::shapes::convex_hull_2d(&pts)?;
-                for i in 0..target.len() {
-                    if piece.len() < 3 {
-                        break;
-                    }
-                    let (p, q) = (target[i], target[(i + 1) % target.len()]);
-                    let inward = [-(q[1] - p[1]), q[0] - p[0]];
-                    let inward = if dot2(inward, sub2(other.middle, p)) >= 0.0 { inward } else { [-inward[0], -inward[1]] };
-                    piece = clip(&piece, inward, dot2(inward, p));
+                piece = clip(&piece, other.n, lo - 0.5);
+                if piece.len() >= 3 {
+                    piece = clip(&piece, [-other.n[0], -other.n[1]], -(hi + 0.5));
                 }
                 if piece.len() >= 3 && area2(&piece) > 1e-6 {
                     out.push(piece);
