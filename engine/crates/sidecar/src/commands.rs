@@ -33,6 +33,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "edge_partners" => edge_partners(e, &mut a),
         "hinge_make" => hinge_make(e, &mut a),
         "hinge_plan" => hinge_plan(e, &mut a),
+        "overlaps" => overlaps(e, &mut a),
         "hull2d" => hull2d(&mut a),
         "gear" => gear(e, &mut a),
         "thread" => thread(e, &mut a),
@@ -502,8 +503,23 @@ fn layout_json(h: &crate::hinge::Layout) -> Value {
     json!({
         "point": h.point, "dir": h.dir, "from": h.from, "to": h.to, "angle": h.angle,
         "knuckle": h.knuckle, "count": h.count, "open": h.open, "min_knuckle": h.min_knuckle,
-        "knuckles": h.knuckles,
+        "knuckles": h.knuckles, "warnings": h.warnings,
     })
+}
+
+fn overlaps(e: &mut Engine, a: &mut Args) -> Res {
+    // how much each pair of objects shares (mm^3), nothing made: {items, pairs: [[i, j], ...]}
+    let items = list(a.value("items")?)?;
+    let meshes: Vec<Mesh> = items.iter().map(|x| e.placed(x)).collect::<Result<_, _>>()?;
+    let mut out = Vec::new();
+    for p in list(a.value("pairs")?)? {
+        let p = list(p)?;
+        let ij = [0, 1].map(|k| p.get(k).and_then(|v| args::int(v).ok()).map(|v| v as usize));
+        let (Some(i), Some(j)) = (ij[0], ij[1]) else { return Err("a pair is two object numbers".into()) };
+        let (Some(mi), Some(mj)) = (meshes.get(i), meshes.get(j)) else { return Err("no such object in the pair".into()) };
+        out.push(json!(crate::manifold_ops::overlap(mi, mj)?));
+    }
+    Ok(json!(out))
 }
 
 fn hinge_plan(e: &mut Engine, a: &mut Args) -> Res {

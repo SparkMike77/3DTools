@@ -90,6 +90,7 @@ async function updatePlan() {
     msg.textContent = `Can't make this hinge: ${err.message || err}`;
     make.disabled = true;
     make.title = 'Change the settings above: the reason is shown under them';
+    showWarnings([]);
     ctx.vp.dirty = true;
     return;
   }
@@ -102,7 +103,15 @@ async function updatePlan() {
     `${(p.to - p.from).toFixed(1)} mm long; the walls meet at ${p.angle.toFixed(0)}°`;
   make.disabled = false;
   make.title = 'Add the knuckles shown, alternating between the two walls, with the hole for the pin';
+  showWarnings(p.warnings || []);
   drawPreview(p);
+}
+
+/** What will work but is worth knowing, under the plan (it can still be made). */
+function showWarnings(list) {
+  const el = ctx.$('#hinge-warn');
+  el.hidden = !list.length;
+  el.textContent = list.join(' ');
 }
 
 /** Translucent knuckles round the axis, each in its wall's colour, gaps showing between them. */
@@ -204,6 +213,7 @@ function startEdgePick() {
 }
 
 function cancelHinge() {
+  if (ctx) showWarnings([]);
   if (hinge.picking) {
     hinge.picking = false;
     ctx.vp.cancelPickEdge();
@@ -340,8 +350,10 @@ async function pickAt(e) {
     hinge.busy = false;
   }
   if (!hinge.picking) return;   // cancelled while it looked
-  // the wall nearest the edge, then the one alongside more of it
-  const best = runs.sort((x, y) => (x.gap - y.gap) || ((y.t1 - y.t0) - (x.t1 - x.t0)))[0];
+  // the wall nearest the edge, then the one alongside more of it; one that only touches an end
+  // of the edge (under a millimetre of it) isn't along it
+  const full = found.a.distanceTo(found.b);
+  const best = runs.filter((r) => (r.t1 - r.t0) * full >= 1).sort((x, y) => (x.gap - y.gap) || ((y.t1 - y.t0) - (x.t1 - x.t0)))[0];
   if (!best) {
     ctx.toast(`No other object lies along that edge of ${found.part.name} (within ${REACH} mm): pick an edge where two walls touch`, { error: true });
     return;
@@ -357,7 +369,7 @@ async function pickAt(e) {
   ctx.setSelection([found.part, other]);
   drawPicked();
   ctx.$('#hinge-pick').textContent = 'Pick another edge…';
-  const len = from.distanceTo(to), full = found.a.distanceTo(found.b);
+  const len = from.distanceTo(to);
   const info = ctx.$('#hinge-info');
   info.innerHTML = '';
   const line = (color, text) => {
@@ -522,6 +534,10 @@ export function hingeRefresh(editing) {
   un.disabled = editing > 0 || !t || flat === n;
   fo.disabled = editing > 0 || !t || flat === 0;
   info.hidden = !t;
+  const flatEl = ctx.$('#hinge-flat');
+  const note = t && flatNote && flatNote.key === layoutKey([...t.walls]) ? flatNote.text : '';
+  flatEl.hidden = !note;
+  flatEl.textContent = note;
   if (t) info.textContent = `${t.walls.size} walls joined by ${n} hinge${n === 1 ? '' : 's'}${flat === n ? ', laid flat' : flat ? `, ${flat} unfolded` : ''}.`;
 }
 
@@ -568,6 +584,7 @@ function swing(unfold) {
   cmd.redo = () => { used.forEach((r) => { r.unfolded = unfold; r.root = unfold ? root : null; r.lift = unfold ? -drop : 0; }); redo(); };
   cmd.undo = () => { used.forEach((r, i) => { [r.unfolded, r.root, r.lift] = was[i]; }); undo(); };
   ctx.doCmd(cmd);
+  if (unfold) checkFlat(walls);
   const left = t.todo.length - used.length;
   const n = moved.length;
   ctx.toast(`${unfold ? 'Unfolded' : 'Folded'} ${n} wall${n === 1 ? '' : 's'} round ${used.length} hinge${used.length === 1 ? '' : 's'}`
@@ -632,4 +649,43 @@ export function hingeCarry(removed, added) {
     },
     undo() { if (olds?.length) records = records.filter((r) => !news.includes(r)).concat(olds); },
   };
+}
+
+// --- walls that overlap once laid flat ------------------------------------------------------
+
+let flatNote = null, flatSeq = 0;   // { key (where the walls were), text } from the last check
+const layoutKey = (walls) => walls.map((p) => `${p.uid}:${Array.from(p.mesh.matrix.elements).join()}`).sort().join('|');
+
+/** After Unfold: in the background, which walls share any volume lying flat (the two at a hinge
+ *  too: their knuckles interleave with gaps, so they share none unless a wall lands on the other).
+ *  Those can't print in one piece: said in the panel and a message. */
+async function checkFlat(walls) {
+  const seq = ++flatSeq;
+  const key = layoutKey(walls);
+  const boxes = walls.map((p) => p.worldBox());
+  const pairs = [];
+  for (let i = 0; i < walls.length; i++) {
+    for (let j = i + 1; j < walls.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      const gap = Math.max(b.min.x - a.max.x, a.min.x - b.max.x, b.min.y - a.max.y, a.min.y - b.max.y, b.min.z - a.max.z, a.min.z - b.max.z);
+      if (gap < -0.01) pairs.push([i, j]);
+    }
+  }
+  flatNote = pairs.length ? { key, text: 'Checking whether the flat walls overlap…' } : null;
+  ctx.refresh();
+  if (!pairs.length) return;
+  let shared;
+  try {
+    shared = await ctx.engine.run('Checking the unfolded walls', 'overlaps', { items: walls.map((p) => p.item()), pairs }, { background: true });
+  } catch (err) {
+    if (seq === flatSeq) { flatNote = { key, text: `Couldn't check the flat walls for overlaps: ${err.message || err}` }; ctx.refresh(); }
+    return;
+  }
+  if (seq !== flatSeq || layoutKey(walls) !== key) return;   // folded or moved since
+  const hits = pairs.filter((_, k) => shared[k] > 0.01).map(([i, j]) => `${walls[i].name} and ${walls[j].name}`);
+  flatNote = hits.length
+    ? { key, text: `Laid flat, ${hits.join('; ')} overlap: they can't print in one piece like this. Fold, then hinge one of them to a different wall, or print it on its own.` }
+    : null;
+  ctx.refresh();
+  if (hits.length) ctx.toast(flatNote.text, { ms: 12000 });
 }

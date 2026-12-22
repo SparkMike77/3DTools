@@ -631,9 +631,11 @@
             <label title="Gap round the other wall's knuckles as it turns (mm)">Clearance <input id="hinge-clear" type="number" min="0" step="0.05" value="0.4"></label>
           </div>
           <div class="small" id="hinge-plan"></div>
+          <div class="small warn-text" id="hinge-warn" hidden></div>
         </div>
         <div class="row"><button id="hinge-make" class="primary" hidden title="Add the knuckles shown, alternating between the two walls, with the hole for the pin">Make hinge</button></div>
         <div class="small" id="hinge-walls" hidden></div>
+        <div class="small warn-text" id="hinge-flat" hidden></div>
         <div class="row">
           <button id="hinge-unfold" disabled title="Swing the walls joined by hinges round them until they lie flat for printing (select the wall to keep in place, or the flattest stays)">Unfold</button>
           <button id="hinge-fold" disabled title="Swing unfolded walls back round their hinges to how they were assembled">Fold</button>

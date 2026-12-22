@@ -243,3 +243,40 @@ fn a_wall_with_hinges_already_meets_the_next_wall_square() {
         assert!((h3.angle - 90.0).abs() < 1e-9, "{placement:?}: beside two hinges at {}", h3.angle);
     }
 }
+
+#[test]
+fn hinges_that_work_but_are_worth_knowing_about_say_so() {
+    let a = block([0.0, 0.0, 0.0], [100.0, 3.0, 50.0], "A");
+    let b = block([0.0, 3.0, 0.0], [3.0, 60.0, 40.0], "B");
+    let plan = |spec: Spec, a: &Mesh, b: &Mesh| sidecar::hinge::plan(a, b, [0.0, 0.0, 0.0], [0.0, 0.0, 40.0], &spec, ("A", "B")).unwrap();
+    // on the corner, knuckles wider than 3 mm walls stand out past them; beside the walls they don't
+    let w = plan(Spec::default(), &a, &b).warnings;
+    assert!(w.iter().any(|m| m.contains("wider than A")) && w.iter().any(|m| m.contains("wider than B")), "{w:?}");
+    assert!(plan(Spec { placement: Placement::Outside, ..Spec::default() }, &a, &b).warnings.is_empty());
+    // a thin wall
+    let thin = block([0.0, 0.0, 0.0], [100.0, 0.8, 50.0], "A");
+    let b2 = block([0.0, 0.8, 0.0], [3.0, 60.0, 40.0], "B");
+    let w = plan(Spec { placement: Placement::Outside, ..Spec::default() }, &thin, &b2).warnings;
+    assert!(w.iter().any(|m| m.contains("A is only 0.8 mm thick")), "{w:?}");
+    // many short knuckles
+    let w = plan(Spec { placement: Placement::Outside, count: Some(21), ..Spec::default() }, &a, &b).warnings;
+    assert!(w.iter().any(|m| m.contains("could snap")), "{w:?}");
+}
+
+#[test]
+fn a_wall_opens_away_from_the_other_however_many_knuckles_it_has() {
+    // the base already has a hinge's knuckles along part of its front edge; a second wall stands
+    // on it just behind them, picked from the base: it must still open away from the base
+    let base = block([0.0, 0.0, 0.0], [100.0, 60.0, 3.0], "base");
+    let front_a = block([0.0, 0.0, 3.0], [55.0, 3.0, 43.0], "frontA");
+    let front_b = block([50.0, 3.0, 3.0], [100.0, 6.0, 43.0], "frontB");
+    let h1 = make(&base, &front_a, [0.0, 0.0, 3.0], [55.0, 0.0, 3.0], &Spec::default(), ("base", "frontA")).unwrap();
+    for placement in [Placement::Corner, Placement::Outside] {
+        let spec = Spec { placement, ..Spec::default() };
+        let h = make(&h1.a, &front_b, [50.0, 6.0, 3.0], [100.0, 6.0, 3.0], &spec, ("base", "frontB")).unwrap();
+        let flat = turned(&h.b, h.point, h.dir, h.open);
+        let ys: Vec<f64> = flat.v.iter().map(|p| p[1]).collect();
+        let mid = ys.iter().sum::<f64>() / ys.len() as f64;
+        assert!(mid < h.point[1], "{placement:?}: frontB laid flat at y {mid:.1}, over the base (axis at y {:.1})", h.point[1]);
+    }
+}

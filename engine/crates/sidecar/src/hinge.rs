@@ -207,6 +207,9 @@ pub struct Layout {
     pub min_knuckle: f64,
     /// Each knuckle's extent along the axis (from `point`); A has the even ones.
     pub knuckles: Vec<[f64; 2]>,
+    /// What will work but is worth knowing (knuckles standing out of the walls, thin walls,
+    /// fragile knuckles), to show before the hinge is made.
+    pub warnings: Vec<String>,
 }
 
 /// The knuckles' extents: `count` equal segments of from..to less half the gap at inner ends.
@@ -241,7 +244,7 @@ struct Strip {
 fn strip(pts: &[V2], flat: Option<(V2, f64, f64)>, what: &str) -> Result<Strip, String> {
     let outline = forms::shapes::convex_hull_2d(pts).map_err(|_| format!("{what} is flat when seen along the edge"))?;
     if let Some((n, lo, hi)) = flat {
-        let middle = [outline.iter().map(|r| r[0]).sum::<f64>() / outline.len() as f64, outline.iter().map(|r| r[1]).sum::<f64>() / outline.len() as f64];
+        let middle = centroid(&outline);
         return Ok(Strip { n, lo, hi, outline, middle });
     }
     // the thinnest way across the outline is the wall's thickness (rotating calipers over its edges)
@@ -262,7 +265,7 @@ fn strip(pts: &[V2], flat: Option<(V2, f64, f64)>, what: &str) -> Result<Strip, 
     let (_, n) = best.ok_or_else(|| format!("{what} has no width when seen along the edge"))?;
     let along: Vec<f64> = outline.iter().map(|r| r[0] * n[0] + r[1] * n[1]).collect();
     let (lo, hi) = (along.iter().copied().fold(f64::INFINITY, f64::min), along.iter().copied().fold(f64::NEG_INFINITY, f64::max));
-    let middle = [outline.iter().map(|r| r[0]).sum::<f64>() / outline.len() as f64, outline.iter().map(|r| r[1]).sum::<f64>() / outline.len() as f64];
+    let middle = centroid(&outline);
     Ok(Strip { n, lo, hi, outline, middle })
 }
 
@@ -314,6 +317,24 @@ fn broad_faces(m: &Mesh, origin: P3, dir: P3, e1: P3, e2: P3, from: f64, to: f64
     let along = faces.iter().filter(|f| near(f.0)).flat_map(|f| f.3.iter().map(|r| r[0] * n[0] + r[1] * n[1]).collect::<Vec<_>>());
     let (lo, hi) = along.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
     (hi - lo > 1e-6).then_some((n, lo, hi))
+}
+
+/// The middle of a polygon by area (an average of its corners leans towards wherever it has many,
+/// such as the round knuckles of another hinge on the wall).
+fn centroid(poly: &[V2]) -> V2 {
+    let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
+    for i in 0..poly.len() {
+        let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
+        let w = p[0] * q[1] - q[0] * p[1];
+        a += w;
+        cx += (p[0] + q[0]) * w;
+        cy += (p[1] + q[1]) * w;
+    }
+    if a.abs() < 1e-12 {
+        let n = poly.len() as f64;
+        return [poly.iter().map(|r| r[0]).sum::<f64>() / n, poly.iter().map(|r| r[1]).sum::<f64>() / n];
+    }
+    [cx / (3.0 * a), cy / (3.0 * a)]
 }
 
 /// Distance from `p` to the convex `outline` (0 inside).
@@ -459,7 +480,9 @@ fn hinge(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&str, 
     let length = to - from;
     let count = knuckle_count(spec, length)?;
     let point = [0, 1, 2].map(|i| edge_a[i] + e1[i] * centre[0] + e2[i] * centre[1]);
-    let layout = Layout { point, dir, from, to, angle, knuckle: 2.0 * r, count, open, min_knuckle: 2.0 * need, knuckles: extents(from, to, count, spec.gap) };
+    let knuckles = extents(from, to, count, spec.gap);
+    let warnings = notes(spec, (&sa, &sb), 2.0 * r, &knuckles, names);
+    let layout = Layout { point, dir, from, to, angle, knuckle: 2.0 * r, count, open, min_knuckle: 2.0 * need, knuckles, warnings };
     if !build {
         return Ok((layout, None));
     }
@@ -491,6 +514,29 @@ fn hinge(a: &Mesh, b: &Mesh, edge_a: P3, edge_b: P3, spec: &Spec, names: (&str, 
 }
 
 /// How many knuckles: as asked (odd, 3 or more), or odd and about 10 mm each.
+/// Walls thinner than this (mm) make a weak hinge where they join the knuckles.
+const THIN_WALL: f64 = 1.2;
+/// Knuckles shorter than this along the pin (mm) break easily.
+const SHORT_KNUCKLE: f64 = 2.0;
+
+/// The warnings for a hinge that can be made (see `Layout::warnings`).
+fn notes(spec: &Spec, (sa, sb): (&Strip, &Strip), knuckle: f64, knuckles: &[[f64; 2]], (na, nb): (&str, &str)) -> Vec<String> {
+    let mut out = Vec::new();
+    for (s, name) in [(sa, na), (sb, nb)] {
+        let t = s.hi - s.lo;
+        if t < THIN_WALL {
+            out.push(format!("{name} is only {t:.1} mm thick: the hinge will be weak where it joins it."));
+        } else if spec.placement == Placement::Corner && knuckle > t + 0.05 {
+            out.push(format!("The knuckles ({knuckle:.2} mm) are wider than {name} ({t:.1} mm), so on the corner they stand out past its faces."));
+        }
+    }
+    let shortest = knuckles.iter().map(|k| k[1] - k[0]).fold(f64::INFINITY, f64::min);
+    if shortest < SHORT_KNUCKLE {
+        out.push(format!("Each knuckle is only {shortest:.1} mm long and could snap: use fewer knuckles."));
+    }
+    out
+}
+
 fn knuckle_count(spec: &Spec, length: f64) -> Result<usize, String> {
     let count = match spec.count {
         Some(n) => {
@@ -631,7 +677,9 @@ fn offset_hinge(a: &Mesh, b: &Mesh, f: &Frame, (sa, sb): (&Strip, &Strip), (va, 
     let (from, to) = (f.from, f.to);
     let length = to - from;
     let count = knuckle_count(spec, length)?;
-    let layout = Layout { point: f.at(c, 0.0), dir: f.dir, from, to, angle, knuckle: 2.0 * r, count, open, min_knuckle: 2.0 * need, knuckles: extents(from, to, count, spec.gap) };
+    let knuckles = extents(from, to, count, spec.gap);
+    let warnings = notes(spec, (sa, sb), 2.0 * r, &knuckles, names);
+    let layout = Layout { point: f.at(c, 0.0), dir: f.dir, from, to, angle, knuckle: 2.0 * r, count, open, min_knuckle: 2.0 * need, knuckles, warnings };
     if !build {
         return Ok((layout, None));
     }

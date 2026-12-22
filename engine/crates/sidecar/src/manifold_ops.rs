@@ -74,3 +74,12 @@ pub fn cut(m: &Mesh, point: P3, normal: P3) -> Result<Option<(Mesh, Mesh)>, Stri
     }
     Ok(Some((export(&above, &m.name), export(&below, &m.name))))
 }
+
+/// How much of `a` and `b` lies inside both (mm^3): 0 when they only touch or miss.
+pub fn overlap(a: &Mesh, b: &Mesh) -> Result<f64, String> {
+    let r = import(a)?.boolean(&import(b)?, OpType::Intersect);
+    match r.status() {
+        Error::NoError => Ok(r.volume().max(0.0)),
+        e => Err(format!("the overlap check failed: {e:?}")),
+    }
+}

@@ -190,6 +190,40 @@ const TOPICS = [
       </ul>`,
   },
   {
+    title: 'Hinge walls together to print a box flat',
+    body: `
+      <p><b>Hinge</b> (in Change the shape) joins two walls with a pinned hinge, so a box can be printed lying flat and
+      folded up afterwards. Design the box assembled, as separate wall objects, then hinge each wall to its neighbour,
+      lay them flat with <b>Unfold</b>, and print. After printing, push a length of filament or a metal rod through each
+      hinge's knuckles.</p>
+      <ul>
+        <li><b>Pick an edge…</b>, then point at the edge where two walls meet: it lights up, and a click marks the
+          stretch the two walls share as the hinge line (a dashed part is edge the other wall doesn't reach). Esc or
+          Cancel stops.</li>
+        <li><b>Knuckles</b> says where the hinge's barrel goes: <b>on the corner</b> (round the corner where the walls
+          meet), <b>outside the corner</b>, or <b>in the inside corner</b>. An inside hinge cuts the outer corner back,
+          because walls that open outward round an inside pin would otherwise hit each other.</li>
+        <li><b>Pin</b> is the rod or filament's diameter and <b>Play</b> is added to it for the hole, so the pin slides
+          in. <b>Count</b> (odd) and <b>Size</b> (the knuckles' diameter) are worked out for you when left blank; the
+          boxes show what was chosen. <b>Gap</b> is the space between neighbouring knuckles and <b>Clearance</b> the space
+          round the other wall's knuckles as it turns.</li>
+        <li>The knuckles show in place as you change the settings, in their walls' colours. Settings that can't work
+          (knuckles too small for the pin, an edge too short for that many) say why, and Make hinge waits until they're
+          changed. Settings that work but are worth knowing about are noted in orange: knuckles standing out past
+          walls thinner than they are, a wall too thin to hold the hinge well, knuckles so short they could snap.</li>
+        <li><b>Make hinge</b> adds the knuckles, alternating between the walls, with the hole for the pin, and cuts each
+          wall where the other wall's knuckles swing. Hinges stay with their walls through later changes such as cutting
+          a hole in a wall, and are saved with the project.</li>
+        <li><b>Unfold</b> (with a hinged wall selected) swings every wall joined to it by hinges round them until they all
+          lie flat, then sets them on the plate. The selected wall stays where it is; with several selected, the
+          flattest does. 3DTools then checks whether any walls overlap lying flat (a wall landing on another, or on
+          the wall it's hinged to) and says which: they can't print in one piece like that. A ring of walls each hinged to the next can't unfold in one piece either, so
+          the hinge that closes the ring is left as it is.</li>
+        <li><b>Fold</b> swings them back, exactly to where they were assembled. Both are single steps that Undo takes
+          back.</li>
+      </ul>`,
+  },
+  {
     title: 'Sources',
     body: `
       <p><b>3DTools would like to thank the following sources for licensing their work so that we can incorporate it:</b></p>
