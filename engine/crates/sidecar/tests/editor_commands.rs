@@ -831,3 +831,27 @@ fn edge_partners_find_the_stretch_two_walls_share() {
     assert!(shared_run(&b, [-0.03, 3.0, 0.0], [-0.03, 3.0, 50.0], 0.05).is_some());
     assert!(shared_run(&b, [-0.2, 3.0, 0.0], [-0.2, 3.0, 50.0], 0.05).is_none());
 }
+
+#[test]
+fn regular_polygons_have_equal_sides_and_sit_square() {
+    let mut c = Client::new();
+    for (sides, name) in [(5, "Pentagon"), (6, "Hexagon"), (9, "9-sided prism")] {
+        let r = shape(&mut c, "polygon", json!({"sides": sides, "side": 12.0, "height": 4.0}));
+        assert_eq!(r["name"], name);
+        assert_eq!(r["recipe"]["shape"], "polygon");
+        assert_eq!(r["recipe"]["sides"], sides as f64);
+        let m = mesh_of(&r);
+        assert!(volume(&m) > 0.0);
+        // the bottom ring: every side 12 mm, one lying along X at the front
+        let mut ring: Vec<[f64; 3]> = m.v.iter().copied().filter(|p| p[2] < -1.9 && (p[0].abs() > 1e-9 || p[1].abs() > 1e-9)).collect();
+        assert_eq!(ring.len(), sides);
+        ring.sort_by(|a, b| a[1].atan2(a[0]).total_cmp(&b[1].atan2(b[0])));
+        for i in 0..sides {
+            let (p, q) = (ring[i], ring[(i + 1) % sides]);
+            assert!(((p[0] - q[0]).hypot(p[1] - q[1]) - 12.0).abs() < 1e-9, "{name}: side {i}");
+        }
+        let low = ring.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+        assert_eq!(ring.iter().filter(|p| (p[1] - low).abs() < 1e-9).count(), 2, "{name}: a flat side at the front");
+    }
+    assert!(c.err("shape", json!({"kind": "polygon", "params": {"sides": 2}})).contains("whole number of sides"));
+}

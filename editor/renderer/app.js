@@ -618,9 +618,10 @@ async function openFigure(file) {
   toast(`Opened ${figure.name}: dress it here, or change how it's printed`);
 }
 
-async function addShape(kind) {
+async function addShape(kind, params = {}) {
   try {
-    const data = await engine.run(`Adding ${kind === 'box' ? 'cube' : kind}`, 'shape', { kind });
+    const what = kind === 'box' ? 'cube' : kind === 'polygon' ? polygonName(params.sides ?? 6).toLowerCase() : kind;
+    const data = await engine.run(`Adding ${what}`, 'shape', { kind, params });
     const part = Part.fromEngine(data, { matrix: translation(...data.center) });
     placeOnPlate([part]);
     health.set(part.pyId, { valid: true, summary: 'valid' });
@@ -881,7 +882,24 @@ async function combine2d(op, parts) {
   });
 }
 
-const SHAPE_NAMES = { rounded_box: 'Rounded box', tube: 'Tube' };
+const SHAPE_NAMES = { rounded_box: 'Rounded box', tube: 'Tube', polygon: 'Regular polygon' };
+const POLYGON_NAMES = { 3: 'Triangle', 4: 'Square', 5: 'Pentagon', 6: 'Hexagon', 7: 'Heptagon', 8: 'Octagon', 10: 'Decagon', 12: 'Dodecagon' };
+const polygonName = (n) => POLYGON_NAMES[n] ?? `${n}-sided prism`;
+/** The settings boxes of an editable shape: polygon's are prefixed (its Height is not the tube's). */
+const SHAPE_FIELDS = { tube: ['diameter', 'wall', 'height'], rounded_box: ['x', 'y', 'z', 'radius'], polygon: ['sides', 'side', 'height'] };
+const shapeField = (shape, k) => $(shape === 'polygon' ? `#sh-p-${k}` : `#sh-${k}`);
+
+/** Across flats and across corners of the regular polygon being edited. */
+function refreshPolygonInfo() {
+  const n = Math.round(num('#sh-p-sides')), side = num('#sh-p-side');
+  const el = $('#sh-p-info');
+  if (!(n >= 3) || !(side > 0)) { el.textContent = 'At least 3 sides, each longer than 0.'; return; }
+  const corners = side / Math.sin(Math.PI / n), flats = side / Math.tan(Math.PI / n);
+  el.textContent = n % 2
+    ? `${polygonName(n)}: ${fmt(corners / 2 + flats / 2)} mm from a side to the far corner, ${fmt(corners)} mm round the corners.`
+    : `${polygonName(n)}: ${fmt(flats)} mm across the flats, ${fmt(corners)} mm across the corners.`;
+}
+for (const id of ['#sh-p-sides', '#sh-p-side']) $(id).addEventListener('input', refreshPolygonInfo);
 
 function setGearType(type) {
   for (const b of $$('#gr-type button')) b.classList.toggle('on', b.dataset.gearType === type);
@@ -1098,7 +1116,8 @@ function showGenerator(kind, { path = null, editing = null, makerId = null } = {
     setThreadType(r?.type || $('#th-type .on').dataset.threadType);
   } else if (kind === 'shape') {
     for (const el of $$('[data-shape-fields]')) el.hidden = el.dataset.shapeFields !== r.shape;
-    for (const [k, v] of Object.entries(r)) if ($(`#sh-${k}`)) $(`#sh-${k}`).value = fmt(v);
+    for (const [k, v] of Object.entries(r)) if (SHAPE_FIELDS[r.shape]?.includes(k)) shapeField(r.shape, k).value = fmt(v);
+    if (r.shape === 'polygon') refreshPolygonInfo();
   } else if (kind === 'maker') {
     showMaker(gen.makerId, editing);
   } else if (kind === 'step') {
@@ -1178,8 +1197,8 @@ function generatorRequest() {
   }
   if (gen.kind === 'shape') {
     const shape = gen.editing.recipe.shape;
-    const fields = shape === 'tube' ? ['diameter', 'wall', 'height'] : ['x', 'y', 'z', 'radius'];
-    return ['shape', { kind: shape, params: Object.fromEntries(fields.map((k) => [k, num(`#sh-${k}`)])) }, SHAPE_NAMES[shape]];
+    const params = Object.fromEntries(SHAPE_FIELDS[shape].map((k) => [k, num(shape === 'polygon' ? `#sh-p-${k}` : `#sh-${k}`)]));
+    return ['shape', { kind: shape, params }, shape === 'polygon' ? polygonName(Math.round(params.sides)) : SHAPE_NAMES[shape]];
   }
   if (gen.kind === 'image') {
     const mode = $('#i-mode .on').dataset.imode;
@@ -3980,7 +3999,7 @@ document.addEventListener('click', (e) => {
   for (const m of $$('.menu')) if (!wrap?.contains(m)) m.hidden = true;
   if (!b || b.disabled) return;
   if (b.dataset.action) actions[b.dataset.action]?.();
-  else if (b.dataset.shape) { $('#shape-menu').hidden = true; addShape(b.dataset.shape); }
+  else if (b.dataset.shape) { $('#shape-menu').hidden = true; addShape(b.dataset.shape, b.dataset.sides ? { sides: Number(b.dataset.sides) } : {}); }
   else if (b.dataset.sketch) { $('#sketch-menu').hidden = true; addSketch(b.dataset.sketch); }
   else if (b.dataset.gen) { $('#shape-menu').hidden = true; showGenerator(b.dataset.gen); }
   else if (b.dataset.maker) { $('#maker-menu').hidden = true; $('#module-menu').hidden = true; $('#structural-menu').hidden = true; $('#machine-menu').hidden = true; $('#miniature-menu').hidden = true; showGenerator('maker', { makerId: b.dataset.maker }); }

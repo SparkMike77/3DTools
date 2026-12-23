@@ -39,6 +39,8 @@
           <button data-shape="torus">Torus</button>
           <button data-shape="rounded_box" title="A box with rounded edges; change its size and radius afterwards">Rounded box</button>
           <button data-shape="tube" title="A round tube; change its diameter, wall and height afterwards">Tube</button>
+          <button data-shape="polygon" data-sides="5" title="A prism on a regular pentagon (all sides the same length); change its sides, side length and height afterwards">Pentagon</button>
+          <button data-shape="polygon" data-sides="6" title="A prism on a regular hexagon (all sides the same length); change its sides, side length and height afterwards">Hexagon</button>
           <button data-gen="gear" title="Involute spur and helical gears, racks, worms and worm wheels">Gear…</button>
           <button data-gen="thread" title="ISO metric bolts, socket head cap screws, nuts and threaded rods, with a fit clearance for printing">Bolt / nut / thread…</button>
         </div>
@@ -308,6 +310,12 @@
               <label>Z <input id="sh-z" type="number" min="0.1" step="1" value="20"></label>
             </div>
             <label class="field" title="Radius of every edge and corner; at most half the smallest side">Radius (mm) <input id="sh-radius" type="number" min="0" step="0.5" value="3"></label>
+          </div>
+          <div data-shape-fields="polygon">
+            <label class="field" title="How many sides (3 or more); every side is the same length">Sides <input id="sh-p-sides" type="number" min="3" step="1" value="6"></label>
+            <label class="field">Side length (mm) <input id="sh-p-side" type="number" min="0.1" step="1" value="10"></label>
+            <label class="field">Height (mm) <input id="sh-p-height" type="number" min="0.1" step="1" value="10"></label>
+            <p class="muted small" id="sh-p-info"></p>
           </div>
           <div data-shape-fields="tube">
             <label class="field">Outer diameter (mm) <input id="sh-diameter" type="number" min="0.1" step="1" value="20"></label>

@@ -270,10 +270,47 @@ const SHAPES: &[(&str, &[(&str, f64)])] = &[
     ("torus", &[("radius", 15.0), ("tube", 5.0), ("segments", 64.0), ("sides", 32.0)]),
     ("rounded_box", &[("x", 20.0), ("y", 20.0), ("z", 20.0), ("radius", 3.0), ("segments", 32.0)]),
     ("tube", &[("diameter", 20.0), ("wall", 2.0), ("height", 20.0), ("segments", 96.0)]),
+    ("polygon", &[("sides", 6.0), ("side", 10.0), ("height", 10.0)]),
 ];
 
 /// Shapes with settings the editor can change later (their settings travel as a recipe).
-const SHAPE_SETTINGS: &[(&str, &[&str])] = &[("rounded_box", &["x", "y", "z", "radius"]), ("tube", &["diameter", "wall", "height"])];
+const SHAPE_SETTINGS: &[(&str, &[&str])] = &[("rounded_box", &["x", "y", "z", "radius"]), ("tube", &["diameter", "wall", "height"]), ("polygon", &["sides", "side", "height"])];
+
+/// A regular polygon's name by its number of sides.
+pub fn polygon_name(sides: usize) -> String {
+    match sides {
+        3 => "Triangle".into(),
+        4 => "Square".into(),
+        5 => "Pentagon".into(),
+        6 => "Hexagon".into(),
+        7 => "Heptagon".into(),
+        8 => "Octagon".into(),
+        10 => "Decagon".into(),
+        12 => "Dodecagon".into(),
+        n => format!("{n}-sided prism"),
+    }
+}
+
+/// A prism on a regular polygon (every side `side` long), `height` tall, centred, with one side
+/// lying along X at the front (-Y), so it sits square on the plate in the top view.
+fn polygon(sides: f64, side: f64, height: f64) -> Result<forms::Solid, String> {
+    if !(sides.fract() == 0.0 && (3.0..=1000.0).contains(&sides)) {
+        return Err("a regular polygon needs a whole number of sides, 3 to 1000".into());
+    }
+    if !(side > 0.0 && height > 0.0) {
+        return Err("the side length and height must be more than 0".into());
+    }
+    let n = sides as usize;
+    let r = side / (2.0 * (std::f64::consts::PI / sides).sin());
+    let mut m = forms::shapes::cylinder(r, height, n, None, &polygon_name(n));
+    // the first corner is on +X: turn so the side between the first two corners faces -Y
+    let t = -std::f64::consts::FRAC_PI_2 - std::f64::consts::PI / sides;
+    let (c, s) = (t.cos(), t.sin());
+    for p in &mut m.v {
+        *p = [c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]];
+    }
+    Ok(m)
+}
 
 fn shape(e: &mut Engine, a: &mut Args) -> Res {
     let kind = a.s("kind")?;
@@ -297,6 +334,7 @@ fn shape(e: &mut Engine, a: &mut Args) -> Res {
         "sphere" => forms::shapes::sphere(vals[0], seg(vals[1])),
         "torus" => forms::shapes::torus(vals[0], vals[1], seg(vals[2]), seg(vals[3])),
         "rounded_box" => forms::shapes::rounded_box(vals[0], vals[1], vals[2], vals[3], seg(vals[4]))?,
+        "polygon" => polygon(vals[0], vals[1], vals[2])?,
         _ => forms::shapes::tube(vals[0], vals[1], vals[2], seg(vals[3]))?,
     };
     let m = mesh_of(m);
