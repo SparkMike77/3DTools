@@ -361,3 +361,29 @@ fn real_size_domes_print_hubs_and_give_a_cut_list() {
     assert!(e.contains("conduit"), "{e}");
     assert_eq!(cut(json!({})).unwrap()["stock"], json!("printed"));
 }
+
+#[test]
+fn dome_summary_says_what_it_is_and_warns() {
+    let sum = |p: serde_json::Value| makers::dome_summary(p.as_object().unwrap()).unwrap();
+    let s = sum(json!({}));
+    eprintln!("{s}");
+    assert_eq!(s["struts"].as_array().unwrap().iter().map(|x| x["count"].as_u64().unwrap()).sum::<u64>(), 65);
+    assert_eq!(s["hubs"].as_array().unwrap().iter().map(|x| x["count"].as_u64().unwrap()).sum::<u64>(), 26);
+    assert!(s["warnings"].as_array().unwrap().is_empty(), "{s}");
+    let s = sum(json!({"strut": 1.0}));
+    assert!(s["warnings"][0].as_str().unwrap().contains("thinner"), "{s}");
+    let s = sum(json!({"strut": 1.5, "diameter": 300, "made_as": "types"}));
+    assert!(s["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("bend")), "{s}");
+    // a base that had to be levelled is said
+    let mut found = false;
+    for freq in 2..=6 {
+        for frac in ["3/8", "1/2", "5/8"] {
+            let d = dome::lines(150.0, freq, dome::fraction_of(frac)).unwrap();
+            let s = sum(json!({"frequency": freq, "fraction": frac}));
+            let warned = s["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("level base"));
+            assert_eq!(warned, d.levelled > 0.01, "{freq}V {frac}: levelled {} but warned {warned}", d.levelled);
+            found |= warned;
+        }
+    }
+    assert!(found, "no dome needed levelling");
+}

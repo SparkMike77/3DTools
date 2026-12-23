@@ -4,6 +4,8 @@
 // The new state shows at once on the face; clicks made while a remake runs are gathered into the
 // next one. The choice is kept in the dome's hidden settings `flip` (the faces that differ from
 // the Faces setting) and `flip_for` (the frequency and fraction those face numbers belong to).
+// Under the faces block a line says what the dome is (strut letters, hubs, size) and what to
+// watch out for; after each make the parts are checked against the plate.
 // With bought struts the form also shows the cut list (worked out by the engine as the settings
 // change, in mm or inches) and saves it as a text file.
 
@@ -56,8 +58,12 @@ export function domeSection() {
   const row = document.createElement('div');
   row.className = 'row';
   row.append(choose);
-  box.append(row, quick, note, cutSection());
-  els = { box, choose, note, ...cutEls };
+  const summary = document.createElement('div');
+  summary.className = 'dome-summary muted small';
+  const warn = document.createElement('div');
+  warn.className = 'dome-warn';
+  box.append(row, quick, note, summary, warn, cutSection());
+  els = { box, choose, note, summary, warn, ...cutEls };
   domeFormChanged();
   return box;
 }
@@ -184,6 +190,72 @@ function showCut() {
   }
 }
 
+// --- the summary and warnings ----------------------------------------------------------------
+
+const sum = { timer: 0, seq: 0, info: null, plate: [] };
+
+function scheduleSummary() {
+  if (!els?.summary) return;
+  if (sum.info) els.summary.classList.add('stale');
+  clearTimeout(sum.timer);
+  sum.timer = setTimeout(async () => {
+    const seq = ++sum.seq;
+    let params;
+    try { params = ctx.values(); } catch { return; }
+    try {
+      const info = await ctx.engine.run('Dome summary', 'dome_summary', { params }, { background: true });
+      if (seq !== sum.seq) return;
+      sum.info = info;
+    } catch (err) {
+      if (seq !== sum.seq) return;
+      sum.info = { error: err.message || String(err) };
+    }
+    showSummary();
+  }, 250);
+}
+
+function showSummary() {
+  if (!els?.summary) return;
+  const info = sum.info;
+  els.summary.classList.remove('stale');
+  if (!info || info.error) { els.summary.textContent = info?.error ? `Can't make this dome: ${info.error}` : ''; showWarnings(); return; }
+  const mm = (x) => `${x >= 100 ? Math.round(x) : x.toFixed(1)} mm`;
+  const struts = info.struts.map((s) => `${s.tag} x ${s.count} at ${mm(s.length)}`).join(', ');
+  const hubs = info.hubs.map((h) => `${h.count} with ${h.struts}`).join(', ');
+  els.summary.textContent = `${info.frequency}V ${info.fraction === 'full' ? 'full sphere' : info.fraction}: ${info.struts.reduce((n, s) => n + s.count, 0)} struts (${struts}; lengths between hub centres), `
+    + `${info.hubs.reduce((n, h) => n + h.count, 0)} hubs (${hubs} struts), ${info.faces} faces (${info.solid} solid). ${mm(info.across)} across, ${mm(info.high)} high.`;
+  showWarnings();
+}
+
+function showWarnings() {
+  if (!els?.warn) return;
+  const list = [...(sum.info?.warnings || []), ...sum.plate];
+  els.warn.replaceChildren(...list.map((w) => { const p = document.createElement('p'); p.className = 'small warn'; p.textContent = `⚠ ${w}`; return p; }));
+}
+
+/** The parts the dome was just made as (`made`, on the plate as `plate` {width, depth}): say
+ *  which are too big to print, in the form and in a message. */
+export function domeMade(made, plate) {
+  if (!els?.warn || !made?.length) return;
+  const fits = (sx, sy) => (sx <= plate.width + 1e-6 && sy <= plate.depth + 1e-6) || (sx <= plate.depth + 1e-6 && sy <= plate.width + 1e-6);
+  const big = made.filter((p) => { const b = p.worldBox(); return !fits(b.max.x - b.min.x, b.max.y - b.min.y); });
+  const params = made[0].recipe?.params || {};
+  sum.plate = [];
+  if (big.length) {
+    const preview = (params.made_as ?? 'one') === 'one' && (params.struts ?? 'printed') !== 'printed';
+    const b = big[0].worldBox();
+    const size = `${Math.round(b.max.x - b.min.x)} x ${Math.round(b.max.y - b.min.y)} mm`;
+    sum.plate.push(preview
+      ? `This is a full-size preview (${size}), far bigger than the ${plate.width} x ${plate.depth} mm plate: to print, make it as One of each or Every part (the hubs).`
+      : big.length === 1
+        ? `${big[0].name} is ${size}, bigger than the ${plate.width} x ${plate.depth} mm plate: make the dome smaller, make it in parts, or use a bigger plate.`
+        : `${big.length} parts (${big.slice(0, 3).map((p) => p.name).join(', ')}${big.length > 3 ? '…' : ''}) are bigger than the ${plate.width} x ${plate.depth} mm plate, the largest ${size}.`);
+  }
+  showWarnings();
+  const all = [...(sum.info?.warnings || []), ...sum.plate];
+  if (all.length) ctx.toast(`Geodesic dome: ${all[0]}${all.length > 1 ? ` (and ${all.length - 1} more in the form)` : ''}`, { error: true });
+}
+
 /** Work the cut list out again for the form as it is now (shortly after the last change; the
  *  newest asking wins). */
 function scheduleCut() {
@@ -248,6 +320,7 @@ function describe(key) {
 export function domeFormChanged() {
   if (!els || !els.box.isConnected) return;
   scheduleCut();
+  scheduleSummary();
   const flip = String(ctx.control('flip').get() || '').split(',').filter((x) => x.trim() !== '');
   const forKey = ctx.control('flip_for').get();
   const key = formKey();

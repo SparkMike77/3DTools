@@ -224,6 +224,45 @@ const TOPICS = [
       </ul>`,
   },
   {
+    title: 'Make a geodesic dome',
+    body: `
+      <p><b>Makers › Geodesic dome</b> makes a dome of triangles: an icosahedron with each face cut into smaller
+      triangles and pushed out onto a sphere, cut off at a level base. Use it for models, lampshades and planters, or
+      to plan a real greenhouse or shelter and print its hubs.</p>
+      <ul>
+        <li><b>Diameter</b> is the sphere's, measured to the middle of the struts. <b>Frequency</b> (2V, 3V…) is how
+          many triangles to each edge of the icosahedron: higher is rounder, with more and shorter struts. <b>Fraction</b>
+          is how much of the sphere is kept. The base is always level; at a few frequency and fraction pairs the lowest
+          points have to be moved up a little for that, and the form says by how much.</li>
+        <li><b>Faces</b> sets every triangle open (a frame of struts and hubs) or solid (a panel in it). <b>Choose
+          faces</b> switches single triangles: click one in the view, or Shift+click for its whole row. All solid, All
+          open and Invert do every face. Choose on the dome made in one piece; the choice carries over to the parts.</li>
+        <li>Under the faces, a line says what the dome is made of: each strut letter (A is the shortest) with how many
+          and how long between hub centres, the hubs by how many struts meet at them, and the dome's size. Anything to
+          watch out for is shown below it in yellow, and again in a message after each make: struts or panels too thin
+          to print well, long thin struts that will bend, a levelled base, and parts bigger than the plate.</li>
+        <li><b>Made as</b>: <b>One piece</b> is the whole dome as one object. <b>One of each</b> makes each different
+          strut, hub and panel once, named with how many to print ("Strut A x 30"). <b>Every part</b> makes them all.
+          Parts are laid out flat on the plate and lettered where there's room.</li>
+        <li><b>Strut joints</b> (parts only): <b>Glue</b> hubs have a short stub along each strut to glue it to.
+          <b>Sockets</b> take the struts pushed in, with optional <b>Lock pins</b> through hub and strut.
+          <b>Bolted plates</b> are flat hubs with bolt holes; each strut ends in a flat end bent to lie on the plate,
+          and prints on its side. <b>Snap-in</b> sockets have a ridge that clicks into a groove near each strut end.
+          <b>Clearance</b> is the gap left in every joint so the parts go together.</li>
+        <li><b>Panel joints</b>: <b>Glue</b>, <b>Screw tabs</b> (a tab over the strut, screwed into a pilot hole) or
+          <b>Snap pegs</b> (split pegs that click through holes in the strut). Tabs and pegs need the panels Outside or
+          Inside the struts. The two panels on a strut take turns, each tab fitting a notch in the next panel.</li>
+        <li><b>Struts</b>: Printed, or bought stock for a real dome: <b>Dowel or tube</b> and <b>Timber</b> go into
+          sockets or onto glue stubs; <b>Conduit</b> has its ends flattened, drilled and bent, and bolts to plate hubs.
+          With bought struts only the hubs (and the panels, if you tick Print the panels) are made, One piece becomes a
+          full-size preview, and the <b>Cut list</b> shows each strut letter's count, length to cut and what to do to
+          its ends, the hubs to print and the panels to cut from sheet, in mm or inches. <b>Save cut list…</b> writes
+          it to a text file.</li>
+        <li>Strut width is the stock's diameter (or side, for timber). Check a test hub against your real stock before
+          printing them all: bought dowel and tube vary.</li>
+      </ul>`,
+  },
+  {
     title: 'Sources',
     body: `
       <p><b>3DTools would like to thank the following sources for licensing their work so that we can incorporate it:</b></p>

@@ -405,6 +405,9 @@ html.working, html.working * { cursor: wait !important; }
 
 .hinge-swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: -0.05em; }
 .dome-faces { border-top: 1px solid var(--border, #333); margin-top: 8px; padding-top: 4px; }
+.dome-summary { margin-top: 6px; line-height: 1.35; }
+.dome-summary.stale { opacity: 0.55; }
+.dome-warn p.warn { color: #f0b429; margin: 4px 0 0; line-height: 1.35; }
 .dome-cut { border-top: 1px solid var(--border, #333); margin-top: 8px; padding-top: 4px; }
 .dome-cut .row { align-items: center; gap: 4px; }
 .dome-cut .row strong { margin-right: auto; }

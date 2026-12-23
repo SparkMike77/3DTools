@@ -1307,6 +1307,49 @@ fn panel_groups(d: &Dome, b: &Build, of: &[usize]) -> Vec<(Vec<usize>, usize, us
     panel_types
 }
 
+/// What the dome is, for the line under the form: strut letters with counts and lengths
+/// (between hub centres), hubs by how many struts meet, faces, height and width (mm), and what
+/// to warn about (struts or panels too thin to print, a base that had to be levelled).
+pub fn summary(v: &Values) -> Result<serde_json::Value, String> {
+    let (d, b) = setup(v)?;
+    let (types, _) = d.strut_types();
+    let (across, high) = d.footprint();
+    let solid = b.solid.iter().filter(|&&s| s).count();
+    let mut warnings: Vec<String> = vec![];
+    if b.stock == Stock::Printed && b.strut < 1.2 {
+        warnings.push(format!("Struts {:.1} mm wide are thinner than most printers make well: 1.2 mm or more is safer.", b.strut));
+    }
+    if solid > 0 && b.panel < 0.8 && (b.stock == Stock::Printed || b.print_panels) {
+        warnings.push(format!("Panels {:.1} mm thick may print with gaps in them: 0.8 mm or more is safer.", b.panel));
+    }
+    if b.stock == Stock::Printed && v.s("made_as") != "one" {
+        if let Some(t) = types.last() {
+            if t.0 / b.strut > 60.0 {
+                warnings.push(format!("Strut {} is {:.0} mm long and only {:.1} mm wide: printed struts that thin bend easily (a wider strut, or bought dowel, is stiffer).", letter(types.len() - 1), t.0, b.strut));
+            }
+        }
+    }
+    if d.levelled > 0.01 {
+        let frac = v.s("fraction");
+        warnings.push(format!("At {}V {} the triangles don't end on a level ring: the lowest points were moved up to {:.1} mm to give a level base, so the bottom row's struts differ a little from the rest (they have their own letters).", v.i("frequency"), frac, d.levelled));
+    }
+    let mut hubs: Vec<(usize, usize)> = d.hub_counts();
+    hubs.sort();
+    Ok(json!({
+        "frequency": v.i("frequency"),
+        "fraction": v.s("fraction"),
+        "struts": types.iter().enumerate().map(|(k, (l, n))| json!({"tag": letter(k), "count": n, "length": l})).collect::<Vec<_>>(),
+        "hubs": hubs.iter().map(|(s, n)| json!({"struts": s, "count": n})).collect::<Vec<_>>(),
+        "faces": d.faces.len(),
+        "solid": solid,
+        "across": across + b.strut,
+        "high": high + b.strut / 2.0 + base_lift(&b),
+        "levelled": d.levelled,
+        "bought": b.stock != Stock::Printed,
+        "warnings": warnings,
+    }))
+}
+
 /// The cut list for a dome with bought struts (mm and degrees; the editor shows them in its
 /// units): each strut letter's count, length to cut, what to do to its ends and where to drill;
 /// the hubs to print; and, unless printed, each panel's sides to cut from sheet.

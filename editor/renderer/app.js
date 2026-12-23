@@ -9,7 +9,7 @@ import { setupInspect, inspectActions, refreshInspect, inspectEscape, stopFittin
 import { setupAgent } from './agent.js';
 import * as figureFile from './figurefile.js';
 import { openPoseEditor, closePoseEditor, poseEditorProbe } from './poseeditor.js';
-import { setupDome, domeSection, domeFormChanged, stopDomeFaces, domeEscape, domeProbe } from './dome.js';
+import { setupDome, domeSection, domeFormChanged, stopDomeFaces, domeEscape, domeProbe, domeMade } from './dome.js';
 import { setupHinge, hingeEscape, hingeSelectionChanged, hingePartsChanged, hingePicking, hingeRefresh, hingeData, setHinges, hingeCarry } from './hinge.js';
 
 const host = window.host;
@@ -1991,6 +1991,7 @@ async function applyMaker() {
   if (!old) $('#gen-apply').textContent = 'Update';
   gen.editing = made[Math.min(old?.recipe.part ?? 0, made.length - 1)];
   domeFormChanged();
+  if (m.id === 'geodesic_dome') domeMade(made, vp.plateSize);
 }
 
 /** Make maker `m`'s parts with `params` (onto the plate), or with `old` (a part it made) remake
