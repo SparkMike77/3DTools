@@ -23,4 +23,5 @@ check = { path = "../check" }
 figures = { path = "../figures" }
 meshio = { path = "../meshio" }
 simplify = { path = "../simplify" }
+manifold = { path = "../manifold" }
 

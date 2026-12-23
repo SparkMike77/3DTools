@@ -2032,6 +2032,10 @@ async function runMaker(m, params, old = null, newShapes = null) {
         for (const p of made) p.setMatrix(translation(0, 0, dz).multiply(p.mesh.matrix.clone()));
       }
       doCmd(replaceCmd(`Edit ${m.name}`, batch.length ? batch : [old], made));
+      if (made.length === 1) {   // the title names what is being edited: keep it current
+        const title = $('#gen-title').textContent.split(':')[0];
+        $('#gen-title').textContent = made[0].name !== title ? `${title}: ${made[0].name}` : title;
+      }
     } else {
       placeOnPlate(made);
       doCmd(replaceCmd(`Add ${m.name}`, [], made));

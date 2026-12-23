@@ -2427,6 +2427,7 @@ dependencies = [
  "fonts",
  "forms",
  "inspect",
+ "manifold",
  "meshio",
  "pictures",
  "regex",

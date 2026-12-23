@@ -15,6 +15,7 @@ pub mod geom;
 
 mod bracket;
 pub mod cookie;
+pub mod dome;
 mod enclosure;
 mod gopro;
 mod gridfinity;
@@ -234,6 +235,7 @@ pub fn makers() -> Vec<Maker> {
     out.extend(bracket::makers());
     out.extend(medallion::makers());
     out.extend(vase::makers());
+    out.extend(dome::makers());
     out.extend(pulley::makers());
     out.extend(terrain::makers());
     out.extend(gopro::makers());
