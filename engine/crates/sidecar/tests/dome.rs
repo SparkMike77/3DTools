@@ -101,3 +101,42 @@ fn one_piece_domes_are_clean_solids_on_the_plate() {
         eprintln!("{params}: {} triangles in {:.2}s", m.f.len(), t.elapsed().as_secs_f64());
     }
 }
+
+#[test]
+fn chosen_faces_switch_and_line_up_with_the_dome() {
+    let mut c = Client::new();
+    let info = c.ok("dome_faces", json!({"params": {"frequency": 2}}));
+    assert_eq!(info["key"], json!("2:1/2"));
+    assert_eq!(info["count"], json!(40));
+    assert!(info["solid"].as_array().unwrap().iter().all(|s| s == &json!(false)));
+    let rows: Vec<u64> = info["rows"].as_array().unwrap().iter().map(|r| r.as_u64().unwrap()).collect();
+    let mut distinct = rows.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert!(distinct.len() >= 2 && distinct.len() <= 4, "{distinct:?}");
+    // the bottom row is a whole band: 10 up and 10 down triangles
+    assert_eq!(rows.iter().filter(|&&r| r == 0).count(), 20, "{rows:?}");
+
+    // two faces switched: solid there, and only for the frequency and fraction they were chosen for
+    let flip = json!({"frequency": 2, "flip": "0, 7", "flip_for": "2:1/2"});
+    let info = c.ok("dome_faces", json!({"params": flip}));
+    let solid: Vec<usize> = info["solid"].as_array().unwrap().iter().enumerate().filter(|(_, s)| s == &&json!(true)).map(|(i, _)| i).collect();
+    assert_eq!(solid, vec![0, 7]);
+    let other = c.ok("dome_faces", json!({"params": {"frequency": 3, "flip": "0, 7", "flip_for": "2:1/2"}}));
+    assert!(other["solid"].as_array().unwrap().iter().all(|s| s == &json!(false)));
+
+    // the face corners sit on the made dome's struts
+    let r = c.ok("make", json!({"maker": "geodesic_dome", "params": flip}));
+    let m = mesh_of(&r[0]);
+    assert!(diagnose(&m).valid());
+    let (lo, hi) = bbox(&m);
+    let corners: Vec<f64> = info["corners"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+    let cz: Vec<f64> = corners.chunks(3).map(|p| p[2]).collect();
+    let (czlo, czhi) = (cz.iter().cloned().fold(f64::MAX, f64::min), cz.iter().cloned().fold(f64::MIN, f64::max));
+    // lines run through the struts' middles: within half a strut (plus the hub) of the solid's top and bottom
+    assert!(czlo - lo[2] > 0.5 && czlo - lo[2] < 2.5, "{czlo} vs {}", lo[2]);
+    assert!(hi[2] - czhi > 0.5 && hi[2] - czhi < 3.0, "{czhi} vs {}", hi[2]);
+    // and the solid faces made it heavier than the open frame
+    let open = c.ok("make", json!({"maker": "geodesic_dome", "params": {"frequency": 2}}));
+    assert!(volume(&m) > volume(&mesh_of(&open[0])) + 100.0);
+}

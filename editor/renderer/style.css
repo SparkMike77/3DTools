@@ -404,3 +404,4 @@ html.working, html.working * { cursor: wait !important; }
 #panel .panel-group[hidden] { display: none; }
 
 .hinge-swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: -0.05em; }
+.dome-faces { border-top: 1px solid var(--border, #333); margin-top: 8px; padding-top: 4px; }

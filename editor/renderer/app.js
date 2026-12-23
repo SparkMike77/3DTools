@@ -9,6 +9,7 @@ import { setupInspect, inspectActions, refreshInspect, inspectEscape, stopFittin
 import { setupAgent } from './agent.js';
 import * as figureFile from './figurefile.js';
 import { openPoseEditor, closePoseEditor, poseEditorProbe } from './poseeditor.js';
+import { setupDome, domeSection, domeFormChanged, stopDomeFaces, domeEscape, domeProbe } from './dome.js';
 import { setupHinge, hingeEscape, hingeSelectionChanged, hingePartsChanged, hingePicking, hingeRefresh, hingeData, setHinges, hingeCarry } from './hinge.js';
 
 const host = window.host;
@@ -1140,7 +1141,7 @@ function showGenerator(kind, { path = null, editing = null, makerId = null } = {
   if (kind === 'text') { $('#t-text').focus(); $('#t-text').select(); }
 }
 
-function hideGenerator() { closePoseEditor(); stopFacePick(); $('#gen-dialog').hidden = true; gen.editing = null; }
+function hideGenerator() { closePoseEditor(); stopFacePick(); stopDomeFaces(); $('#gen-dialog').hidden = true; gen.editing = null; }
 
 function setAlign(align) {
   for (const b of $$('#t-align button')) b.classList.toggle('on', b.dataset.align === align);
@@ -1848,7 +1849,7 @@ function buildMakerForm(m, values) {
   reset.textContent = 'Reset';
   reset.title = 'Put every setting back to its default';
   reset.addEventListener('click', () => {
-    for (const c of makers.controls.values()) c.set(c.param.default);
+    for (const c of makers.controls.values()) c.set(c.param.default ?? (c.param.kind === 'text' ? '' : undefined));
     refreshMakerVisibility();
     makerChanged();
   });
@@ -1860,7 +1861,7 @@ function buildMakerForm(m, values) {
   // Settings in a section go in a collapsible block, closed to start with.
   const sections = new Map();
   for (const p of m.params) {
-    const c = makerField(p, values[p.key] ?? p.default);
+    const c = makerField(p, values[p.key] ?? p.default ?? (p.kind === 'text' ? '' : undefined));   // (an empty text default is left out of the list)
     makers.controls.set(p.key, { ...c, param: p });
     if (p.section) {
       if (!sections.has(p.section)) {
@@ -1877,6 +1878,7 @@ function buildMakerForm(m, values) {
       box.append(c.row);
     }
     if (m.id === 'figure' && p.key === 'pose') c.row.after(poseButton(m));
+    if (p.widget === 'hidden') c.row.hidden = true;   // set by another tool (the dome's chosen faces)
     c.input?.addEventListener('change', () => { refreshMakerVisibility(); makerChanged(); });
     c.input?.addEventListener('input', refreshMakerVisibility);
     c.input?.addEventListener('keydown', (e) => {
@@ -1885,6 +1887,7 @@ function buildMakerForm(m, values) {
       e.stopPropagation();
     });
   }
+  if (m.id === 'geodesic_dome') box.append(domeSection());
   // Fonts: the families the system has, and each one's styles.
   const fam = [...makers.controls.values()].find((c) => c.param.kind === 'font');
   const sty = [...makers.controls.values()].find((c) => c.param.kind === 'style');
@@ -1958,6 +1961,7 @@ function refreshMakerVisibility() {
       return want.some((w) => w === v || String(w) === String(v));
     });
   }
+  domeFormChanged();
 }
 
 function makerValues(m) {
@@ -1978,6 +1982,7 @@ async function applyMaker() {
   try { params = makerValues(m); } catch (err) { fail(err); return; }
   try {
     const { image, ...keep } = params;
+    for (const p of m.params) if (p.widget === 'hidden') delete keep[p.key];   // belongs to this object only
     localStorage.setItem(`maker:${m.id}`, JSON.stringify(keep));
   } catch { /* not remembered */ }
   const old = gen.editing && sceneParts.includes(gen.editing) ? gen.editing : null;
@@ -1985,6 +1990,7 @@ async function applyMaker() {
   if (!made) return;
   if (!old) $('#gen-apply').textContent = 'Update';
   gen.editing = made[Math.min(old?.recipe.part ?? 0, made.length - 1)];
+  domeFormChanged();
 }
 
 /** Make maker `m`'s parts with `params` (onto the plate), or with `old` (a part it made) remake
@@ -4063,6 +4069,7 @@ document.addEventListener('keydown', (e) => {
     else if (inspectEscape()) { /* fitting or tracing ended */ }
     else if (measure.on) stopMeasure();
     else if (vp.surfacePick) cancelPlace();
+    else if (domeEscape()) { /* choosing a dome's faces ended */ }
     else if (hingeEscape()) { /* edge picking or the picked hinge line ended */ }
     else if (cut.active) endCut();
     else if (!$('#gen-dialog').hidden) hideGenerator();
@@ -4126,6 +4133,16 @@ setupHinge({
   showHint: showPickHint, hideHint: () => { $('#pick-hint').hidden = true; },
 });
 
+setupDome({
+  vp, engine, $, toast,
+  showHint: showPickHint, hideHint: () => { $('#pick-hint').hidden = true; },
+  editing: () => (gen.kind === 'maker' && gen.editing && sceneParts.includes(gen.editing) ? gen.editing : null),
+  setEditing: (p) => { gen.editing = p; },
+  current: (p) => (sceneParts.includes(p) ? p : sceneParts.find((q) => q.recipe?.batch && q.recipe.batch === p.recipe?.batch) || null),
+  control: (key) => makers.controls.get(key),
+  apply: () => applyMaker(),
+});
+
 loadPlate();
 vp.setView('home');
 refresh();
@@ -4153,7 +4170,7 @@ async function showVersion() {
 }
 
 // Debug / automation hook (DevTools console): window.editor.openFiles([...]), etc.
-window.editor = { poseEditorProbe, inspect: inspectState, sweepEngine, keepRecovery, offerRecovery, get known() { return known; }, setCollapsed, showHeadDialog, hideHeadDialog, get keepOnPlate() { return keepOnPlate; }, setMode, resetRotation, applyTbar, refreshTbar, showSubtractPreview, setSubtractTarget, head, headRebuild, headMiddle, headMirror, headProfiles, headReshape, fitHead, makers, showMaker, applyMaker, loadMakers, applyTexture, tex, setTexturePattern, startTexturePick, clearTextureAreas, applyScale, startDrawing, drawPoint, finishDrawing, drawing, groupSelection, ungroupSelection, setFlag, showAll, offset2d, editRecipe, hull, project, openFiles, saveProject, openProject, newProject, projectData, alignSelection, spreadSelection, startLayFlat, toggleMeasure, measurePoint, makePattern, pattern, duplicate, addShape, addSketch, makeSolid, revolve, combine, startCut, setCutAxis, setCutOffset, flipCut, applyCut, cut, showGenerator, applyGenerator, placeOn, applyPlacement, importPicture, repair, simplify, separate, setSelection, get parts() { return sceneParts; }, get selection() { return selection; }, vp, history };
+window.editor = { poseEditorProbe, domeProbe, inspect: inspectState, sweepEngine, keepRecovery, offerRecovery, get known() { return known; }, setCollapsed, showHeadDialog, hideHeadDialog, get keepOnPlate() { return keepOnPlate; }, setMode, resetRotation, applyTbar, refreshTbar, showSubtractPreview, setSubtractTarget, head, headRebuild, headMiddle, headMirror, headProfiles, headReshape, fitHead, makers, showMaker, applyMaker, loadMakers, applyTexture, tex, setTexturePattern, startTexturePick, clearTextureAreas, applyScale, startDrawing, drawPoint, finishDrawing, drawing, groupSelection, ungroupSelection, setFlag, showAll, offset2d, editRecipe, hull, project, openFiles, saveProject, openProject, newProject, projectData, alignSelection, spreadSelection, startLayFlat, toggleMeasure, measurePoint, makePattern, pattern, duplicate, addShape, addSketch, makeSolid, revolve, combine, startCut, setCutAxis, setCutOffset, flipCut, applyCut, cut, showGenerator, applyGenerator, placeOn, applyPlacement, importPicture, repair, simplify, separate, setSelection, get parts() { return sceneParts; }, get selection() { return selection; }, vp, history };
 
 // An AI agent's tools (agent.js, through 3DTools --mcp): the editor's own commands, so what it
 // does shows here and can be undone.

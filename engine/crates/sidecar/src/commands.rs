@@ -38,6 +38,7 @@ pub fn run(e: &mut Engine, cmd: &str, mut a: Args, progress: &Step) -> Res {
         "gear" => gear(e, &mut a),
         "thread" => thread(e, &mut a),
         "makers" => Ok(makers::schema()),
+        "dome_faces" => { let v = params(&mut a)?; makers::dome_faces(&v) }
         "make" => make(e, &mut a),
         "figure_rig" => figure_rig(&mut a),
         "figure_preview" => figure_preview(&mut a),

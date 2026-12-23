@@ -97,6 +97,12 @@ impl Param {
         self.widget = "dropdown";
         self
     }
+    /// Kept with the part but never shown in the form, and not remembered for the next one
+    /// (what another tool sets, like the dome's chosen faces).
+    pub fn hidden(mut self) -> Self {
+        self.widget = "hidden";
+        self
+    }
     /// In the form's collapsible section `name`.
     pub fn section(mut self, name: &'static str) -> Self {
         self.section = name;
@@ -365,6 +371,12 @@ pub fn build(id: &str, values: &Map<String, Value>, inputs: &Inputs) -> Result<(
         }
     }
     Ok((meshes, kw))
+}
+
+/// The geodesic dome's faces for choosing them (see dome::faces_info), from its settings.
+pub fn dome_faces(values: &Map<String, Value>) -> Result<Value, String> {
+    let kw = coerce("geodesic_dome", values)?;
+    dome::faces_info(&Values(kw))
 }
 
 #[cfg(test)]

@@ -407,7 +407,7 @@ pub fn one_piece(d: &Dome, b: &Build, name: &str) -> Result<Solid, String> {
     }
     let all = union_all(parts)?;
     // flat base: cut where the base struts have a real flat to stand on
-    let cut = -0.35 * b.strut.max(b.hub.min(b.strut * 1.2));
+    let cut = -base_lift(b);
     let all = all.trim_by_plane(Vec3::new(0.0, 0.0, 1.0), cut).translate(Vec3::new(0.0, 0.0, -cut));
     match all.status() {
         Error::NoError => Ok(export(&all, name)),
@@ -425,7 +425,14 @@ pub fn fraction_of(s: &str) -> f64 {
     }
 }
 
-fn make(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
+/// What the face choices were made for: they only apply to the same frequency and fraction
+/// (other settings keep the faces' numbers).
+pub fn faces_key(v: &Values) -> String {
+    format!("{}:{}", v.i("frequency").clamp(1, 12), v.s("fraction"))
+}
+
+/// The dome's lines and how it is built, from the maker's settings.
+pub fn setup(v: &Values) -> Result<(Dome, Build), String> {
     let freq = v.i("frequency").clamp(1, 12) as usize;
     let d = lines(v.f("diameter"), freq, fraction_of(v.s("fraction")))?;
     let strut = v.f("strut");
@@ -433,14 +440,48 @@ fn make(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
         return Err("the strut width must be more than 0".into());
     }
     let hub = if v.f("hub") > 0.0 { v.f("hub") } else { strut * 1.6 };
-    let solid = vec![v.s("faces") == "solid"; d.faces.len()];
+    let mut solid = vec![v.s("faces") == "solid"; d.faces.len()];
+    if v.s("flip_for") == faces_key(v) {
+        for i in v.s("flip").split(',').filter_map(|x| x.trim().parse::<usize>().ok()) {
+            if let Some(s) = solid.get_mut(i) {
+                *s = !*s;
+            }
+        }
+    }
     let b = Build { strut, sides: if v.s("strut_shape") == "square" { 4 } else { 12 }, hub, panel: v.f("panel"), panel_at: v.s("panel_at").to_string(), solid };
-    let name = format!("Geodesic dome {freq}V");
+    Ok((d, b))
+}
+
+/// How far the one-piece dome is raised after its base is cut flat (the lines' z = 0 is this
+/// high above the plate).
+pub fn base_lift(b: &Build) -> f64 {
+    0.35 * b.strut.max(b.hub.min(b.strut * 1.2))
+}
+
+/// Each face's row: faces whose lowest corner is on the same ring of points (a band of up and
+/// down triangles round the dome), counted from the bottom.
+pub fn face_rows(d: &Dome) -> Vec<usize> {
+    let (types, _) = d.strut_types();
+    let tol = 0.2 * types.first().map(|t| t.0).unwrap_or(1.0);
+    let mut zs: Vec<f64> = d.v.iter().map(|p| p[2]).collect();
+    zs.sort_by(f64::total_cmp);
+    let mut rings: Vec<f64> = vec![];
+    for z in zs {
+        if rings.last().is_none_or(|&r| z - r > tol) {
+            rings.push(z);
+        }
+    }
+    let ring_of = |z: f64| rings.iter().rposition(|&r| z >= r - tol / 2.0).unwrap_or(0);
+    d.faces.iter().map(|t| ring_of(t.iter().map(|&i| d.v[i as usize][2]).fold(f64::MAX, f64::min))).collect()
+}
+
+fn make(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
+    let (d, b) = setup(v)?;
+    let name = format!("Geodesic dome {}V", v.i("frequency").clamp(1, 12));
     Ok(vec![one_piece(&d, &b, &name)?])
 }
 
 pub fn makers() -> Vec<Maker> {
-    let solid_only = json!({"faces": ["solid"]});
     vec![Maker::new("geodesic_dome", "Geodesic dome", "Domes",
         "A geodesic dome: a sphere made of triangles (an icosahedron, each face cut into frequency x frequency triangles), cut off at a level base. Built as an open frame of struts and hubs, or with solid panels in the faces.",
         vec![
@@ -452,9 +493,28 @@ pub fn makers() -> Vec<Maker> {
             Param::choice("strut_shape", "Strut shape", "round", &[("round", "Round"), ("square", "Square")]),
             Param::num("strut", "Strut width", 3.0, 0.4, 200.0, 0.1).unit("mm"),
             Param::num("hub", "Hub diameter", 0.0, 0.0, 400.0, 0.1).unit("mm").help("0: 1.6 x the strut width"),
-            Param::num("panel", "Panel thickness", 1.2, 0.4, 100.0, 0.1).unit("mm").show(solid_only.clone()),
+            Param::num("panel", "Panel thickness", 1.2, 0.4, 100.0, 0.1).unit("mm").help("For the solid faces"),
             Param::choice("panel_at", "Panel position", "middle", &[("outer", "Outside"), ("middle", "Middle"), ("inner", "Inside")])
-                .help("Where the panel sits across the struts' width").show(solid_only),
+                .help("Where the panel sits across the struts' width"),
+            Param::new("flip", "Faces switched", "text", json!("")).hidden()
+                .help("The faces (by number) switched from the Faces setting with Choose faces"),
+            Param::new("flip_for", "Faces switched for", "text", json!("")).hidden(),
         ],
         false, &[], make)]
+}
+
+/// The faces for choosing them in the editor, in the same place as the made dome: each face's
+/// corners (9 numbers a face), whether it is solid, its row, and what the choice is for.
+pub fn faces_info(v: &Values) -> Result<serde_json::Value, String> {
+    let (d, b) = setup(v)?;
+    let lift = base_lift(&b);
+    let corners: Vec<f64> = d.faces.iter().flat_map(|t| t.iter().flat_map(|&i| { let p = d.v[i as usize]; [p[0], p[1], p[2] + lift] })).collect();
+    Ok(json!({
+        "key": faces_key(v),
+        "count": d.faces.len(),
+        "corners": corners,
+        "solid": b.solid,
+        "rows": face_rows(&d),
+        "default_solid": v.s("faces") == "solid",
+    }))
 }
