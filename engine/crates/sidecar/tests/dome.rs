@@ -140,3 +140,80 @@ fn chosen_faces_switch_and_line_up_with_the_dome() {
     let open = c.ok("make", json!({"maker": "geodesic_dome", "params": {"frequency": 2}}));
     assert!(volume(&m) > volume(&mesh_of(&open[0])) + 100.0);
 }
+
+/// The parts' names and how many of each (the "x N" in a name; 1 without).
+fn counted(parts: &[sidecar::store::Mesh], kind: &str) -> usize {
+    parts.iter().filter(|m| m.name.starts_with(kind)).map(|m| m.name.rsplit_once(" x ").map(|(_, n)| n.parse::<usize>().unwrap()).unwrap_or(1)).sum()
+}
+
+fn check_flat(parts: &[sidecar::store::Mesh], what: &str) {
+    for m in parts {
+        assert!(diagnose(m).valid(), "{what} {}: {:?}", m.name, diagnose(m));
+        let (lo, _) = bbox(m);
+        assert!(lo[2].abs() < 1e-6, "{what} {}: bottom at {}", m.name, lo[2]);
+        let on = m.v.iter().filter(|p| p[2].abs() < 1e-6).count();
+        assert!(on >= 3, "{what} {}: only {on} points on the plate", m.name);
+    }
+    // laid out apart: no two boxes overlap
+    let boxes: Vec<_> = parts.iter().map(bbox).collect();
+    for i in 0..boxes.len() {
+        for j in i + 1..boxes.len() {
+            let (a, b) = (&boxes[i], &boxes[j]);
+            let apart = (0..2).any(|k| a.1[k] < b.0[k] + 1e-6 || b.1[k] < a.0[k] + 1e-6);
+            assert!(apart, "{what}: {} and {} overlap", parts[i].name, parts[j].name);
+        }
+    }
+}
+
+#[test]
+fn dome_parts_lie_flat_and_add_up_to_the_dome() {
+    let mut c = Client::new();
+    let mk = |c: &mut Client, p: serde_json::Value| -> Vec<sidecar::store::Mesh> {
+        let t = std::time::Instant::now();
+        let r = c.ok("make", json!({"maker": "geodesic_dome", "params": p}));
+        let parts: Vec<_> = r.as_array().unwrap().iter().map(mesh_of).collect();
+        eprintln!("{p}: {} parts in {:.2}s", parts.len(), t.elapsed().as_secs_f64());
+        parts
+    };
+    // 2V half, solid: 65 struts (A x 30, B x 35), 26 hubs, 40 panels, one of each type
+    let p = mk(&mut c, json!({"frequency": 2, "faces": "solid", "made_as": "types"}));
+    check_flat(&p, "2V types");
+    let names: Vec<&str> = p.iter().map(|m| m.name.as_str()).collect();
+    eprintln!("{names:?}");
+    assert!(names.contains(&"Strut A x 30") && names.contains(&"Strut B x 35"), "{names:?}");
+    assert_eq!((counted(&p, "Strut"), counted(&p, "Hub"), counted(&p, "Panel")), (65, 26, 40));
+    // a strut and the two stubs it glues to span the chord between hub centres
+    let a = p.iter().find(|m| m.name.starts_with("Strut A")).unwrap();
+    let (lo, hi) = bbox(a);
+    let stub = 1.6 * 3.0 / 2.0 + 3.0;
+    assert!((hi[0] - lo[0] + 2.0 * stub - 0.54653 * 75.0).abs() < 0.01, "strut A {}", hi[0] - lo[0]);
+    assert!((hi[1] - lo[1] - 3.0).abs() < 1e-6 && (hi[2] - lo[2] - 3.0).abs() < 1e-6);
+
+    // every part, open frame with the base ring: one object each
+    let p = mk(&mut c, json!({"frequency": 2, "made_as": "every", "base_ring": true}));
+    check_flat(&p, "2V every");
+    assert_eq!(p.len(), 65 + 26 + 1);
+    assert_eq!(p.iter().filter(|m| m.name == "Base ring").count(), 1);
+
+    // square struts carry their letter; panels their number; still clean
+    let p = mk(&mut c, json!({"frequency": 3, "fraction": "5/8", "faces": "solid", "strut_shape": "square", "strut": 4, "diameter": 300, "made_as": "types"}));
+    check_flat(&p, "3V square labelled");
+    assert_eq!(counted(&p, "Strut"), dome::lines(300.0, 3, 0.625).unwrap().edges.len());
+    let plain = mk(&mut c, json!({"frequency": 3, "fraction": "5/8", "faces": "solid", "strut_shape": "square", "strut": 4, "diameter": 300, "made_as": "types", "labels": false}));
+    let tris = |v: &[sidecar::store::Mesh]| v.iter().map(|m| m.f.len()).sum::<usize>();
+    assert!(tris(&p) > tris(&plain) + 100, "the letters add detail: {} vs {}", tris(&p), tris(&plain));
+
+    // a full 3V sphere, every part, and 4V refused as too many objects
+    let p = mk(&mut c, json!({"frequency": 3, "fraction": "full", "made_as": "every", "diameter": 300}));
+    assert_eq!(p.len(), 270 + 92);
+    let e = c.err("make", json!({"maker": "geodesic_dome", "params": {"frequency": 4, "fraction": "full", "faces": "solid", "made_as": "every", "diameter": 300}}));
+    assert!(e.contains("too many"), "{e}");
+    // struts too short for the hubs: said plainly
+    let e = c.err("make", json!({"maker": "geodesic_dome", "params": {"frequency": 6, "diameter": 60, "made_as": "types"}}));
+    assert!(e.contains("too short"), "{e}");
+
+    // the base ring in one piece
+    let p = mk(&mut c, json!({"frequency": 3, "base_ring": true}));
+    assert_eq!(p.len(), 1);
+    assert!(diagnose(&p[0]).valid());
+}

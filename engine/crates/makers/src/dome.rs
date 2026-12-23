@@ -379,6 +379,10 @@ pub struct Build {
     pub panel_at: String,
     /// which faces are solid
     pub solid: Vec<bool>,
+    /// a flat ring under the base
+    pub ring: bool,
+    /// embossed letters on the parts that have room
+    pub labels: bool,
 }
 
 /// The dome in one piece: struts, hubs and the solid faces' panels unioned, the base cut flat
@@ -404,6 +408,9 @@ pub fn one_piece(d: &Dome, b: &Build, name: &str) -> Result<Solid, String> {
         if s {
             parts.push(panel(t.map(|i| d.v[i as usize]), b.panel, outer, c));
         }
+    }
+    if b.ring {
+        parts.extend(ring_pieces(d, b, -base_lift(b), b.strut / 2.0));
     }
     let all = union_all(parts)?;
     // flat base: cut where the base struts have a real flat to stand on
@@ -448,7 +455,16 @@ pub fn setup(v: &Values) -> Result<(Dome, Build), String> {
             }
         }
     }
-    let b = Build { strut, sides: if v.s("strut_shape") == "square" { 4 } else { 12 }, hub, panel: v.f("panel"), panel_at: v.s("panel_at").to_string(), solid };
+    let b = Build {
+        strut,
+        sides: if v.s("strut_shape") == "square" { 4 } else { 12 },
+        hub,
+        panel: v.f("panel"),
+        panel_at: v.s("panel_at").to_string(),
+        solid,
+        ring: v.b("base_ring"),
+        labels: v.b("labels"),
+    };
     Ok((d, b))
 }
 
@@ -477,8 +493,14 @@ pub fn face_rows(d: &Dome) -> Vec<usize> {
 
 fn make(v: &Values, _: &Inputs) -> Result<Vec<Solid>, String> {
     let (d, b) = setup(v)?;
-    let name = format!("Geodesic dome {}V", v.i("frequency").clamp(1, 12));
-    Ok(vec![one_piece(&d, &b, &name)?])
+    match v.s("made_as") {
+        "types" => parts(&d, &b, false),
+        "every" => parts(&d, &b, true),
+        _ => {
+            let name = format!("Geodesic dome {}V", v.i("frequency").clamp(1, 12));
+            Ok(vec![one_piece(&d, &b, &name)?])
+        }
+    }
 }
 
 pub fn makers() -> Vec<Maker> {
@@ -489,6 +511,11 @@ pub fn makers() -> Vec<Maker> {
             Param::int("frequency", "Frequency", 2, 1, 8).help("How many triangles to each edge of the icosahedron: higher is rounder, with more and shorter struts (2V: 2 strut lengths, 3V: 3, 4V: 6)"),
             Param::choice("fraction", "Fraction of a sphere", "1/2", &[("3/8", "3/8"), ("1/2", "1/2"), ("5/8", "5/8"), ("full", "Full sphere")])
                 .help("How much of the sphere is kept. The base is always made level: if the triangles do not end on a level ring the lowest points are moved onto one"),
+            Param::choice("made_as", "Made as", "one", &[("one", "One piece"), ("types", "One of each"), ("every", "Every part")])
+                .help("One piece: the whole dome as one object. One of each, Every part: struts, hubs and panels as separate objects laid flat for printing, then glued together (one of each type, its name saying how many to print, or every part)"),
+            Param::flag("base_ring", "Base ring", false).help("A flat ring under the base, joining the bottom hubs (not on a full sphere)"),
+            Param::flag("labels", "Letters on the parts", true).show(json!({"made_as": ["types", "every"]}))
+                .help("Each strut's letter on square struts and each panel's number on its panel, where they have room (round struts and hubs are named in the object list)"),
             Param::choice("faces", "Faces", "open", &[("open", "Open frame"), ("solid", "Solid panels")]).help("Open: struts and hubs only. Solid: a panel fills every triangle"),
             Param::choice("strut_shape", "Strut shape", "round", &[("round", "Round"), ("square", "Square")]),
             Param::num("strut", "Strut width", 3.0, 0.4, 200.0, 0.1).unit("mm"),
@@ -517,4 +544,285 @@ pub fn faces_info(v: &Values) -> Result<serde_json::Value, String> {
         "rows": face_rows(&d),
         "default_solid": v.s("faces") == "solid",
     }))
+}
+
+// --- parts for assembly ------------------------------------------------------------------------
+
+/// The flat ring's pieces under the base (between heights `z0` and `z1` on the lines' z): a bar
+/// along each base edge and a disc at each base point, all `hub` wide.
+fn ring_pieces(d: &Dome, b: &Build, z0: f64, z1: f64) -> Vec<Solid> {
+    if d.base.is_empty() {
+        return vec![];
+    }
+    let base: std::collections::HashSet<u32> = d.base.iter().copied().collect();
+    let mut out = vec![];
+    let r = b.hub / 2.0;
+    for e in &d.edges {
+        if !(base.contains(&e[0]) && base.contains(&e[1])) {
+            continue;
+        }
+        let (p, q) = (d.v[e[0] as usize], d.v[e[1] as usize]);
+        let dir = unit(sub(q, p));
+        let n = [-dir[1] * r, dir[0] * r, 0.0];
+        let rect = |z: f64| vec![[p[0] + n[0], p[1] + n[1], z], [q[0] + n[0], q[1] + n[1], z], [q[0] - n[0], q[1] - n[1], z], [p[0] - n[0], p[1] - n[1], z]];
+        out.push(prism(&rect(z0), &rect(z1)));
+    }
+    for &i in &d.base {
+        let p = d.v[i as usize];
+        let ring = |z: f64| -> Vec<P3> { (0..24).map(|k| { let a = std::f64::consts::TAU * k as f64 / 24.0; [p[0] + r * a.cos(), p[1] + r * a.sin(), z] }).collect() };
+        out.push(prism(&ring(z0), &ring(z1)));
+    }
+    out
+}
+
+/// "A", "B"... "Z", "AA", "AB"...
+pub fn letter(i: usize) -> String {
+    if i < 26 { ((b'A' + i as u8) as char).to_string() } else { format!("{}{}", letter(i / 26 - 1), letter(i % 26)) }
+}
+
+/// A right-handed frame with `z` as its third axis.
+fn frame(z: P3) -> (P3, P3, P3) {
+    let z = unit(z);
+    let t = if z[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+    let x = unit(sub(t, mul(z, dot(t, z))));
+    (x, cross(z, x), z)
+}
+
+fn in_frame(p: P3, o: P3, f: &(P3, P3, P3)) -> P3 {
+    let d = sub(p, o);
+    [dot(d, f.0), dot(d, f.1), dot(d, f.2)]
+}
+
+fn manifold_of(pieces: &[Solid]) -> Result<Manifold, String> {
+    let ms = pieces.iter().map(import).collect::<Result<Vec<_>, _>>()?;
+    Ok(Manifold::batch_boolean(&ms, OpType::Add))
+}
+
+/// Raised letters `text` `size` high, `depth` deep, centred on (x, y) standing on height `z`,
+/// turned `angle` (radians). None when no font is installed.
+fn letters(text: &str, size: f64, depth: f64, x: f64, y: f64, z: f64, angle: f64) -> Option<Solid> {
+    let font = fonts::find_font("Arial", "Bold").ok().or_else(|| fonts::list_fonts().first().and_then(|f| fonts::find_font(&f.family, &f.style).ok()))?;
+    let shapes = fonts::text_shapes(text, &font, size, 0.0, 1.3, "center").ok()?;
+    let mut t = forms::profile::solid(&shapes, depth + 0.05, "Letters").ok()?;
+    let (c, s) = (angle.cos(), angle.sin());
+    for p in &mut t.v {
+        let (px, py) = (p[0], p[1]);
+        *p = [x + c * px - s * py, y + s * px + c * py, z - 0.05 + p[2]];
+    }
+    Some(t)
+}
+
+/// A strut part lying along x, `length` long, standing on z = 0, its letter on top when square
+/// and wide enough.
+fn strut_part(length: f64, b: &Build, label: &str) -> Result<Solid, String> {
+    let s = crate::geom::translated(strut([0.0, 0.0, 0.0], [length, 0.0, 0.0], b.strut, b.sides, [0.0, 0.0, 1.0]), 0.0, 0.0, b.strut / 2.0);
+    let size = (b.strut * 0.7).min(8.0).min(length * 0.5);
+    if b.labels && b.sides == 4 && size >= 2.0 {
+        if let Some(t) = letters(label, size, 0.4, length / 2.0, 0.0, b.strut, std::f64::consts::FRAC_PI_2) {
+            return Ok(export(&manifold_of(&[s, t])?, ""));
+        }
+    }
+    Ok(s)
+}
+
+/// How far each hub's stub reaches from the point (the struts are this much shorter each end).
+pub fn stub_length(b: &Build) -> f64 {
+    b.hub / 2.0 + b.strut
+}
+
+/// The hub at point `i`, in its own frame (outside down), cut flat and standing on z = 0, and
+/// what makes it the same as another: each stub's strut letter, dip and the turn to the next.
+fn hub_part(d: &Dome, b: &Build, i: usize, nbrs: &[(usize, usize)]) -> Result<(Solid, String), String> {
+    let p = d.v[i];
+    let c = d.centre();
+    let f = frame(sub(c, p)); // z: inward, so the outside is down
+    let s_len = stub_length(b);
+    let mut pieces = vec![forms::shapes::sphere(b.hub / 2.0, 12)];
+    let mut sig: Vec<(f64, usize, f64)> = vec![];
+    for &(j, kind) in nbrs {
+        let dir = unit(sub(d.v[j], p));
+        let end = in_frame(add(p, mul(dir, s_len)), p, &f);
+        let mid = add(p, mul(dir, s_len / 2.0));
+        let out = in_frame(add(mid, sub(mid, c)), mid, &f);
+        pieces.push(strut([0.0, 0.0, 0.0], end, b.strut, b.sides, out));
+        let l = in_frame(add(p, dir), p, &f);
+        sig.push((l[1].atan2(l[0]), kind, l[2].asin()));
+    }
+    sig.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let n = sig.len();
+    let items: Vec<String> = (0..n).map(|k| {
+        let gap = (sig[(k + 1) % n].0 - sig[k].0).rem_euclid(std::f64::consts::TAU);
+        format!("{}:{}:{}", sig[k].1, (sig[k].2.to_degrees() * 10.0).round(), (gap.to_degrees() * 10.0).round())
+    }).collect();
+    let key = (0..n).map(|r| (0..n).map(|k| items[(k + r) % n].clone()).collect::<Vec<_>>().join(",")).min().unwrap_or_default();
+    let cut = -base_lift(b);
+    let m = manifold_of(&pieces)?.trim_by_plane(Vec3::new(0.0, 0.0, 1.0), cut).translate(Vec3::new(0.0, 0.0, -cut));
+    match m.status() {
+        Error::NoError => Ok((export(&m, ""), format!("{n}|{key}"))),
+        e => Err(format!("a hub could not be made: {e:?}")),
+    }
+}
+
+/// The panel over face `t` (its edges' strut letters `kinds`), lying flat: the triangle inside
+/// the struts (between them when the panel is in the middle, up to their centre lines when it is
+/// on the outside or inside), and its number on top when there is room.
+fn panel_part(t: [P3; 3], b: &Build, label: &str) -> Result<Solid, String> {
+    let f = {
+        let x = unit(sub(t[1], t[0]));
+        let n = unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+        (x, cross(n, x), n)
+    };
+    let q: Vec<P3> = t.iter().map(|&p| in_frame(p, t[0], &f)).collect();
+    let side = |a: P3, c: P3| len(sub(a, c));
+    let (a, bb, c) = (side(q[1], q[2]), side(q[2], q[0]), side(q[0], q[1]));
+    let per = a + bb + c;
+    let inc = [(a * q[0][0] + bb * q[1][0] + c * q[2][0]) / per, (a * q[0][1] + bb * q[1][1] + c * q[2][1]) / per];
+    let s = per / 2.0;
+    let r_in = ((s - a) * (s - bb) * (s - c) / s).sqrt();
+    let inset = if b.panel_at == "middle" { b.strut / 2.0 + 0.1 } else { 0.1 };
+    if inset >= r_in * 0.8 {
+        return Err("the panels would be too small between struts this wide: make the struts thinner or the dome bigger".into());
+    }
+    let k = (r_in - inset) / r_in;
+    let tri = |z: f64| -> Vec<P3> { q.iter().map(|p| [inc[0] + (p[0] - inc[0]) * k, inc[1] + (p[1] - inc[1]) * k, z]).collect() };
+    let pl = prism(&tri(0.0), &tri(b.panel));
+    let size = ((r_in - inset) * 0.8).min(12.0);
+    if b.labels && size >= 2.0 {
+        if let Some(l) = letters(label, size, 0.4, inc[0], inc[1], b.panel, 0.0) {
+            return Ok(export(&manifold_of(&[pl, l])?, ""));
+        }
+    }
+    Ok(pl)
+}
+
+/// The dome as parts laid out flat on the plate: struts (by letter), hubs and panels (by type,
+/// numbered) and the base ring; one of each type with the count in its name, or `every` part.
+pub fn parts(d: &Dome, b: &Build, every: bool) -> Result<Vec<Solid>, String> {
+    let (types, of) = d.strut_types();
+    let s_len = stub_length(b);
+    if let Some(t) = types.first() {
+        if t.0 - 2.0 * s_len < b.strut {
+            return Err(format!("strut A ({:.1} mm between hub centres) is too short for hubs reaching {:.1} mm along it: make the dome bigger, the frequency lower or the struts and hubs thinner", t.0, s_len));
+        }
+    }
+    let solid_faces = b.solid.iter().filter(|&&x| x).count();
+    let total = if every { d.edges.len() + d.v.len() + solid_faces + b.ring as usize } else { 0 };
+    if total > 600 {
+        return Err(format!("every part would be {total} objects, too many to work with: use Parts: one of each (each named with how many to print)"));
+    }
+    // (order, name, solid, count)
+    let mut items: Vec<(String, Solid, usize)> = vec![];
+    for (k, (l, count)) in types.iter().enumerate() {
+        let name = format!("Strut {}", letter(k));
+        items.push((name, strut_part(l - 2.0 * s_len, b, &letter(k))?, *count));
+    }
+    // hubs: made in parallel, then grouped by shape
+    let mut nbrs: Vec<Vec<(usize, usize)>> = vec![vec![]; d.v.len()];
+    for (e, &k) in d.edges.iter().zip(&of) {
+        nbrs[e[0] as usize].push((e[1] as usize, k));
+        nbrs[e[1] as usize].push((e[0] as usize, k));
+    }
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
+    let ids: Vec<usize> = (0..d.v.len()).collect();
+    let chunk = d.v.len().div_ceil(threads).max(1);
+    let hubs: Vec<(Solid, String)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = ids.chunks(chunk).map(|c| { let nb = &nbrs; sc.spawn(move || c.iter().map(|&i| hub_part(d, b, i, &nb[i])).collect::<Result<Vec<_>, _>>()) }).collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a hub failed".into()))).collect::<Result<Vec<_>, _>>()
+    })?.into_iter().flatten().collect();
+    let mut hub_types: Vec<(String, usize, usize)> = vec![]; // key, first hub, count
+    for (i, (_, key)) in hubs.iter().enumerate() {
+        match hub_types.iter_mut().find(|t| &t.0 == key) {
+            Some(t) => t.2 += 1,
+            None => hub_types.push((key.clone(), i, 1)),
+        }
+    }
+    hub_types.sort_by(|a, b| a.0.cmp(&b.0));
+    for (k, (_, first, count)) in hub_types.iter().enumerate() {
+        let n = nbrs[*first].len();
+        items.push((format!("Hub {} ({n} struts)", k + 1), hubs[*first].0.clone(), *count));
+    }
+    // panels: grouped by their edges' letters, whichever way round
+    let mut edge_kind: HashMap<(u32, u32), usize> = HashMap::new();
+    for (e, &k) in d.edges.iter().zip(&of) {
+        edge_kind.insert((e[0], e[1]), k);
+    }
+    let kind = |a: u32, c: u32| edge_kind[&(a.min(c), a.max(c))];
+    let mut panel_types: Vec<(Vec<usize>, usize, usize)> = vec![];
+    for (fi, t) in d.faces.iter().enumerate() {
+        if !b.solid[fi] {
+            continue;
+        }
+        let ks = [kind(t[0], t[1]), kind(t[1], t[2]), kind(t[2], t[0])];
+        let key = (0..3).flat_map(|r| [[ks[r], ks[(r + 1) % 3], ks[(r + 2) % 3]], [ks[r], ks[(r + 2) % 3], ks[(r + 1) % 3]]]).min().unwrap().to_vec();
+        match panel_types.iter_mut().find(|p| p.0 == key) {
+            Some(p) => p.2 += 1,
+            None => panel_types.push((key, fi, 1)),
+        }
+    }
+    panel_types.sort_by(|a, b| a.0.cmp(&b.0));
+    for (k, (_, fi, count)) in panel_types.iter().enumerate() {
+        let t = d.faces[*fi].map(|i| d.v[i as usize]);
+        items.push((format!("Panel {}", k + 1), panel_part(t, b, &(k + 1).to_string())?, *count));
+    }
+    if b.ring {
+        let pieces = ring_pieces(d, b, 0.0, b.strut);
+        if !pieces.is_empty() {
+            items.push(("Base ring".into(), export(&union_all(pieces)?, ""), 1));
+        }
+    }
+    let mut out: Vec<Solid> = vec![];
+    for (name, s, count) in items {
+        if every {
+            for _ in 0..count {
+                let mut c = s.clone();
+                c.name = name.clone();
+                out.push(c);
+            }
+        } else {
+            let mut c = s;
+            c.name = if count > 1 { format!("{name} x {count}") } else { name };
+            out.push(c);
+        }
+    }
+    lay_out(&mut out, 3.0);
+    Ok(out)
+}
+
+/// Lay `parts` out in rows on the plate (in order, `gap` apart), the whole set centred.
+fn lay_out(parts: &mut [Solid], gap: f64) {
+    let boxes: Vec<(P3, P3)> = parts.iter().map(|s| {
+        let mut lo = [f64::MAX; 3];
+        let mut hi = [f64::MIN; 3];
+        for p in &s.v {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        (lo, hi)
+    }).collect();
+    let area: f64 = boxes.iter().map(|(lo, hi)| (hi[0] - lo[0] + gap) * (hi[1] - lo[1] + gap)).sum();
+    let widest = boxes.iter().map(|(lo, hi)| hi[0] - lo[0]).fold(0.0, f64::max);
+    let row_w = widest.max(area.sqrt() * 1.2);
+    let (mut x, mut y, mut row_h) = (0.0, 0.0, 0.0f64);
+    let mut at: Vec<[f64; 2]> = vec![];
+    for (lo, hi) in &boxes {
+        let (w, h) = (hi[0] - lo[0], hi[1] - lo[1]);
+        if x > 0.0 && x + w > row_w {
+            x = 0.0;
+            y += row_h + gap;
+            row_h = 0.0;
+        }
+        at.push([x, y]);
+        x += w + gap;
+        row_h = row_h.max(h);
+    }
+    let w_all = at.iter().zip(&boxes).map(|(a, (lo, hi))| a[0] + hi[0] - lo[0]).fold(0.0, f64::max);
+    let h_all = y + row_h;
+    for ((s, a), (lo, _)) in parts.iter_mut().zip(&at).zip(&boxes) {
+        let (dx, dy, dz) = (a[0] - lo[0] - w_all / 2.0, a[1] - lo[1] - h_all / 2.0, -lo[2]);
+        for p in &mut s.v {
+            *p = [p[0] + dx, p[1] + dy, p[2] + dz];
+        }
+    }
 }

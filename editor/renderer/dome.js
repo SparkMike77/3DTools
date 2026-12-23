@@ -85,9 +85,14 @@ export function domeFormChanged() {
   const flip = String(ctx.control('flip').get() || '').split(',').filter((x) => x.trim() !== '');
   const forKey = ctx.control('flip_for').get();
   const key = formKey();
-  const part = ctx.editing();
+  const made = ctx.editing();
+  const whole = onePiece(made);
+  const part = whole ? made : null;
+  if (st.on && !whole) stop();
   els.choose.disabled = !part && !st.on;
-  els.choose.title = part ? 'Click faces of the dome in the view to switch each one between solid and open (Shift+click: its whole row)' : 'Make the dome first, then choose its faces';
+  els.choose.title = part ? 'Click faces of the dome in the view to switch each one between solid and open (Shift+click: its whole row)'
+    : made ? 'Faces are chosen on the dome made in one piece: set Made as to One piece and Update, choose, then switch back (the choice is kept)'
+    : 'Make the dome first, then choose its faces';
   if (st.on && st.info && key !== st.info.key) {
     stop();
     els.note.textContent = `The frequency or fraction changed: Update the dome, then choose its faces again.`;
@@ -97,9 +102,17 @@ export function domeFormChanged() {
     els.note.textContent = `${flip.length} chosen face${flip.length === 1 ? ' was' : 's were'} for ${describe(forKey)} and ${flip.length === 1 ? 'is' : 'are'} not used at ${describe(key)}.`;
   } else if (flip.length) {
     els.note.textContent = `${flip.length} face${flip.length === 1 ? '' : 's'} switched from the Faces setting.`;
+  } else if (made && !whole) {
+    els.note.textContent = 'Choose faces on the dome made in one piece; the choice carries over to the parts.';
   } else {
     els.note.textContent = part ? '' : 'Make the dome, then Choose faces to switch single faces.';
   }
+}
+
+/** Whether `part` (a made dome, or none) is the dome in one piece, as made and as the form now says. */
+function onePiece(part) {
+  if (!part) return false;
+  return (part.recipe?.params?.made_as ?? 'one') === 'one' && (ctx.control('made_as')?.get() ?? 'one') === 'one';
 }
 
 // --- choosing ------------------------------------------------------------------------------
@@ -107,6 +120,7 @@ export function domeFormChanged() {
 async function start() {
   const part = ctx.editing();
   if (!part) { ctx.toast('Make the dome first, then choose its faces', { error: true }); return; }
+  if (!onePiece(part)) { ctx.toast('Faces are chosen on the dome made in one piece: set Made as to One piece and Update first', { error: true }); return; }
   st.on = true;
   els.choose.classList.add('on');
   els.choose.textContent = 'Done choosing';
