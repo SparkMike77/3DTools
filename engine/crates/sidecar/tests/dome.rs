@@ -217,3 +217,85 @@ fn dome_parts_lie_flat_and_add_up_to_the_dome() {
     assert_eq!(p.len(), 1);
     assert!(diagnose(&p[0]).valid());
 }
+
+#[test]
+fn dome_joints_fit_with_their_clearance() {
+    let fit = |p: serde_json::Value| -> serde_json::Map<String, serde_json::Value> {
+        let t = std::time::Instant::now();
+        let r = makers::dome_fit(p.as_object().unwrap()).unwrap_or_else(|e| panic!("{p}: {e}"));
+        eprintln!("{p}: {r} in {:.2}s", t.elapsed().as_secs_f64());
+        r.as_object().unwrap().clone()
+    };
+    let nothing = |r: &serde_json::Map<String, serde_json::Value>, k: &str, what: &str| {
+        let v = r[k].as_f64().unwrap();
+        assert!(v < 1e-3, "{what}: {k} overlaps {v} mm^3");
+    };
+    let base = json!({"frequency": 2, "diameter": 300, "strut": 5, "faces": "solid", "panel_at": "outer", "made_as": "types"});
+    let with = |extra: serde_json::Value| {
+        let mut p = base.clone();
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    };
+    // sockets: the strut sits in its socket, still fits grown almost to the clearance, not past it;
+    // the lock pin's holes line up; screw tabs clear the frame and the next panel, screw holes line up
+    let r = fit(with(json!({"joint": "socket", "lock_pin": true, "panel_joint": "tabs"})));
+    for k in ["hub_strut", "tight", "pin", "panel_frame", "panel_panel", "screw"] {
+        nothing(&r, k, "sockets + tabs");
+    }
+    assert!(r["loose"].as_f64().unwrap() > 0.01, "sockets: a strut wider than the clearance should not fit: {r:?}");
+    // snap-in: seated in the groove it is clear; without the groove the ridge holds it
+    let r = fit(with(json!({"joint": "snap", "panel_joint": "pegs", "panel_at": "inner"})));
+    for k in ["hub_strut", "panel_frame", "panel_panel"] {
+        nothing(&r, k, "snap + pegs");
+    }
+    assert!(r["no_groove"].as_f64().unwrap() > 0.01, "snap: the ridge should catch a strut without its groove: {r:?}");
+    // bolted plates: the flat ends lie on the plate and the bolt holes line up
+    let r = fit(with(json!({"joint": "plate", "panel_joint": "tabs"})));
+    for k in ["hub_strut", "bolt", "panel_frame", "panel_panel", "screw"] {
+        nothing(&r, k, "plates + tabs");
+    }
+    // every joint fits at other frequencies too, panels outside and inside
+    for freq in [3, 4] {
+        for (joint, pj, at) in [("socket", "tabs", "outer"), ("snap", "pegs", "inner"), ("plate", "tabs", "inner"), ("glue", "glue", "middle")] {
+            let r = fit(with(json!({"frequency": freq, "diameter": 500, "joint": joint, "panel_joint": pj, "panel_at": at})));
+            for (k, v) in &r {
+                if !["loose", "no_groove"].contains(&k.as_str()) {
+                    assert!(v.as_f64().unwrap() < 1e-3, "{freq}V {joint} {pj} {at}: {k} overlaps {v}");
+                }
+            }
+        }
+    }
+    // glued (phase 2) panels on the struts no longer sit inside them
+    let r = fit(with(json!({"joint": "glue"})));
+    nothing(&r, "panel_frame", "glue outer");
+    // what can't be made is said plainly
+    let e = makers::dome_fit(with(json!({"panel_joint": "tabs", "panel_at": "middle"})).as_object().unwrap()).unwrap_err();
+    assert!(e.contains("Outside or Inside"), "{e}");
+    let e = makers::dome_fit(with(json!({"joint": "plate", "strut": 2})).as_object().unwrap()).unwrap_err();
+    assert!(e.contains("too thin"), "{e}");
+}
+
+#[test]
+fn dome_connector_parts_are_clean_and_flat() {
+    let mut c = Client::new();
+    for p in [
+        json!({"frequency": 2, "diameter": 300, "strut": 5, "joint": "socket", "lock_pin": true, "made_as": "types"}),
+        json!({"frequency": 3, "diameter": 400, "strut": 5, "joint": "snap", "strut_shape": "square", "made_as": "types"}),
+        json!({"frequency": 2, "diameter": 300, "strut": 5, "joint": "plate", "faces": "solid", "panel_at": "outer", "panel_joint": "tabs", "made_as": "types"}),
+        json!({"frequency": 2, "diameter": 300, "strut": 5, "joint": "socket", "faces": "solid", "panel_at": "inner", "panel_joint": "pegs", "made_as": "every"}),
+    ] {
+        let t = std::time::Instant::now();
+        let r = c.ok("make", json!({"maker": "geodesic_dome", "params": p}));
+        let parts: Vec<_> = r.as_array().unwrap().iter().map(mesh_of).collect();
+        eprintln!("{p}: {} parts in {:.2}s: {:?}", parts.len(), t.elapsed().as_secs_f64(), parts.iter().take(12).map(|m| m.name.as_str()).collect::<Vec<_>>());
+        check_flat(&parts, &p.to_string());
+        let d = dome::lines(p["diameter"].as_f64().unwrap(), p["frequency"].as_u64().unwrap() as usize, 0.5).unwrap();
+        assert_eq!(counted(&parts, "Strut"), d.edges.len(), "{p}");
+        assert_eq!(counted(&parts, "Hub"), d.v.len(), "{p}");
+    }
+}
+
+
+
