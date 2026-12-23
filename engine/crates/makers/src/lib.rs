@@ -379,6 +379,12 @@ pub fn dome_faces(values: &Map<String, Value>) -> Result<Value, String> {
     dome::faces_info(&Values(kw))
 }
 
+/// A geodesic dome's cut list for bought struts (see dome::cut_list).
+pub fn dome_cut_list(values: &Map<String, Value>) -> Result<Value, String> {
+    let kw = coerce("geodesic_dome", values)?;
+    dome::cut_list(&Values(kw))
+}
+
 /// How well a geodesic dome's joints fit (the tests' check; see dome::fit).
 pub fn dome_fit(values: &Map<String, Value>) -> Result<Value, String> {
     let kw = coerce("geodesic_dome", values)?;

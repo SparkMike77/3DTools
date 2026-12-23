@@ -4140,6 +4140,7 @@ setupDome({
   setEditing: (p) => { gen.editing = p; },
   current: (p) => (sceneParts.includes(p) ? p : sceneParts.find((q) => q.recipe?.batch && q.recipe.batch === p.recipe?.batch) || null),
   control: (key) => makers.controls.get(key),
+  values: () => makerValues(makers.byId.get('geodesic_dome')),
   apply: () => applyMaker(),
 });
 

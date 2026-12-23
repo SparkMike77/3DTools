@@ -405,3 +405,10 @@ html.working, html.working * { cursor: wait !important; }
 
 .hinge-swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: -0.05em; }
 .dome-faces { border-top: 1px solid var(--border, #333); margin-top: 8px; padding-top: 4px; }
+.dome-cut { border-top: 1px solid var(--border, #333); margin-top: 8px; padding-top: 4px; }
+.dome-cut .row { align-items: center; gap: 4px; }
+.dome-cut .row strong { margin-right: auto; }
+.dome-cut button.on { background: var(--accent, #2f6fd0); color: #fff; }
+.dome-cut-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+.dome-cut-table th, .dome-cut-table td { text-align: left; padding: 2px 4px; border-bottom: 1px solid var(--border, #333); vertical-align: top; }
+.dome-cut-table td:nth-child(2), .dome-cut-table td:nth-child(3) { white-space: nowrap; }

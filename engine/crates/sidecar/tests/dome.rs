@@ -299,3 +299,65 @@ fn dome_connector_parts_are_clean_and_flat() {
 
 
 
+
+#[test]
+fn real_size_domes_print_hubs_and_give_a_cut_list() {
+    let mut c = Client::new();
+    let cut = |p: serde_json::Value| makers::dome_cut_list(p.as_object().unwrap());
+    // a 3 m greenhouse on 22 mm dowel in socket hubs
+    let p = json!({"diameter": 3000, "frequency": 2, "strut": 22, "struts": "dowel", "joint": "socket", "made_as": "types"});
+    let r = cut(p.clone()).unwrap();
+    eprintln!("{r}");
+    let rows = r["rows"].as_array().unwrap();
+    assert_eq!(rows.iter().map(|x| x["tag"].as_str().unwrap()).collect::<Vec<_>>(), ["A", "B"]);
+    assert_eq!(rows.iter().map(|x| x["count"].as_u64().unwrap()).collect::<Vec<_>>(), [30, 35]);
+    let a = &rows[0];
+    assert!((a["between_hubs"].as_f64().unwrap() - 0.54653 * 1500.0).abs() < 0.5, "{a}");
+    let len = a["length"].as_f64().unwrap();
+    assert!(len < a["between_hubs"].as_f64().unwrap() - 22.0 && len > 0.85 * a["between_hubs"].as_f64().unwrap(), "{a}");
+    let total: f64 = rows.iter().map(|x| x["length"].as_f64().unwrap() * x["count"].as_f64().unwrap()).sum();
+    assert!((r["total"].as_f64().unwrap() - total).abs() < 1e-6);
+    // only the hubs are printed, clean and flat
+    let parts: Vec<_> = c.ok("make", json!({"maker": "geodesic_dome", "params": p})).as_array().unwrap().iter().map(mesh_of).collect();
+    assert!(parts.iter().all(|m| m.name.starts_with("Hub")), "{:?}", parts.iter().map(|m| &m.name).collect::<Vec<_>>());
+    assert_eq!(counted(&parts, "Hub"), 26);
+    check_flat(&parts, "dowel hubs");
+    // the stock fits its socket: the fit check with the dowel's width
+    let f = makers::dome_fit(json!({"diameter": 3000, "frequency": 2, "strut": 22, "struts": "dowel", "joint": "socket", "made_as": "types"}).as_object().unwrap()).unwrap();
+    assert!(f["hub_strut"].as_f64().unwrap() < 1e-3 && f["loose"].as_f64().unwrap() > 0.01, "{f}");
+
+    // conduit: plate hubs, flattened and bent ends, bolt holes; struts split if their bends differ
+    let p = json!({"diameter": 6000, "frequency": 3, "fraction": "5/8", "strut": 23.4, "struts": "conduit", "made_as": "types"});
+    let r = cut(p.clone()).unwrap();
+    for row in r["rows"].as_array().unwrap() {
+        assert!(row["flatten"].as_f64().unwrap() > 23.4 && row["bend"].as_array().unwrap().len() == 2, "{row}");
+        let hole = row["bolt_hole"]["dia"].as_f64().unwrap();
+        assert!((7.0..10.5).contains(&hole), "{row}");
+    }
+    let parts: Vec<_> = c.ok("make", json!({"maker": "geodesic_dome", "params": p})).as_array().unwrap().iter().map(mesh_of).collect();
+    check_flat(&parts, "conduit plates");
+    assert!(parts.iter().all(|m| m.name.starts_with("Hub")));
+
+    // timber with solid faces: panels cut from sheet, or printed when asked
+    let p = json!({"diameter": 2000, "frequency": 2, "strut": 30, "struts": "timber", "joint": "glue", "faces": "solid", "made_as": "types"});
+    let r = cut(p.clone()).unwrap();
+    let panels = r["panels"].as_array().unwrap();
+    assert_eq!(panels.iter().map(|x| x["count"].as_u64().unwrap()).sum::<u64>(), 40);
+    assert!(panels.iter().all(|x| x["sides"].as_array().unwrap().iter().all(|s| s.as_f64().unwrap() > 300.0)), "{panels:?}");
+    let parts = c.ok("make", json!({"maker": "geodesic_dome", "params": p.clone()}));
+    assert!(parts.as_array().unwrap().iter().all(|m| m["name"].as_str().unwrap().starts_with("Hub")));
+    let mut q = p.clone();
+    q["print_panels"] = json!(true);
+    let parts = c.ok("make", json!({"maker": "geodesic_dome", "params": q}));
+    assert!(parts.as_array().unwrap().iter().any(|m| m["name"].as_str().unwrap().starts_with("Panel")));
+    // one piece is a full-size preview
+    let mut q = p.clone();
+    q["made_as"] = json!("one");
+    let one = c.ok("make", json!({"maker": "geodesic_dome", "params": q}));
+    assert_eq!(one.as_array().unwrap().len(), 1);
+
+    // refused plainly: timber on bolted plates, printed struts have no cut list
+    let e = cut(json!({"diameter": 2000, "strut": 30, "struts": "timber", "joint": "plate"})).unwrap_err();
+    assert!(e.contains("conduit"), "{e}");
+    assert_eq!(cut(json!({})).unwrap()["stock"], json!("printed"));
+}

@@ -179,6 +179,8 @@ window.host = {
   writeProject,
   /** Pose files (the pose editor): a save dialog, and where "My poses" is kept. */
   poseSaveDialog: (name) => invoke('pose_save_dialog', { name }),
+  /** Where to save a text file (a dome's cut list). */
+  textSaveDialog: (name) => invoke('text_save_dialog', { name }),
   posesPath: () => invoke('poses_path'),
   logError: (line) => invoke('log_error', { line }).catch(() => {}),
   // 3DTools FigureBuilder only (its own program has these commands)

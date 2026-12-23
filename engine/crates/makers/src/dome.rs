@@ -400,6 +400,9 @@ pub struct Build {
     pub bolt: f64,
     pub plate: f64,
     pub screw: f64,
+    /// printed struts, or bought ones (then only hubs and, if `print_panels`, panels are made)
+    pub stock: Stock,
+    pub print_panels: bool,
 }
 
 /// The dome in one piece: struts, hubs and the solid faces' panels unioned, the base cut flat
@@ -472,9 +475,19 @@ pub fn setup(v: &Values) -> Result<(Dome, Build), String> {
             }
         }
     }
+    let stock = match v.s("struts") {
+        "dowel" => Stock::Dowel,
+        "timber" => Stock::Timber,
+        "conduit" => Stock::Conduit,
+        _ => Stock::Printed,
+    };
     let b = Build {
         strut,
-        sides: if v.s("strut_shape") == "square" { 4 } else { 12 },
+        sides: match stock {
+            Stock::Timber => 4,
+            Stock::Printed if v.s("strut_shape") == "square" => 4,
+            _ => 12,
+        },
         hub,
         panel: v.f("panel"),
         panel_at: v.s("panel_at").to_string(),
@@ -482,6 +495,7 @@ pub fn setup(v: &Values) -> Result<(Dome, Build), String> {
         ring: v.b("base_ring"),
         labels: v.b("labels"),
         joint: match v.s("joint") {
+            _ if stock == Stock::Conduit => Joint::Plate,
             "socket" => Joint::Socket,
             "plate" => Joint::Plate,
             "snap" => Joint::Snap,
@@ -497,9 +511,11 @@ pub fn setup(v: &Values) -> Result<(Dome, Build), String> {
         wall: v.f("wall"),
         lock_pin: v.b("lock_pin"),
         pin: v.f("pin"),
-        bolt: v.f("bolt"),
-        plate: v.f("plate"),
+        bolt: if stock == Stock::Conduit { v.f("conduit_bolt") } else { v.f("bolt") },
+        plate: if stock == Stock::Conduit { v.f("conduit_plate") } else { v.f("plate") },
         screw: v.f("screw"),
+        stock,
+        print_panels: v.b("print_panels"),
     };
     Ok((d, b))
 }
@@ -549,11 +565,15 @@ pub fn makers() -> Vec<Maker> {
                 .help("How much of the sphere is kept. The base is always made level: if the triangles do not end on a level ring the lowest points are moved onto one"),
             Param::choice("made_as", "Made as", "one", &[("one", "One piece"), ("types", "One of each"), ("every", "Every part")])
                 .help("One piece: the whole dome as one object. One of each, Every part: struts, hubs and panels as separate objects laid flat for printing, then glued together (one of each type, its name saying how many to print, or every part)"),
+            Param::choice("struts", "Struts", "printed", &[("printed", "Printed"), ("dowel", "Dowel or tube"), ("timber", "Timber"), ("conduit", "Conduit")])
+                .help("Printed, or bought stock for a real dome: then only the hubs (and the panels if you ask) are made, and the struts come from the cut list below. Dowel or tube: round, into sockets or onto glue stubs. Timber: square, the same. Conduit: tube with its ends flattened, bent and bolted to plate hubs. Strut width is the stock's diameter or side"),
+            Param::flag("print_panels", "Print the panels", false).show(json!({"struts": ["dowel", "timber", "conduit"], "made_as": ["types", "every"]}))
+                .help("Off: the panels' sizes are in the cut list, to cut from sheet"),
             Param::flag("base_ring", "Base ring", false).help("A flat ring under the base, joining the bottom hubs (not on a full sphere)"),
             Param::flag("labels", "Letters on the parts", true).show(json!({"made_as": ["types", "every"]}))
                 .help("Each strut's letter on square struts and each panel's number on its panel, where they have room (round struts and hubs are named in the object list)"),
             Param::choice("joint", "Strut joints", "glue", &[("glue", "Glue"), ("socket", "Sockets"), ("plate", "Bolted plates"), ("snap", "Snap-in")])
-                .show(json!({"made_as": ["types", "every"]}))
+                .show(json!({"made_as": ["types", "every"], "struts": ["printed", "dowel", "timber"]}))
                 .help("Glue: each hub has a short stub along every strut to glue the strut to. Sockets: the struts push into the hubs' sockets (optionally pinned). Bolted plates: flat hubs, and struts with flat ends bolted to them (printed on their sides). Snap-in: sockets with a ridge that clicks into a groove near each strut's end"),
             Param::num("clearance", "Clearance", 0.2, 0.0, 2.0, 0.05).unit("mm").show(json!({"made_as": ["types", "every"]}))
                 .help("The gap left all round in each joint so the parts go together"),
@@ -565,17 +585,21 @@ pub fn makers() -> Vec<Maker> {
                 .help("A hole across each socket and strut end for a pin, a length of filament or a screw"),
             Param::num("pin", "Pin diameter", 0.0, 0.0, 50.0, 0.1).unit("mm").show(json!({"made_as": ["types", "every"], "joint": ["socket"], "lock_pin": [true]}))
                 .help("0: a third of the strut width, at least 1 mm (the hole is the pin + the clearance)"),
-            Param::num("bolt", "Bolt diameter", 0.0, 0.0, 50.0, 0.1).unit("mm").show(json!({"made_as": ["types", "every"], "joint": ["plate"]}))
+            Param::num("bolt", "Bolt diameter", 0.0, 0.0, 50.0, 0.1).unit("mm").show(json!({"made_as": ["types", "every"], "joint": ["plate"], "struts": ["printed", "dowel", "timber"]}))
                 .help("0: 3 mm, or less for thin struts. A strut's flat end needs the bolt + 1.6 mm"),
+            Param::num("conduit_bolt", "Bolt diameter", 0.0, 0.0, 50.0, 0.1).unit("mm").show(json!({"made_as": ["types", "every"], "struts": ["conduit"]}))
+                .help("0: 0.3 x the conduit's diameter, 3 to 10 mm"),
             Param::num("plate", "Plate thickness", 0.0, 0.0, 50.0, 0.1).unit("mm").show(json!({"made_as": ["types", "every"], "joint": ["plate"]}))
                 .help("The hub plates and the struts' flat ends; 0: half the strut width, at least 1.2 mm"),
+            Param::num("conduit_plate", "Plate thickness", 0.0, 0.0, 50.0, 0.1).unit("mm").show(json!({"made_as": ["types", "every"], "struts": ["conduit"]}))
+                .help("The printed hub plates; 0: half the conduit's diameter, at least 1.2 mm"),
             Param::choice("panel_joint", "Panel joints", "glue", &[("glue", "Glue"), ("tabs", "Screw tabs"), ("pegs", "Snap pegs")])
                 .show(json!({"made_as": ["types", "every"]}))
                 .help("Glue: panels are glued in. Screw tabs: each panel edge has a tab over its strut, screwed into a hole in the strut. Snap pegs: the tabs have split pegs that click through holes in the struts. Tabs and pegs need the panels outside or inside the struts; the two panels on a strut take turns, each tab fitting a notch in the next panel"),
             Param::num("screw", "Panel screw", 0.0, 0.0, 20.0, 0.1).unit("mm").show(json!({"made_as": ["types", "every"], "panel_joint": ["tabs"]}))
                 .help("0: 2 mm, or less for thin struts; the strut gets a pilot hole of 0.8 x this"),
             Param::choice("faces", "Faces", "open", &[("open", "Open frame"), ("solid", "Solid panels")]).help("Open: struts and hubs only. Solid: a panel fills every triangle"),
-            Param::choice("strut_shape", "Strut shape", "round", &[("round", "Round"), ("square", "Square")]),
+            Param::choice("strut_shape", "Strut shape", "round", &[("round", "Round"), ("square", "Square")]).show(json!({"struts": ["printed"]})),
             Param::num("strut", "Strut width", 3.0, 0.4, 200.0, 0.1).unit("mm"),
             Param::num("hub", "Hub diameter", 0.0, 0.0, 400.0, 0.1).unit("mm").help("0: 1.6 x the strut width"),
             Param::num("panel", "Panel thickness", 1.2, 0.4, 100.0, 0.1).unit("mm").help("For the solid faces"),
@@ -679,6 +703,16 @@ pub enum Joint {
     Snap,
 }
 
+/// What the struts are: printed, or bought stock (only the hubs, and the panels if asked, are
+/// printed; the struts come from a cut list).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stock {
+    Printed,
+    Dowel,
+    Timber,
+    Conduit,
+}
+
 /// How panels are held when the dome is made in parts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PanelJoint {
@@ -745,6 +779,9 @@ pub fn joints(d: &Dome, b: &Build) -> Result<Joints, String> {
     }
     let kc = 1.0 / (PI / b.sides as f64).cos();
     let mut j = Joints { clr, ..Default::default() };
+    if matches!(b.stock, Stock::Dowel | Stock::Timber) && matches!(b.joint, Joint::Plate | Joint::Snap) {
+        return Err("bought dowel or timber struts go into sockets or onto glue stubs: bolted plates are for conduit, and snap-in needs a printed groove".into());
+    }
     match b.joint {
         Joint::Glue => {
             j.end = b.hub / 2.0 + w;
@@ -769,15 +806,19 @@ pub fn joints(d: &Dome, b: &Build) -> Result<Joints, String> {
             }
         }
         Joint::Plate => {
-            let bolt = if b.bolt > 0.0 { b.bolt } else { 3.0f64.min(w - 1.6) };
-            if bolt < 1.0 || bolt + 1.6 > w + 1e-9 {
+            // conduit's flattened ends are about 1.6 x its diameter wide; printed flat ends are as
+            // wide as the strut
+            let flat_w = if b.stock == Stock::Conduit { 1.6 * w } else { w };
+            let bolt = if b.bolt > 0.0 { b.bolt } else if b.stock == Stock::Conduit { (0.3 * w).clamp(3.0, 10.0) } else { 3.0f64.min(w - 1.6) };
+            if bolt < 1.0 || bolt + 1.6 > flat_w + 1e-9 {
                 let with = if b.bolt > 0.0 { format!(" for {:.1} mm bolts", b.bolt) } else { String::new() };
                 return Err(format!("struts {w:.1} mm wide are too thin{with}: a bolted strut's flat end needs the bolt + 1.6 mm (at least 2.6 mm)"));
             }
             j.hole = bolt + clr;
             j.plate = if b.plate > 0.0 { b.plate } else { (w / 2.0).max(1.2) };
-            let rim = j.hole / 2.0 + (0.4 * j.hole).max(0.8);
-            j.bolt_at = rim + (w / 2.0 + clr) / (at / 2.0).sin();
+            // steel conduit's flattened end keeps a hole's width of metal round the hole
+            let rim = if b.stock == Stock::Conduit { 1.5 * j.hole } else { j.hole / 2.0 + (0.4 * j.hole).max(0.8) };
+            j.bolt_at = rim + (flat_w / 2.0 + clr) / (at / 2.0).sin();
             j.plate_r = j.bolt_at + rim;
             j.end = j.plate_r + clr + w / 2.0;
             // the struts' flat ends lie in the plate's plane, which rises above the struts' lines
@@ -1040,7 +1081,7 @@ fn face_round(dm: &Dome, fi: usize) -> ([usize; 3], P3) {
 
 /// The panel over face `fi` in its own frame (the side away from the struts on z = 0, so it
 /// prints that side down), and that frame (origin; x, y, z) in place.
-fn panel_part(dm: &Dome, b: &Build, j: &Joints, fi: usize, label: &str) -> Result<(Solid, P3, (P3, P3, P3)), String> {
+fn panel_part(dm: &Dome, b: &Build, j: &Joints, fi: usize, label: &str) -> Result<(Solid, P3, (P3, P3, P3), Vec<[f64; 2]>), String> {
     let (ids, nf) = face_round(dm, fi);
     let t = ids.map(|i| dm.v[i]);
     let w = b.strut;
@@ -1168,7 +1209,7 @@ fn panel_part(dm: &Dome, b: &Build, j: &Joints, fi: usize, label: &str) -> Resul
     }
     let m = manifold_of(&add_pieces)?.difference(&manifold_of(&cut)?);
     match m.status() {
-        Error::NoError => Ok((export(&m, ""), o, f)),
+        Error::NoError => Ok((export(&m, ""), o, f, corners)),
         e => Err(format!("a panel could not be made: {e:?}")),
     }
 }
@@ -1192,26 +1233,12 @@ fn neighbours(d: &Dome, of: &[usize]) -> Vec<Vec<(usize, usize)>> {
     nbrs
 }
 
-/// The dome as parts laid out flat on the plate: struts (by letter), hubs and panels (by type,
-/// numbered) and the base ring; one of each type with the count in its name, or `every` part.
-pub fn parts(d: &Dome, b: &Build, every: bool) -> Result<Vec<Solid>, String> {
-    let j = joints(d, b)?;
-    let (types, of) = d.strut_types();
-    if let Some(t) = types.first() {
-        if t.0 - 2.0 * j.end < b.strut {
-            return Err(format!("strut A ({:.1} mm between hub centres) is too short for hubs reaching {:.1} mm along it: make the dome bigger, the frequency lower or the struts and hubs thinner", t.0, j.end));
-        }
-    }
-    let solid_faces = b.solid.iter().filter(|&&x| x).count();
-    let total = if every { d.edges.len() + d.v.len() + solid_faces + b.ring as usize } else { 0 };
-    if total > 600 {
-        return Err(format!("every part would be {total} objects, too many to work with: use One of each (each named with how many to print)"));
-    }
-    let mut items: Vec<(String, Solid, usize)> = vec![];
-    // struts by letter (bolted ones also by how their flat ends bend)
+/// The struts by letter (bolted ones also by how their ends bend): letter, bend, first edge,
+/// how many; in letter order.
+fn strut_groups(d: &Dome, b: &Build, of: &[usize]) -> Vec<(usize, String, usize, usize)> {
     let c = d.centre();
-    let mut groups: Vec<(usize, String, usize, usize)> = vec![]; // letter, bend, first edge, count
-    for (ei, (e, &k)) in d.edges.iter().zip(&of).enumerate() {
+    let mut groups: Vec<(usize, String, usize, usize)> = vec![];
+    for (ei, (e, &k)) in d.edges.iter().zip(of).enumerate() {
         let key = if b.joint == Joint::Plate {
             let (p, q) = (d.v[e[0] as usize], d.v[e[1] as usize]);
             let dir = unit(sub(q, p));
@@ -1227,24 +1254,21 @@ pub fn parts(d: &Dome, b: &Build, every: bool) -> Result<Vec<Solid>, String> {
         }
     }
     groups.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-    for (gi, (k, _, ei, count)) in groups.iter().enumerate() {
-        let split = groups.iter().filter(|g| g.0 == *k).count() > 1;
-        let nth = groups[..gi].iter().filter(|g| g.0 == *k).count() + 1;
-        let tag = if split { format!("{}{nth}", letter(*k)) } else { letter(*k) };
-        let e = d.edges[*ei];
-        let g = line(d, e[0] as usize, e[1] as usize);
-        let m = strut_m(d, b, &j, e[0] as usize, e[1] as usize, b.strut, true)?;
-        let mut s = to_print(&m, g.p, &g.print_frame(b.joint == Joint::Plate));
-        let size = (b.strut * 0.7).min(8.0).min((g.len - 2.0 * j.end) * 0.3);
-        if b.labels && b.sides == 4 && size >= 2.0 {
-            if let Some(t) = letters(&tag, size, 0.4, g.len / 2.0, 0.0, b.strut / 2.0, std::f64::consts::FRAC_PI_2) {
-                s = export(&manifold_of(&[s, t])?, "");
-            }
-        }
-        items.push((format!("Strut {tag}"), s, *count));
+    groups
+}
+
+/// A strut group's tag: its letter, numbered when its letter is split by how the ends bend.
+fn strut_tag(groups: &[(usize, String, usize, usize)], gi: usize) -> String {
+    let k = groups[gi].0;
+    if groups.iter().filter(|g| g.0 == k).count() > 1 {
+        format!("{}{}", letter(k), groups[..gi].iter().filter(|g| g.0 == k).count() + 1)
+    } else {
+        letter(k)
     }
-    // hubs: one of each shape, made in parallel
-    let nbrs = neighbours(d, &of);
+}
+
+/// The hubs by shape: key, first point, how many.
+fn hub_groups(d: &Dome, nbrs: &[Vec<(usize, usize)>]) -> Vec<(String, usize, usize)> {
     let mut hub_types: Vec<(String, usize, usize)> = vec![];
     for i in 0..d.v.len() {
         let key = hub_key(d, i, &nbrs[i]);
@@ -1254,18 +1278,13 @@ pub fn parts(d: &Dome, b: &Build, every: bool) -> Result<Vec<Solid>, String> {
         }
     }
     hub_types.sort_by(|a, b| a.0.cmp(&b.0));
-    let hubs: Vec<Solid> = std::thread::scope(|sc| {
-        let hs: Vec<_> = hub_types.iter().map(|(_, i, _)| {
-            let (nb, jj, i) = (&nbrs, &j, *i);
-            sc.spawn(move || hub_m(d, b, jj, i, &nb[i]).map(|m| to_print(&m, d.v[i], &frame(sub(d.centre(), d.v[i])))))
-        }).collect();
-        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a hub failed".into()))).collect::<Result<Vec<_>, _>>()
-    })?;
-    for (k, ((_, first, count), s)) in hub_types.iter().zip(hubs).enumerate() {
-        items.push((format!("Hub {} ({} struts)", k + 1, nbrs[*first].len()), s, *count));
-    }
-    // panels: by their edges' letters (either way round when glued; tabs and pegs have a hand)
-    let kind_of: HashMap<(u32, u32), usize> = d.edges.iter().zip(&of).map(|(e, &k)| ((e[0], e[1]), k)).collect();
+    hub_types
+}
+
+/// The solid faces' panels by their edges' letters (either way round when glued; tabs and pegs
+/// have a hand): key, first face, how many.
+fn panel_groups(d: &Dome, b: &Build, of: &[usize]) -> Vec<(Vec<usize>, usize, usize)> {
+    let kind_of: HashMap<(u32, u32), usize> = d.edges.iter().zip(of).map(|(e, &k)| ((e[0], e[1]), k)).collect();
     let kind = |a: usize, c: usize| kind_of[&(a.min(c) as u32, a.max(c) as u32)];
     let mut panel_types: Vec<(Vec<usize>, usize, usize)> = vec![];
     for fi in 0..d.faces.len() {
@@ -1285,8 +1304,140 @@ pub fn parts(d: &Dome, b: &Build, every: bool) -> Result<Vec<Solid>, String> {
         }
     }
     panel_types.sort_by(|a, b| a.0.cmp(&b.0));
+    panel_types
+}
+
+/// The cut list for a dome with bought struts (mm and degrees; the editor shows them in its
+/// units): each strut letter's count, length to cut, what to do to its ends and where to drill;
+/// the hubs to print; and, unless printed, each panel's sides to cut from sheet.
+pub fn cut_list(v: &Values) -> Result<serde_json::Value, String> {
+    let (d, b) = setup(v)?;
+    if b.stock == Stock::Printed {
+        return Ok(json!({"stock": "printed"}));
+    }
+    let j = joints(&d, &b)?;
+    let (_, of) = d.strut_types();
+    let groups = strut_groups(&d, &b, &of);
+    let c = d.centre();
+    let mut rows = vec![];
+    let mut total = 0.0;
+    for (gi, (_, _, ei, count)) in groups.iter().enumerate() {
+        let e = d.edges[*ei];
+        let g = line(&d, e[0] as usize, e[1] as usize);
+        // where the bought strut starts, from each hub's point along the strut
+        let start = if b.joint == Joint::Plate { j.bolt_at - (j.plate_r - j.bolt_at) } else { j.end };
+        let length = g.len - 2.0 * start;
+        if length < b.strut {
+            return Err(format!("strut {} would be only {:.0} mm long between its hubs: make the dome bigger, the frequency lower or the hubs smaller", strut_tag(&groups, gi), length));
+        }
+        let mut holes = vec![];
+        if j.pin > 0.0 {
+            holes.push(json!({"what": "lock pin", "dia": j.pin + j.clr, "from_ends": [j.floor + j.depth / 2.0 - start]}));
+        }
+        match b.panel_joint {
+            PanelJoint::Tabs => holes.push(json!({"what": "panel screw pilot", "dia": j.pilot, "from_ends": [g.len / 3.0 - start]})),
+            PanelJoint::Pegs => holes.push(json!({"what": "panel peg", "dia": j.peg + 2.0 * j.clr, "from_ends": [g.len / 3.0 - start]})),
+            PanelJoint::Glue => {}
+        }
+        let mut row = json!({
+            "tag": strut_tag(&groups, gi),
+            "count": count,
+            "length": length,
+            "between_hubs": g.len,
+            "holes": holes,
+        });
+        if b.joint == Joint::Plate {
+            let (p, q) = (d.v[e[0] as usize], d.v[e[1] as usize]);
+            let dips = [dot(g.d, unit(sub(c, p))), dot(mul(g.d, -1.0), unit(sub(c, q)))].map(|x| x.asin().to_degrees());
+            row["flatten"] = json!(j.end - start);
+            row["bolt_hole"] = json!({"dia": j.hole, "from_end": j.plate_r - j.bolt_at});
+            row["bend"] = json!(dips);
+        }
+        total += length * *count as f64;
+        rows.push(row);
+    }
+    let nbrs = neighbours(&d, &of);
+    let hubs: Vec<serde_json::Value> = hub_groups(&d, &nbrs).iter().enumerate().map(|(k, (_, i, n))| json!({"name": format!("Hub {} ({} struts)", k + 1, nbrs[*i].len()), "count": n})).collect();
+    let mut panels = vec![];
+    if !b.print_panels {
+        for (k, (_, fi, count)) in panel_groups(&d, &b, &of).iter().enumerate() {
+            let (_, _, _, corners) = panel_part(&d, &b, &j, *fi, "")?;
+            let sides: Vec<f64> = (0..3).map(|m| {
+                let (a, c) = (corners[m], corners[(m + 1) % 3]);
+                ((c[0] - a[0]).powi(2) + (c[1] - a[1]).powi(2)).sqrt()
+            }).collect();
+            let notes = if b.panel_joint == PanelJoint::Glue { "" } else { "plus the tabs and notches: print one as a template" };
+            panels.push(json!({"name": format!("Panel {}", k + 1), "count": count, "sides": sides, "thick": b.panel, "corner_cut": j.reach.hypot(j.fat) + if b.panel_joint == PanelJoint::Glue { 0.1 } else { j.clr }, "notes": notes}));
+        }
+    }
+    Ok(json!({
+        "stock": match b.stock { Stock::Dowel => "dowel", Stock::Timber => "timber", Stock::Conduit => "conduit", Stock::Printed => "printed" },
+        "width": b.strut,
+        "joint": match b.joint { Joint::Glue => "glue", Joint::Socket => "socket", Joint::Plate => "plate", Joint::Snap => "snap" },
+        "rows": rows,
+        "total": total,
+        "hubs": hubs,
+        "panels": panels,
+        "diameter": d.radius * 2.0,
+        "frequency": v.i("frequency"),
+        "fraction": v.s("fraction"),
+    }))
+}
+
+/// The dome as parts laid out flat on the plate: struts (by letter), hubs and panels (by type,
+/// numbered) and the base ring; one of each type with the count in its name, or `every` part.
+pub fn parts(d: &Dome, b: &Build, every: bool) -> Result<Vec<Solid>, String> {
+    let j = joints(d, b)?;
+    let (types, of) = d.strut_types();
+    if let Some(t) = types.first() {
+        if t.0 - 2.0 * j.end < b.strut {
+            return Err(format!("strut A ({:.1} mm between hub centres) is too short for hubs reaching {:.1} mm along it: make the dome bigger, the frequency lower or the struts and hubs thinner", t.0, j.end));
+        }
+    }
+    let solid_faces = if b.stock == Stock::Printed || b.print_panels { b.solid.iter().filter(|&&x| x).count() } else { 0 };
+    let struts = if b.stock == Stock::Printed { d.edges.len() } else { 0 };
+    let total = if every { struts + d.v.len() + solid_faces + b.ring as usize } else { 0 };
+    if total > 600 {
+        return Err(format!("every part would be {total} objects, too many to work with: use One of each (each named with how many to print)"));
+    }
+    let mut items: Vec<(String, Solid, usize)> = vec![];
+    let groups = strut_groups(d, b, &of);
+    for (gi, (_, _, ei, count)) in groups.iter().enumerate() {
+        if b.stock != Stock::Printed {
+            break; // bought: see the cut list
+        }
+        let tag = strut_tag(&groups, gi);
+        let e = d.edges[*ei];
+        let g = line(d, e[0] as usize, e[1] as usize);
+        let m = strut_m(d, b, &j, e[0] as usize, e[1] as usize, b.strut, true)?;
+        let mut s = to_print(&m, g.p, &g.print_frame(b.joint == Joint::Plate));
+        let size = (b.strut * 0.7).min(8.0).min((g.len - 2.0 * j.end) * 0.3);
+        if b.labels && b.sides == 4 && size >= 2.0 {
+            if let Some(t) = letters(&tag, size, 0.4, g.len / 2.0, 0.0, b.strut / 2.0, std::f64::consts::FRAC_PI_2) {
+                s = export(&manifold_of(&[s, t])?, "");
+            }
+        }
+        items.push((format!("Strut {tag}"), s, *count));
+    }
+    // hubs: one of each shape, made in parallel
+    let nbrs = neighbours(d, &of);
+    let hub_types = hub_groups(d, &nbrs);
+    let hubs: Vec<Solid> = std::thread::scope(|sc| {
+        let hs: Vec<_> = hub_types.iter().map(|(_, i, _)| {
+            let (nb, jj, i) = (&nbrs, &j, *i);
+            sc.spawn(move || hub_m(d, b, jj, i, &nb[i]).map(|m| to_print(&m, d.v[i], &frame(sub(d.centre(), d.v[i])))))
+        }).collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a hub failed".into()))).collect::<Result<Vec<_>, _>>()
+    })?;
+    for (k, ((_, first, count), s)) in hub_types.iter().zip(hubs).enumerate() {
+        items.push((format!("Hub {} ({} struts)", k + 1, nbrs[*first].len()), s, *count));
+    }
+    let panel_types = panel_groups(d, b, &of);
     for (k, (_, fi, count)) in panel_types.iter().enumerate() {
-        let (s, _, _) = panel_part(d, b, &j, *fi, &(k + 1).to_string())?;
+        if b.stock != Stock::Printed && !b.print_panels {
+            break; // cut from sheet: see the cut list
+        }
+        let (s, _, _, _) = panel_part(d, b, &j, *fi, &(k + 1).to_string())?;
         items.push((format!("Panel {}", k + 1), s, *count));
     }
     if b.ring {
@@ -1349,7 +1500,7 @@ pub fn fit(v: &Values) -> Result<serde_json::Value, String> {
     // a solid panel on that strut, against its struts and hubs, and its neighbour across the strut
     let faces: Vec<usize> = (0..d.faces.len()).filter(|&fi| b.solid[fi] && d.faces[fi].contains(&(i as u32)) && d.faces[fi].contains(&(k as u32))).collect();
     if let Some(&fi) = faces.first() {
-        let (s, o, f) = panel_part(&d, &b, &j, fi, "1")?;
+        let (s, o, f, _) = panel_part(&d, &b, &j, fi, "1")?;
         let pm = import(&placed(&s, o, &f))?;
         let (ids, _) = face_round(&d, fi);
         let mut frame_parts = vec![];
@@ -1361,7 +1512,7 @@ pub fn fit(v: &Values) -> Result<serde_json::Value, String> {
         let fr = Manifold::batch_boolean(&frame_parts, OpType::Add);
         out.insert("panel_frame".into(), json!(vol(&pm, &fr)));
         if let Some(&other) = faces.get(1) {
-            let (s2, o2, f2) = panel_part(&d, &b, &j, other, "2")?;
+            let (s2, o2, f2, _) = panel_part(&d, &b, &j, other, "2")?;
             out.insert("panel_panel".into(), json!(vol(&pm, &import(&placed(&s2, o2, &f2))?)));
         }
         if b.panel_joint == PanelJoint::Tabs {

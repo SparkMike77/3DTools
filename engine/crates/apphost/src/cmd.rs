@@ -110,6 +110,12 @@ pub async fn save_dialog(window: WebviewWindow, name: String) -> Option<String> 
     save_as(&window, "Export", &name, &[("3MF (separate objects)", &["3mf"]), ("STL", &["stl"])]).await
 }
 
+/// Where to save a text file (a dome's cut list).
+#[tauri::command]
+pub async fn text_save_dialog(window: WebviewWindow, name: String) -> Option<String> {
+    save_as(&window, "Save", &name, &[("Text", &["txt"])]).await
+}
+
 #[tauri::command]
 pub async fn pose_save_dialog(window: WebviewWindow, name: String) -> Option<String> {
     save_as(&window, "Export pose", &name, &[("3DTools pose", &["pose.json", "json"])]).await

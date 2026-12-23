@@ -4,6 +4,8 @@
 // The new state shows at once on the face; clicks made while a remake runs are gathered into the
 // next one. The choice is kept in the dome's hidden settings `flip` (the faces that differ from
 // the Faces setting) and `flip_for` (the frequency and fraction those face numbers belong to).
+// With bought struts the form also shows the cut list (worked out by the engine as the settings
+// change, in mm or inches) and saves it as a text file.
 
 import * as THREE from 'three';
 
@@ -26,8 +28,8 @@ let els = null;
 
 /** `c`: { vp, engine, $, toast, showHint, hideHint, editing() (the part the form edits),
  *  setEditing(part), current(part) (the dome in the scene now made from the same set, after an
- *  undo or redo; null when gone), control(key) (a form control: get/set), apply() (remake from
- *  the form; resolves when done) }. */
+ *  undo or redo; null when gone), control(key) (a form control: get/set), values() (the form's
+ *  settings), apply() (remake from the form; resolves when done) }. */
 export function setupDome(c) {
   ctx = c;
   hoverMarks = new THREE.Group();
@@ -54,10 +56,172 @@ export function domeSection() {
   const row = document.createElement('div');
   row.className = 'row';
   row.append(choose);
-  box.append(row, quick, note);
-  els = { box, choose, note };
+  box.append(row, quick, note, cutSection());
+  els = { box, choose, note, ...cutEls };
   domeFormChanged();
   return box;
+}
+
+// --- the cut list ----------------------------------------------------------------------------
+
+let cutEls = {};
+const cut = { timer: 0, seq: 0, list: null, units: localStorage.getItem('dome-cut-units') === 'in' ? 'in' : 'mm' };
+
+function cutSection() {
+  const wrap = document.createElement('div');
+  wrap.className = 'dome-cut';
+  wrap.hidden = true;
+  const head = document.createElement('div');
+  head.className = 'row';
+  const title = document.createElement('strong');
+  title.textContent = 'Cut list';
+  const unitBtns = ['mm', 'in'].map((u) => {
+    const b = button(u, u === 'mm' ? 'Lengths in millimetres' : 'Lengths in inches (to the nearest 1/16)');
+    b.addEventListener('click', () => { cut.units = u; localStorage.setItem('dome-cut-units', u); showCut(); });
+    return b;
+  });
+  const save = button('Save cut list…', 'Save the cut list as a text file');
+  save.addEventListener('click', saveCut);
+  head.append(title, ...unitBtns, save);
+  const body = document.createElement('div');
+  body.className = 'dome-cut-body';
+  wrap.append(head, body);
+  cutEls = { cutWrap: wrap, cutBody: body, cutUnits: unitBtns, cutSave: save };
+  return wrap;
+}
+
+/** A length in the cut list's units. */
+function len(mm) {
+  if (cut.units === 'mm') return `${mm >= 100 ? Math.round(mm) : mm.toFixed(1)} mm`;
+  const sixteenths = Math.round(mm / 25.4 * 16);
+  const whole = Math.floor(sixteenths / 16);
+  let n = sixteenths % 16, d = 16;
+  while (n && n % 2 === 0) { n /= 2; d /= 2; }
+  return `${whole ? whole : ''}${whole && n ? ' ' : ''}${n ? `${n}/${d}` : whole ? '' : '0'} in`;
+}
+
+const STOCK = { dowel: 'dowel or tube', timber: 'timber', conduit: 'conduit' };
+
+/** What to do to a strut: its ends and holes, in words. */
+function strutNotes(r, list) {
+  const out = [];
+  if (r.flatten) {
+    const b = r.bend.map((x) => x.toFixed(1));
+    out.push(`flatten ${len(r.flatten)} at each end, drill ⌀${len(r.bolt_hole.dia)} ${len(r.bolt_hole.from_end)} from each end, bend the ends ${b[0] === b[1] ? `${b[0]}°` : `${b[0]}° and ${b[1]}°`} inward`);
+  } else {
+    out.push('square ends');
+  }
+  for (const h of r.holes) out.push(`${h.what}: drill ⌀${len(h.dia)} across ${len(h.from_ends[0])} from each end${list.stock === 'conduit' ? '' : ', square to the outside face'}`);
+  return out.join('; ');
+}
+
+/** The cut list as plain text. */
+function cutText(list) {
+  const lines = [];
+  lines.push(`Geodesic dome ${list.frequency}V ${list.fraction === 'full' ? 'full sphere' : list.fraction}, ${len(list.diameter)} across`);
+  lines.push(`Struts: ${STOCK[list.stock]}, ${len(list.width)} ${list.stock === 'timber' ? 'square' : 'diameter'}`);
+  lines.push('');
+  for (const r of list.rows) lines.push(`Strut ${r.tag}  x ${r.count}  cut to ${len(r.length)}  (hub centre to centre ${len(r.between_hubs)}): ${strutNotes(r, list)}`);
+  lines.push(`Total: ${list.rows.reduce((n, r) => n + r.count, 0)} struts, ${len(list.total)} of stock (before saw cuts and waste)`);
+  lines.push('');
+  lines.push(`Print: ${list.hubs.map((h) => `${h.name} x ${h.count}`).join(', ')}`);
+  if (list.panels.length) {
+    lines.push('');
+    lines.push('Panels to cut from sheet (sides in order round the triangle):');
+    for (const pn of list.panels) {
+      lines.push(`${pn.name}  x ${pn.count}  ${pn.sides.map(len).join(' / ')}, ${len(pn.thick)} thick, corners cut back ${len(pn.corner_cut)} from the hub point${pn.notes ? `; ${pn.notes}` : ''}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function showCut() {
+  if (!cutEls.cutWrap) return;
+  for (const b of cutEls.cutUnits) b.classList.toggle('on', b.textContent === cut.units);
+  const list = cut.list;
+  const body = cutEls.cutBody;
+  body.replaceChildren();
+  cutEls.cutSave.disabled = !(list && list.rows);
+  if (!list) return;
+  if (list.error) {
+    const p = document.createElement('p');
+    p.className = 'muted small error';
+    p.textContent = list.error;
+    body.append(p);
+    return;
+  }
+  if (list.working) {
+    const p = document.createElement('p');
+    p.className = 'muted small';
+    p.textContent = 'Working out the cut list…';
+    body.append(p);
+    return;
+  }
+  if (list.stale) {
+    const p = document.createElement('p');
+    p.className = 'muted small';
+    p.textContent = 'Updating for the new settings…';
+    body.append(p);
+  }
+  const table = document.createElement('table');
+  table.className = 'dome-cut-table';
+  const tr = (cells, head = false) => {
+    const row = document.createElement('tr');
+    for (const c of cells) { const td = document.createElement(head ? 'th' : 'td'); td.textContent = c; row.append(td); }
+    table.append(row);
+  };
+  tr(['Strut', 'How many', 'Cut to', 'Ends and holes'], true);
+  for (const r of list.rows) tr([r.tag, String(r.count), len(r.length), strutNotes(r, list)]);
+  const total = document.createElement('p');
+  total.className = 'muted small';
+  total.textContent = `${list.rows.reduce((n, r) => n + r.count, 0)} struts, ${len(list.total)} of ${STOCK[list.stock]} in all. Print: ${list.hubs.map((h) => `${h.name} x ${h.count}`).join(', ')}.`;
+  body.append(table, total);
+  if (list.panels.length) {
+    const pt = document.createElement('p');
+    pt.className = 'muted small';
+    pt.textContent = `Panels from sheet: ${list.panels.map((pn) => `${pn.name} x ${pn.count} (${pn.sides.map(len).join(' / ')})`).join('; ')}. Saved list has the details.`;
+    body.append(pt);
+  }
+}
+
+/** Work the cut list out again for the form as it is now (shortly after the last change; the
+ *  newest asking wins). */
+function scheduleCut() {
+  if (!cutEls.cutWrap) return;
+  const bought = (ctx.control('struts')?.get() ?? 'printed') !== 'printed';
+  cutEls.cutWrap.hidden = !bought;
+  if (!bought) { cut.list = null; return; }
+  if (!cut.list || !cut.list.rows) cut.list = { working: true };
+  else cut.list.stale = true;
+  showCut();
+  clearTimeout(cut.timer);
+  cut.timer = setTimeout(async () => {
+    const seq = ++cut.seq;
+    let params;
+    try { params = ctx.values(); } catch (err) { cut.list = { error: err.message || String(err) }; showCut(); return; }
+    try {
+      const list = await ctx.engine.run('Cut list', 'dome_cut_list', { params }, { background: true });
+      if (seq !== cut.seq) return;
+      cut.list = list;
+    } catch (err) {
+      if (seq !== cut.seq) return;
+      cut.list = { error: `No cut list: ${err.message || err}` };
+    }
+    showCut();
+  }, 250);
+}
+
+async function saveCut() {
+  const list = cut.list;
+  if (!list || !list.rows) { ctx.toast('The cut list is still being worked out', { error: true }); return; }
+  try {
+    const path = await window.host.textSaveDialog(`Geodesic dome ${list.frequency}V cut list.txt`);
+    if (!path) return;
+    await window.host.writeText(path, `${cutText(list)}\n`);
+    ctx.toast(`Cut list saved: ${path}`);
+  } catch (err) {
+    ctx.toast(`Couldn't save the cut list: ${err.message || err}`, { error: true });
+  }
 }
 
 function button(text, title) {
@@ -79,9 +243,11 @@ function describe(key) {
   return `${f}V ${frac === 'full' ? 'full sphere' : frac}`;
 }
 
-/** A setting in the form changed (or the form was built): say what the face choice applies to. */
+/** A setting in the form changed (or the form was built): say what the face choice applies to,
+ *  and bring the cut list up to date. */
 export function domeFormChanged() {
   if (!els || !els.box.isConnected) return;
+  scheduleCut();
   const flip = String(ctx.control('flip').get() || '').split(',').filter((x) => x.trim() !== '');
   const forKey = ctx.control('flip_for').get();
   const key = formKey();
