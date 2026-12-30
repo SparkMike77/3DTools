@@ -1,5 +1,7 @@
 # 3DTools
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Z3Z12C0H1I)
+
 A 3D-printing workbench in the spirit of Microsoft 3D Builder (which Microsoft is winding down):
 open STL, 3MF, OBJ and STEP models, repair, simplify, combine, cut, texture and measure them, make parts
 from settings, and export. One Windows program, `3DTools.exe`, written in Rust (the geometry engine
