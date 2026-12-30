@@ -33,7 +33,29 @@ pub fn discretize_edge(e: &Edge, o: &Options) -> Result<Vec<P3>, Error> {
         }
     }
     pts.push(e.end);
+    if matches!(e.curve, Curve::Nurbs(_)) {
+        remove_needles(&mut pts);
+    }
     Ok(pts)
+}
+
+/// Drops interior samples where the polyline turns straight back on itself: a spline that runs
+/// on past its end vertex and returns over the same path (seen in exported trimming curves) leaves
+/// a zero-width needle, which the faces on either side would mesh differently. The curve the
+/// faces share then ends at its vertex, as the B-rep says it does.
+fn remove_needles(pts: &mut Vec<P3>) {
+    let mut i = 1;
+    while i + 1 < pts.len() {
+        let (a, b) = (sub(pts[i], pts[i - 1]), sub(pts[i + 1], pts[i]));
+        let (la, lb) = (norm(a), norm(b));
+        let back = la > 0.0 && lb > 0.0 && dot(a, b) < -0.9 * la * lb;
+        if back {
+            pts.remove(i);
+            i = (i - 1).max(1);
+        } else {
+            i += 1;
+        }
+    }
 }
 
 /// Curve parameters of the edge's start and end, in the direction the edge runs.
@@ -174,4 +196,33 @@ fn adaptive(
         out.push(b);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod needle_tests {
+    use super::remove_needles;
+
+    #[test]
+    fn a_spline_running_past_its_end_and_back_ends_at_its_vertex() {
+        // runs on from x = 1 to 1.05 and back over itself to its end vertex at x = 1
+        let mut pts = vec![
+            [0.0, 0.0, 0.0],
+            [0.5, 0.0, 0.0],
+            [1.02, 0.0, 0.0],
+            [1.05, 0.0, 0.0],
+            [1.03, 0.0, 0.0],
+            [1.01, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+        ];
+        remove_needles(&mut pts);
+        assert_eq!(pts, vec![[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [1.0, 0.0, 0.0]]);
+    }
+
+    #[test]
+    fn corners_and_curves_are_kept() {
+        let mut pts = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.2, 1.1, 0.0]];
+        let before = pts.clone();
+        remove_needles(&mut pts);
+        assert_eq!(pts, before);
+    }
 }
