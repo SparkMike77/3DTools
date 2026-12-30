@@ -34,28 +34,48 @@ pub fn discretize_edge(e: &Edge, o: &Options) -> Result<Vec<P3>, Error> {
     }
     pts.push(e.end);
     if matches!(e.curve, Curve::Nurbs(_)) {
-        remove_needles(&mut pts);
+        remove_needles(&mut pts, 0.05 * o.linear_deflection);
     }
     Ok(pts)
 }
 
-/// Drops interior samples where the polyline turns straight back on itself: a spline that runs
-/// on past its end vertex and returns over the same path (seen in exported trimming curves) leaves
-/// a zero-width needle, which the faces on either side would mesh differently. The curve the
-/// faces share then ends at its vertex, as the B-rep says it does.
-fn remove_needles(pts: &mut Vec<P3>) {
-    let mut i = 1;
-    while i + 1 < pts.len() {
-        let (a, b) = (sub(pts[i], pts[i - 1]), sub(pts[i + 1], pts[i]));
-        let (la, lb) = (norm(a), norm(b));
-        let back = la > 0.0 && lb > 0.0 && dot(a, b) < -0.9 * la * lb;
-        if back {
-            pts.remove(i);
-            i = (i - 1).max(1);
-        } else {
-            i += 1;
+/// Folds away stretches where the polyline turns straight back on itself. A spline that runs
+/// on past its end vertex and returns over the same path, or zigzags to and fro along one stretch
+/// (both seen in exported trimming curves), leaves zero-width needles, which the faces on either
+/// side would mesh differently. What remains is the path the edge makes overall, from its start
+/// vertex to its end vertex. Samples that land on the one before (where the curve slows to turn)
+/// or wobbles in place, within `merge`) are dropped too, so a turn is seen however its samples
+/// bunch up.
+fn remove_needles(pts: &mut Vec<P3>, merge: f64) {
+    let Some(&end) = pts.last() else { return };
+    let same = |a: P3, b: P3| norm(sub(a, b)) <= merge;
+    let mut out: Vec<P3> = Vec::with_capacity(pts.len());
+    for (i, &p) in pts.iter().enumerate() {
+        let last = i + 1 == pts.len();
+        while out.len() >= 2 {
+            let (x, y) = (out[out.len() - 2], out[out.len() - 1]);
+            let (a, b) = (sub(y, x), sub(p, y));
+            let (la, lb) = (norm(a), norm(b));
+            if la > 0.0 && lb > 0.0 && dot(a, b) < -0.9 * la * lb {
+                out.pop();
+            } else {
+                break;
+            }
+        }
+        match out.last() {
+            Some(&q) if same(q, p) => {
+                // the end vertex stays exactly as the edge gives it
+                if last && out.len() > 1 {
+                    *out.last_mut().unwrap() = p;
+                }
+            }
+            _ => out.push(p),
         }
     }
+    if out.len() == 1 {
+        out.push(end);
+    }
+    *pts = out;
 }
 
 /// Curve parameters of the edge's start and end, in the direction the edge runs.
@@ -214,15 +234,36 @@ mod needle_tests {
             [1.01, 0.0, 0.0],
             [1.0, 0.0, 0.0],
         ];
-        remove_needles(&mut pts);
+        remove_needles(&mut pts, 1e-6);
         assert_eq!(pts, vec![[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [1.0, 0.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_spline_zigzagging_along_one_stretch_keeps_its_overall_path() {
+        // to and fro between x = 1 and x = 2, slowing at each turn (repeated samples, and ones a
+        // hair apart), before going on to its end
+        let mut pts = vec![
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [1.5, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0 + 1e-8, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [2.0, 1e-8, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+        ];
+        remove_needles(&mut pts, 1e-6);
+        assert_eq!(pts, vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]);
     }
 
     #[test]
     fn corners_and_curves_are_kept() {
         let mut pts = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.2, 1.1, 0.0]];
         let before = pts.clone();
-        remove_needles(&mut pts);
+        remove_needles(&mut pts, 1e-6);
         assert_eq!(pts, before);
     }
 }

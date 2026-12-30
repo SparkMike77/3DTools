@@ -164,8 +164,14 @@ pub(super) fn clip_ears(
     };
     let crossing = || c.fail("the boundary crosses itself in parameter space");
     let loops = c.map_loops(edges)?;
-    let [l] = loops.as_slice() else {
-        return Err(crossing());
+    let bridged;
+    let l: &[BPoint] = match loops.as_slice() {
+        [] => return Err(crossing()),
+        [l] => l,
+        _ => {
+            bridged = bridge_holes(loops);
+            &bridged
+        }
     };
     let ccw = signed_area(l) > 0.0;
     let turn = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
@@ -183,8 +189,9 @@ pub(super) fn clip_ears(
         };
         let convex = |t: f64| if ccw { t > 0.0 } else { t < 0.0 };
         let empty = |a: usize, b: usize, c: usize| {
+            let corner_uv = [l[a].uv, l[b].uv, l[c].uv];
             ring.iter().all(|&j| {
-                j == a || j == b || j == c || {
+                j == a || j == b || j == c || corner_uv.contains(&l[j].uv) || {
                     let p = l[j].uv;
                     let s = [
                         turn(l[a].uv, l[b].uv, p),
@@ -232,6 +239,53 @@ pub(super) fn clip_ears(
             .map(|[a, b, c]| if flip { [a, c, b] } else { [a, b, c] })
             .collect(),
     })
+}
+
+/// The loops of a face with holes as one ring: each hole joined to the ring by a cut there and
+/// back (a bridge), from its point furthest along u to the nearest ring point the cut can reach
+/// without crossing a boundary, else the nearest one. The two sides of a bridge cancel, so the
+/// ring encloses the same signed area as the loops; the largest loop is the outer one.
+fn bridge_holes(mut loops: Vec<Vec<BPoint>>) -> Vec<BPoint> {
+    let outer = (0..loops.len())
+        .max_by(|&a, &b| signed_area(&loops[a]).abs().total_cmp(&signed_area(&loops[b]).abs()))
+        .unwrap_or(0);
+    let mut ring = loops.swap_remove(outer);
+    let far = |l: &[BPoint]| (0..l.len()).max_by(|&a, &b| l[a].uv.0.total_cmp(&l[b].uv.0)).unwrap_or(0);
+    loops.sort_by(|a, b| b[far(b)].uv.0.total_cmp(&a[far(a)].uv.0));
+    let turn = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
+        (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
+    };
+    // Proper crossing of segments pq and ab (shared end points do not count).
+    let crosses = |p: (f64, f64), q: (f64, f64), a: (f64, f64), b: (f64, f64)| {
+        if p == a || p == b || q == a || q == b {
+            return false;
+        }
+        turn(p, q, a) * turn(p, q, b) < 0.0 && turn(a, b, p) * turn(a, b, q) < 0.0
+    };
+    for k in 0..loops.len() {
+        let hole = &loops[k];
+        let m = far(hole);
+        let pm = hole[m].uv;
+        let d2 = |q: (f64, f64)| (q.0 - pm.0).powi(2) + (q.1 - pm.1).powi(2);
+        let mut order: Vec<usize> = (0..ring.len()).collect();
+        order.sort_by(|&a, &b| d2(ring[a].uv).total_cmp(&d2(ring[b].uv)));
+        let clear = |v: usize| {
+            let pv = ring[v].uv;
+            let edges = |l: &[BPoint]| {
+                let n = l.len();
+                (0..n).all(|i| !crosses(pm, pv, l[i].uv, l[(i + 1) % n].uv))
+            };
+            edges(&ring) && loops[k..].iter().all(|h| edges(h))
+        };
+        let v = order.iter().copied().find(|&v| clear(v)).unwrap_or(order[0]);
+        let n = hole.len();
+        let mut joined = Vec::with_capacity(ring.len() + n + 2);
+        joined.extend_from_slice(&ring[..=v]);
+        joined.extend((0..=n).map(|i| hole[(m + i) % n]));
+        joined.extend_from_slice(&ring[v..]);
+        ring = joined;
+    }
+    ring
 }
 
 /// Points of a bound in traversal order, each edge's last point left to the next edge.
